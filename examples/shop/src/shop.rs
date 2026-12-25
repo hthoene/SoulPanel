@@ -221,13 +221,13 @@ impl State {
             ));
         }
         for (path, set) in change.set.iter().flatten() {
-            check(&change.page, path, &set.value, index)?;
             let (old, seen) = held.get(path).cloned().unwrap_or((Data::Null, 0));
             let is_secret = path == PASSWORD;
             if set.version != version(seen) {
                 let value = (!is_secret).then_some(old);
                 return conflict(At::new(index).path(path).now(value, version(seen)));
             }
+            check(&change.page, path, &set.value, index)?;
             if !is_secret {
                 done.before.insert(path.clone(), old);
             }
@@ -262,16 +262,16 @@ impl State {
                     .is_some_and(|(value, _)| is.contains(value))
             });
         }
-        if let Some(sort) = &list.sort {
+        for sort in list.sort.iter().rev() {
             let key = |held: &Held| match held.get(&sort.path) {
                 Some((Data::Int(number), _)) => (*number, String::new()),
                 Some((Data::Text(text), _)) => (0, text.clone()),
                 _ => (0, String::new()),
             };
-            all_rows.sort_by_key(|(_, held)| key(held));
-            if sort.down {
-                all_rows.reverse();
-            }
+            all_rows.sort_by(|(_, a), (_, b)| {
+                let order = key(a).cmp(&key(b));
+                if sort.down { order.reverse() } else { order }
+            });
         }
         let start: usize = list
             .after

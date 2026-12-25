@@ -131,7 +131,10 @@ fn a_table_can_be_read_from_anywhere() {
     let scene = Scene::new("list", &[("shop", Way::Fine)]);
     let page = scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "animals" }));
     let rows = at(&page, "rows/all");
-    assert_eq!(at(rows, "paths"), &vec![Data::from("weight")].into());
+    // The place is no column, but animals are moved by it.
+    let paths = vec![Data::from("weight"), "place".into()];
+    assert_eq!(at(rows, "paths"), &paths.into());
+    assert_ne!(at(rows, "rows/0/3/versions/1"), &Data::from("none"));
     assert_eq!(
         (at(rows, "rows/0/0"), at(rows, "rows/0/2/0")),
         (&"leo".into(), &190.into())
@@ -146,6 +149,14 @@ fn a_table_can_be_read_from_anywhere() {
         });
         scene.ask(&question)
     };
+    let sorted = |path: &str| {
+        let sort = data!([data!({ "path": path, "down": true })]);
+        scene.ask(&data!({
+            "ask": "list", "plugin": "shop", "page": "animals", "block": "all", "sort": sort
+        }))
+    };
+    assert!(sorted("weight").field("rows").is_some());
+    assert!(sorted("place").field("rows").is_none());
     // This plugin can only be read from the beginning.
     assert_eq!(at(&list(2), "rows/0/0"), &Data::from("tom"));
     assert_eq!(at(&list(1), "rows/0/0"), &Data::from("max"));
