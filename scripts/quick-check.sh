@@ -49,7 +49,9 @@ documentation() {
 talk() { node site/tests/talk/run.ts "$TARGET/debug/examples/host" "$@"; }
 talks() {
     local chromium pids=()
-    step "game server for the talk" cargo build --locked --package soulpanel-wire --example host || return 1
+    # With the packages of the tests nothing is compiled twice.
+    step "game server for the talk" cargo build --locked "${packages[@]/#/--package=}" \
+        --package=soulpanel-wire --example host || return 1
     step "talk with Node" talk & pids+=($!)
     if chromium=${CHROMIUM:-$(command -v chromium || command -v google-chrome)}; then
         step "talk with Chromium" talk "$chromium" & pids+=($!)
@@ -77,6 +79,7 @@ if checks site; then
     step "ESLint" site lint & pids+=($!)
     step "types" site types & pids+=($!)
     step "tests of the site" site test & pids+=($!)
-    step "build of the site" site build & pids+=($!)
+    # scripts/check.sh builds it for its trials.
+    [ -n "${SITE_BUILT:-}" ] || step "build of the site" site build & pids+=($!)
 fi
 all "${pids[@]}"
