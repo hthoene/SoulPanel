@@ -207,7 +207,7 @@ impl Desk {
                 }
                 is_open |= matches!(now, Stand::InForce(_) | Stand::Works(_));
             }
-            if !is_open || Instant::now() >= until {
+            if !is_open || Instant::now() >= until || self.shared.is_stopping() {
                 return;
             }
             thread::sleep(pause);

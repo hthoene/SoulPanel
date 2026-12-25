@@ -806,7 +806,14 @@ dependencies = [
 name = "soulpanel"
 version = "0.1.0"
 dependencies = [
+ "ring",
+ "serde_json",
+ "soulkit",
+ "soulkit-api",
  "soulkit-server",
+ "soulpanel-core",
+ "soulpanel-link",
+ "soulpanel-wire",
 ]
 
 [[package]]

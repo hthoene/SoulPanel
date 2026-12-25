@@ -145,11 +145,8 @@ fn a_browser_comes_in_by_its_code_and_only_that_one() {
     game.now += Duration::from_secs(60);
     let (_, told) = game.join(&mia, 4);
     assert_eq!(at(&told[0], "news"), &Data::from("open"));
-    assert!(
-        game.session
-            .answered(ticket, &Data::Null, game.now)
-            .is_empty()
-    );
+    let late = game.session.answered(ticket, &Data::Null, game.now);
+    assert_eq!(late.len(), 0);
     let told = format!("{:?}", game.scene.town.told.lock().unwrap());
     assert!(
         told.contains("open.in") && told.contains("open.back"),

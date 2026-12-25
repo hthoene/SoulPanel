@@ -174,6 +174,11 @@ impl Desk {
         lost.unwrap_or(false) || self.state().known.has_lost()
     }
 
+    /// The same as far as it is known already, without asking.
+    pub fn is_known_to_have_lost(&self) -> bool {
+        self.state().known.has_lost()
+    }
+
     /// Finds out what the person may do of this and hands it to `then`.
     pub(crate) fn rights<T>(
         &self,

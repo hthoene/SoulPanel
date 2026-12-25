@@ -80,7 +80,7 @@ fn two_plugins_are_changed_once_and_the_log_knows_it() {
         ]
     );
     assert_eq!(at(&news[3], "values/price/value"), &Data::from(20));
-    assert!(scene.shared.disk.opens.all().unwrap().is_empty());
+    assert_eq!(scene.shared.disk.opens.all().unwrap().len(), 0);
     let log = scene.ask(&data!({ "ask": "log", "count": 8 }));
     assert_eq!(at(&log, "log/1/detail"), &Data::from("Price: 10 → 20"));
     let never = scene.answer_of(|desk, reply| desk.saved(&data!({ "id": "b" }), reply));
@@ -183,7 +183,7 @@ fn after_a_crash_the_end_of_a_save_is_found_out() {
         let next = Scene::of(&scene.folder, Arc::clone(&scene.town), |_| {});
         let saved = next.answer_of(|desk, reply| desk.saved(&data!({ "id": "a" }), reply));
         assert_eq!(results(&saved), [result]);
-        assert!(next.shared.disk.opens.all().unwrap().is_empty());
+        assert_eq!(next.shared.disk.opens.all().unwrap().len(), 0);
         let log = next.ask(&data!({ "ask": "log", "count": 1 }));
         assert!(format!("{log:?}").contains("The server stopped"), "{log:?}");
         assert_eq!(applied(&next, "shop"), 1);
@@ -269,9 +269,12 @@ fn what_gives_power_needs_a_yes_in_the_game() {
     // Gone while the question waited.
     let town = Arc::clone(&scene.town);
     let answering = reply(&scene, Said::Yes, move || {
-        *town.is_operator.lock().unwrap() = false
+        *town.is_operator.lock().unwrap() = false;
     });
-    assert!(at(&scene.save(&wanted("c", "op tom", "5")), "refused") != &Data::Null);
+    assert_ne!(
+        at(&scene.save(&wanted("c", "op tom", "5")), "refused"),
+        &Data::Null
+    );
     answering.join().unwrap();
     assert_eq!(applied(&scene, "shop"), 1);
 }

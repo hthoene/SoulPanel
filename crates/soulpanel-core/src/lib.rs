@@ -23,10 +23,11 @@ pub mod settings;
 mod tests;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use soulkit::config::Current;
 
-pub use data::Answer;
+pub use data::{Answer, plain};
 pub use desk::{Desk, Owner, Scope, Way};
 pub use save::Reply;
 pub use server::{Ask, Offers, Server, Standing};
@@ -48,9 +49,20 @@ pub struct Shared {
     /// Questions to people in the game.
     pub questions: Questions,
     settled: save::Settled,
+    is_stopping: AtomicBool,
 }
 
 impl Shared {
+    /// The plugin stops: nobody waits any longer for the end of a save. It is looked up at the next
+    /// start.
+    pub fn stop(&self) {
+        self.is_stopping.store(true, Ordering::Release);
+    }
+
+    fn is_stopping(&self) -> bool {
+        self.is_stopping.load(Ordering::Acquire)
+    }
+
     /// Nothing is open yet, and nothing was read.
     pub fn new(settings: Current<Settings>, server: Arc<dyn Server>, disk: Disk) -> Self {
         Self {
@@ -59,6 +71,7 @@ impl Shared {
             disk,
             questions: Questions::default(),
             settled: save::Settled::default(),
+            is_stopping: AtomicBool::new(false),
         }
     }
 }

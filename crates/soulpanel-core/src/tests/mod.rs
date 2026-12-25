@@ -44,7 +44,7 @@ impl Scene {
     /// A server that starts in this folder.
     fn of(folder: &Path, town: Arc<Town>, change: impl FnOnce(&mut Settings)) -> Self {
         let (settings, _) = Current::open(folder.join("config.toml"));
-        assert!(settings.change(change).is_empty());
+        assert_eq!(settings.change(change).len(), 0);
         let server: Arc<dyn crate::Server> = town.clone();
         let shared = Shared::new(settings, server, Disk::new(folder));
         let shared = Arc::new(shared);

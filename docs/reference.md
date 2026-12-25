@@ -1,0 +1,226 @@
+<!-- Written from the code by a test, see its end for how. Do not edit. -->
+
+# Reference
+
+Every command, permission and setting of SoulPanel. How they work together is in the
+[specification](specification.md).
+
+`<name>` has to be typed, `[name]` can be left out. Switches such as `-p` can stand anywhere.
+
+## Commands
+
+### `/soulpanel allow [number]`
+
+Agrees to a change from the browser that gives power over the server.
+
+- `number` – a whole number from 1 to 4294967295
+- Permission: `soulpanel.use`
+
+### `/soulpanel end [which]`
+
+Ends your session at once, or one by its number, by the name of its player, or all.
+
+- `which` – a text; put it in quotes if it contains spaces
+- Permission: `soulpanel.use`
+
+### `/soulpanel log [who] [-p <page>]`
+
+Shows what was changed in the browser, of everybody or of one player or plugin.
+
+- `who` – a text; put it in quotes if it contains spaces
+- `-p` – Another page (a whole number from 1 to 100000)
+- Permission: `soulpanel.log`
+
+### `/soulpanel no [code]`
+
+Refuses the browser that waits, and ends the link it came with.
+
+- `code` – a text; put it in quotes if it contains spaces
+- Permission: `soulpanel.use`
+
+### `/soulpanel <plugin> [page]`
+
+Opens the panel for one plugin only, or for one page of it. Such a session reaches nothing else.
+
+- `plugin` – a plugin with pages
+- `page` – a text; put it in quotes if it contains spaces
+- Permission: `soulpanel.use`
+
+### `/soulpanel open`
+
+Opens the settings of your plugins in the browser.
+
+- Permission: `soulpanel.use`
+
+### `/soulpanel refuse [number]`
+
+Refuses a change from the browser that gives power over the server.
+
+- `number` – a whole number from 1 to 4294967295
+- Permission: `soulpanel.use`
+
+### `/soulpanel reload`
+
+Reads the settings and texts again.
+
+- Permission: `soulpanel.reload`
+
+### `/soulpanel sessions`
+
+Lists the open sessions with their browsers: your own, or all of them with the right for it.
+
+- Permission: `soulpanel.use`
+
+### `/soulpanel start`
+
+Lets people open the panel again after a stop. Only on the console.
+
+- Permission: `soulpanel.stop`
+
+### `/soulpanel status`
+
+Shows where the website is, which plugins have pages, and how many sessions are open.
+
+- Permission: `soulpanel.reload`
+
+### `/soulpanel stop`
+
+Emergency stop: ends all sessions and lets nobody open the panel, also after a restart.
+
+- Permission: `soulpanel.stop`
+
+### `/soulpanel yes <code>`
+
+Lets the browser in that shows this code.
+
+- `code` – a text; put it in quotes if it contains spaces
+- Permission: `soulpanel.use`
+
+## Permissions
+
+Operators have all of them, nobody else has any. A plugin for permissions can deny an operator each
+page and each value: `soulpanel.edit.shop.prices` stands for everything on that page.
+
+| Permission | Default | Allows |
+|---|---|---|
+| `soulpanel.edit.<plugin>.<page>.<value>` | operators | Changing values. |
+| `soulpanel.log` | operators | `/soulpanel log` |
+| `soulpanel.make.<plugin>.<page>` | operators | Making something new on a page, such as a region. |
+| `soulpanel.power.<plugin>.<page>.<value>` | operators | Changing what gives power over the server, besides `soulpanel.edit`. |
+| `soulpanel.private.<plugin>.<page>.<value>` | operators | Seeing what tells something about people, besides `soulpanel.see`. |
+| `soulpanel.reload` | operators | `/soulpanel reload`, `/soulpanel status` |
+| `soulpanel.remove.<plugin>.<page>` | operators | Removing it. |
+| `soulpanel.see.<plugin>.<page>.<value>` | operators | Seeing a plugin, a page, or one value of it. |
+| `soulpanel.sessions.others` | operators | Seeing and ending the sessions of others. |
+| `soulpanel.stop` | operators | `/soulpanel start`, `/soulpanel stop` |
+| `soulpanel.use` | operators | `/soulpanel allow`, `/soulpanel end`, `/soulpanel no`, `/soulpanel`, `/soulpanel open`, `/soulpanel refuse`, `/soulpanel sessions`, `/soulpanel yes` |
+
+## Settings
+
+They are in `plugins/soulpanel/config.toml`; `/soulpanel reload` reads them again. A session that is
+open ends if the website, the rights or the plugins are others then.
+
+### `[site]`
+
+Where the website is. The game server connects to it by itself, so no port has to be open.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `address` | `""` | The address of the website and the service behind it, such as "https://panel.example.org". It passes on what browser and game server say to each other and cannot read it. How to run one: docs/hosting.md of SoulPanel. |
+| `enabled` | `true` | Whether SoulPanel may connect to it at all. |
+| `certificates` | `""` | A file with certificates to trust besides those of the system, for a website with a certificate of your own. |
+
+### `[links]`
+
+The links people get in the game.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `valid-minutes` | `10` | Minutes a link can be used. |
+
+### `[sessions]`
+
+Open pages.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `idle-minutes` | `30` | Minutes without a click until a session ends. |
+| `most-hours` | `8` | Hours after which a session ends in any case. |
+| `after-leaving-minutes` | `30` | Minutes a session goes on after its player has left the game. Meanwhile pages can be read, but nothing can be changed, since nobody can say what the player may do then. 0: it ends when they leave. |
+
+### `[rights]`
+
+Who may do what.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `operators` | `"admin"` | What operators may do: "admin" for everything their permission plugin does not deny, or "none". |
+| `operator-level` | `4` | From which level on somebody counts as an operator here. /op gives level 4. |
+
+### `[confirm]`
+
+The question in the game before something is changed that gives power over the server.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `valid-minutes` | `5` | Minutes until a question without an answer means no. |
+
+### `[marks]`
+
+Makes values of plugins stricter than they are marked by their authors. A pattern is \<plugin>.\<page>.\<value>, with \* at its end for everything that begins like it: ["shop.settings.\*"].
+
+| Setting | Default | What it does |
+|---|---|---|
+| `power` | `[]` | Give power: each change is asked about in the game. |
+| `locked` | `[]` | Cannot be changed in the browser. |
+
+### `[plugins]`
+
+The plugins with pages.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `off` | `[]` | Ids of plugins whose pages are not offered. |
+
+### `[limits]`
+
+How much a browser may ask for.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `saves-a-minute` | `30` | Saves a minute. |
+
+### `[log]`
+
+What is changed in the browser is written into log/\<day>.jsonl.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `days` | `90` | Days it is kept. |
+| `size-mb` | `50` | Megabytes all of it takes at most. The oldest day goes first. |
+
+### `[messages]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `prefix` | `"SoulPanel"` | The name in front of messages to players; its colours are in the section "colors". Or a whole beginning with colours of its own, such as "\<gold>Name\</gold> \<gray>:". "": none. |
+| `saves` | `true` | Whether the game says in one line what was saved in the browser. |
+
+### `[colors]`
+
+The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the text around it. With " bold" behind it the text is bold.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `text` | `"gray"` | Texts. |
+| `hint` | `"gray"` | Hints, and the way out behind a refusal. |
+| `value` | `"white"` | Values in texts: numbers, names, places. |
+| `heading` | `"white"` | Titles of lists. |
+| `name` | `"#e6b04a"` | The name in front of messages, and entries of lists that can be clicked. |
+| `command` | `"#e6b04a"` | Commands and words to type or click. |
+| `separator` | `"dark_gray"` | What separates parts: the sign behind the name, dots, arrows beside pages. |
+| `error` | `"red"` | Refusals and mistakes. The faulty word is underlined as well. |
+
+---
+
+Written with `UPDATE_REFERENCE=1 cargo test --package=soulpanel reference`.

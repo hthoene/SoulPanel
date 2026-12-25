@@ -127,7 +127,7 @@ mod tests {
             assert!(!questions.say(mia, number, Said::No));
         });
         assert_eq!(said, Said::Yes);
-        assert!(questions.of(mia).is_empty());
+        assert_eq!(questions.of(mia), Vec::<u32>::new());
         assert_eq!(
             questions.ask(mia, 1, later, |_| questions.end(1)),
             Said::Over

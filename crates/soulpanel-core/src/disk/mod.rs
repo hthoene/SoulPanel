@@ -14,6 +14,9 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 pub use journal::Journal;
 pub use open::{Open, Opens};
 
+/// It is there while nobody may open anything.
+const STOPPED: &str = "stopped";
+
 /// Our files.
 #[derive(Debug)]
 pub struct Disk {
@@ -33,6 +36,25 @@ impl Disk {
             journal: Journal::new(folder.join("log")),
             opens: Opens::new(folder.join("open.jsonl")),
             secret: Mutex::default(),
+        }
+    }
+
+    /// Whether an operator has stopped everything, also before the last start. While that cannot be
+    /// read, it is.
+    pub fn is_stopped(&self) -> bool {
+        self.folder.join(STOPPED).try_exists().unwrap_or(true)
+    }
+
+    /// Keeps that for the next start.
+    pub fn keep_stop(&self, is_stopped: bool) -> io::Result<()> {
+        let path = self.folder.join(STOPPED);
+        if is_stopped {
+            let text = "SoulPanel was stopped with /soulpanel stop. The console starts it again: soulpanel start\n";
+            return replace(&path, text.as_bytes());
+        }
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
         }
     }
 
@@ -116,6 +138,11 @@ mod tests {
                 fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o600
             );
+        }
+        let disk = Disk::new(&folder);
+        for is_stopped in [true, true, false, false] {
+            disk.keep_stop(is_stopped).unwrap();
+            assert_eq!(disk.is_stopped(), is_stopped);
         }
         fs::write(&path, b"short").unwrap();
         assert!(Disk::new(&folder).secret().is_err());
