@@ -1,13 +1,15 @@
 //! What became of a save nobody has the answer of: it is looked up, never sent again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
 use soulkit::command::Sender;
-use soulkit_api::panel::{Asked, Asks, Block, Person, Read, Stamped, State, Values};
+use soulkit_api::panel::{
+    Asked, Asks, Block, End, Order, Outcome, Person, Progress, Read, Stamped, State, Values,
+};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Unknown, Value as _};
@@ -17,7 +19,7 @@ use super::{Part, result};
 use crate::Shared;
 use crate::data::{fields, json as as_json, text};
 use crate::desk::READING;
-use crate::disk::Open;
+use crate::disk::{Care, Open};
 use crate::server::Ask;
 
 /// Answers of saves from before the last start that are kept for their browsers.
@@ -25,18 +27,22 @@ const MOST_KEPT: usize = 64;
 /// Days after which nobody looks any more for the end of a save.
 const MOST_DAYS: u64 = 30;
 
-/// The results of saves that were open at the last start, by whom and the number of the browser.
+/// The results of saves that were open at the last start, by whom and the number of the browser, and
+/// in them by the number for the plugin: its word and the whole.
 #[derive(Debug, Default)]
 pub struct Settled {
-    results: Mutex<BTreeMap<Whose, Vec<Data>>>,
+    results: Mutex<BTreeMap<Whose, Results>>,
     /// Held by whoever looks them up, so that each ends in the log once.
     turn: Mutex<()>,
 }
 
+/// By the number for the plugin: the word for the result and the whole of it.
+type Results = BTreeMap<String, (&'static str, Data)>;
+
 /// Whose save it is, and its number.
 type Whose = (Option<u128>, String);
 
-/// What a look at the values says of changes.
+/// What a plugin or a look at its values says of changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
     /// Everything is as it was wanted, and on the disk as far as the plugin says.
@@ -47,6 +53,8 @@ pub enum Found {
     Nothing,
     /// Something is, or nobody can say.
     Unclear,
+    /// Its plugin is still at work on it.
+    Works,
 }
 
 /// What the log keeps of the changes for one plugin: everything but secrets.
@@ -142,6 +150,25 @@ fn is_so(now: Option<&Stamped>, fits: impl Fn(&Value) -> bool, unsaved: &mut boo
     fits(&of(now.value.as_ref())) || now.stored.is_some() && fits(&of(now.stored.as_ref()))
 }
 
+/// What the answer of a plugin about a request means.
+fn found(progress: &Progress) -> Found {
+    match progress.end {
+        Some(End::Done) => Found::All,
+        Some(End::Unsaved) => Found::NotSaved,
+        Some(End::Refused) => Found::Nothing,
+        Some(_) => Found::Unclear,
+        // At work on it, and in force only if there is an answer that says so.
+        None => match progress
+            .answer
+            .clone()
+            .map(|answer| Outcome::<Data>::read(Ok(answer)))
+        {
+            Some(Ok(Outcome::Done { .. })) => Found::NotSaved,
+            _ => Found::Works,
+        },
+    }
+}
+
 impl Shared {
     /// Compares what is there now with what was wanted. `asked` says for whom.
     pub(super) fn find_out(
@@ -234,8 +261,8 @@ impl Shared {
         }
     }
 
-    /// Looks up what became of the saves that were open when the server stopped, as far as their
-    /// plugins are there, and closes them in the log.
+    /// Looks up what became of the saves whose end nobody knows, as far as their plugins are there,
+    /// and closes them in the log.
     pub fn settle(&self) {
         let turn = self.settled.turn.lock();
         let _turn = turn.unwrap_or_else(PoisonError::into_inner);
@@ -247,65 +274,122 @@ impl Shared {
                     .warn(&format!("open.jsonl cannot be read: {error}"));
             }
         };
-        let opens = opens.into_iter().filter(|open| open.is_old);
+        let opens = opens.into_iter().filter(|open| open.care != Care::Runs);
         let opens: Vec<_> = opens.collect();
         if opens.is_empty() {
             return;
         }
         let offers = self.server.offers();
         for open in opens {
-            let is_there = offers.iter().any(|offers| offers.plugin == open.plugin);
-            if is_there {
+            let offers = offers.iter().find(|offers| offers.plugin == open.plugin);
+            if let Some(offers) = offers {
                 let who = open
                     .who
                     .map(|who| Person::player(Uuid::from_u128(who), &open.person));
                 let asked = Asked::by(who.unwrap_or_else(|| Person::new(Asks::Console)));
                 let until = Instant::now() + READING;
-                self.close(
-                    &open,
-                    self.find_out(&open.plugin, &asked, &open.wanted, until),
+                // The plugin itself knows it best. After a crash it may have forgotten the number;
+                // then what it has now comes from the disk, and the values tell.
+                let knows = offers.functions.iter().any(|name| name == "order");
+                let progress = knows
+                    .then(|| self.progress(&open.plugin, &asked, &open.order))
+                    .flatten();
+                let found = progress.map_or_else(
+                    || self.find_out(&open.plugin, &asked, &open.wanted, until),
+                    |progress| found(&progress),
                 );
+                self.close(&open, found);
             } else if open.at + MOST_DAYS * 24 * 3600 < crate::now() {
                 self.close(&open, Found::Unclear);
             }
         }
     }
 
+    /// How far a request is. `None`: its plugin does not know it, or does not answer.
+    pub(super) fn progress(&self, plugin: &str, asked: &Asked, order: &str) -> Option<Progress> {
+        let ask = Ask {
+            plugin: plugin.to_owned(),
+            function: "order",
+            request: asked.sign(Order::new(order)),
+        };
+        let answer = self.server.call(vec![ask], Instant::now() + READING).pop();
+        let answer = answer.and_then(sdk::Result::ok)?;
+        if answer.field("refused").is_some() {
+            return None;
+        }
+        Progress::read(&answer, Unknown::Skipped).ok()
+    }
+
+    /// Writes into the log how a save has ended. What is not on the disk yet stays open and is looked
+    /// at again.
     fn close(&self, open: &Open, found: Found) {
+        let is_left = open.care == Care::Left;
         let (word, says) = match found {
-            // The plugin will write it, or its own log says why not.
-            Found::All | Found::NotSaved => {
-                ("saved", "The server stopped meanwhile. It was saved.")
-            }
-            Found::Nothing => ("refused", "The server stopped before this was changed."),
+            // The log says so already.
+            Found::NotSaved | Found::Works if is_left => return,
+            Found::All if is_left => ("saved", "It is on the disk by now."),
+            Found::Nothing if is_left => (
+                "refused",
+                "It never came to the disk, and what is there counts again.",
+            ),
+            Found::Unclear if is_left => (
+                "unknown",
+                "Nobody can say whether this was saved. Look at it.",
+            ),
+            Found::All => ("saved", "The server stopped meanwhile. It was saved."),
+            Found::NotSaved => (
+                "in-force",
+                "SoulPanel was stopped meanwhile. It counts, but is not on the disk yet.",
+            ),
+            Found::Nothing => (
+                "refused",
+                "The server stopped before this was on the disk. It was not changed.",
+            ),
+            Found::Works => ("unknown", "The plugin is still at work on it."),
             Found::Unclear => (
                 "unknown",
                 "The server stopped meanwhile, and nobody can say whether this was saved. Look at it.",
             ),
         };
-        let line = json!({
-            "what": "looked-up", "id": open.id, "order": open.order, "person": open.person,
-            "plugin": open.plugin, "result": word, "text": format!("{}: {says}", open.plugin),
-            "detail": in_words(&open.wanted),
-        });
-        let settings = self.settings.get();
-        let written = self.disk.journal.write(line, crate::now(), &settings.log);
-        let closed = written.and_then(|()| self.disk.opens.close(&[&open.order]));
-        if let Err(error) = closed {
-            // It is looked up again next time.
-            self.server
-                .warn(&format!("the log cannot be written: {error}"));
-        }
+        let whose = (open.who, open.id.clone());
         let mut settled = self
             .settled
             .results
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if settled.len() >= MOST_KEPT {
+        if settled.len() >= MOST_KEPT && !settled.contains_key(&whose) {
             settled.pop_first();
         }
-        let of = settled.entry((open.who, open.id.clone())).or_default();
-        of.push(fields(result(&open.plugin, word, says)));
+        let answer = (word, fields(result(&open.plugin, word, says)));
+        let before = settled
+            .entry(whose)
+            .or_default()
+            .insert(open.order.clone(), answer);
+        drop(settled);
+        if before.is_some_and(|(before, _)| before == word) {
+            return;
+        }
+        let pages = open.wanted.as_array().into_iter().flatten();
+        let pages: BTreeSet<_> = pages.filter_map(|change| change["page"].as_str()).collect();
+        let line = json!({
+            "what": "looked-up", "id": open.id, "order": open.order, "person": open.person,
+            "plugin": open.plugin, "pages": pages, "result": word,
+            "text": format!("{}: {says}", open.plugin), "detail": in_words(&open.wanted),
+        });
+        let settings = self.settings.get();
+        let written = self.disk.journal.write(line, crate::now(), &settings.log);
+        let closed = written.and_then(|()| {
+            if matches!(found, Found::NotSaved | Found::Works) {
+                Ok(())
+            } else {
+                self.disk.opens.close(&[&open.order])
+            }
+        });
+        if let Err(error) = closed {
+            // It is looked up again at the next start.
+            self.server
+                .warn(&format!("the log cannot be written: {error}"));
+        }
     }
 
     /// The answer for a save from before the last start, if it was open then.
@@ -315,7 +399,7 @@ impl Shared {
         } else {
             None
         };
-        let is_it = |open: &Open| open.who == who && open.id == id && open.is_old;
+        let is_it = |open: &Open| open.who == who && open.id == id && open.care != Care::Runs;
         if self.disk.opens.all().unwrap_or_default().iter().any(is_it) {
             self.settle();
         }
@@ -325,8 +409,9 @@ impl Shared {
             .results
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut results = settled.get(&key).cloned().unwrap_or_default();
+        let known = settled.get(&key).cloned().unwrap_or_default();
         drop(settled);
+        let mut results: Vec<_> = known.values().map(|(_, answer)| answer.clone()).collect();
         // Those whose plugin is not there yet.
         for open in self
             .disk
@@ -334,7 +419,7 @@ impl Shared {
             .all()
             .unwrap_or_default()
             .iter()
-            .filter(|open| is_it(open))
+            .filter(|open| is_it(open) && !known.contains_key(&open.order))
         {
             let says = "The server stopped meanwhile, and this plugin does not run now.";
             results.push(fields(result(&open.plugin, "unknown", says)));

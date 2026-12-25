@@ -208,6 +208,22 @@ fn a_session_ends_by_itself() {
     assert_eq!(at(&page, "refused"), &Data::from("over"));
 
     let mut game = Game::new("ends");
+    let mut channel = game.enter(&Browser::new().unwrap(), 1);
+    let all = game.session.end(Over::Stopping);
+    let told = read(&mut channel, &all, 1);
+    assert_eq!(at(&told[0], "reason"), &Data::from("stopping"));
+
+    let mut game = Game::new("ends");
+    game.enter(&Browser::new().unwrap(), 1);
+    let mut denied = game.scene.town.denied.lock().unwrap();
+    denied.insert("soulpanel.use".into());
+    drop(denied);
+    assert_eq!(
+        over(&game.session.rights_changed(game.now)),
+        Some(Over::Rights)
+    );
+
+    let mut game = Game::new("ends");
     game.enter(&Browser::new().unwrap(), 1);
     *game.scene.town.is_operator.lock().unwrap() = false;
     assert_eq!(

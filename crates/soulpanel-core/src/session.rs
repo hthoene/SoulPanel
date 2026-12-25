@@ -87,7 +87,8 @@ impl Over {
             Self::WrongCodes => End::Refused,
             Self::Browser => End::Here,
             Self::Idle => End::Idle,
-            Self::Game | Self::Long | Self::Left | Self::Rights | Self::Stopping => End::Game,
+            Self::Stopping => End::Stopping,
+            Self::Game | Self::Long | Self::Left | Self::Rights => End::Game,
         }
     }
 
@@ -401,8 +402,12 @@ impl Session {
         }
     }
 
-    /// Its person has left the game, or is back.
+    /// Its person has left the game, or is back. Whoever leaves has not agreed to what was asked:
+    /// the question is gone with the chat it stood in.
     pub fn person_is_here(&mut self, is_here: bool, now: Instant) {
+        if !is_here {
+            self.shared.questions.end(self.desk.number);
+        }
         self.left = if is_here {
             None
         } else {

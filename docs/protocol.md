@@ -79,7 +79,7 @@ Each is one frame, sealed with AES-256-GCM without additional data. The nonce is
 - **Bodies** are CBOR (RFC 8949) without tags, with texts as names. A larger body is divided: pieces directly one after the other, all but the last holding at least 262,118 bytes, which is what fits into the smallest message every side takes. It is packed as a whole before.
 - **What the browser sends** may hold a new password, so it is never packed, and filled up to a multiple of 256 bytes.
 - **What the game server sends** is packed from 512 bytes on. Packing can betray a secret by its length if it stands beside text of a stranger; secrets are never sent to the browser.
-- **News about the session:** `{news: "code", code}`, `{news: "open", plugin, can, most?}`, `{news: "end", reason}` with `refused`, `used`, `full`, `expired`, `elsewhere`, `here`, `game` or `idle`. Everything else that is asked and told is described in [messages.md](messages.md).
+- **News about the session:** `{news: "code", code}`, `{news: "open", plugin, can, most?}`, `{news: "end", reason}` with `refused`, `used`, `full`, `expired`, `elsewhere`, `here`, `game`, `idle` or `stopping`. Everything else that is asked and told is described in [messages.md](messages.md).
 
 ## 5. The envelope, for the service
 
@@ -116,7 +116,7 @@ A smaller number than that counts as the number without the field. Of what the s
 
 | Closing code | Means | Browser |
 |---|---|---|
-| 4001 | no such room | ends if it was never in |
+| 4001 | no such room | ends if it was never in. If it was in before the page was loaded again, after 5 more times |
 | 4002 | full: rooms, browsers in the room, amount of the day | ends if it was never in |
 | 4003 | too much, or too slow | tries again |
 | 4004 | the room was ended, by the game server or the operator | ends |
@@ -214,4 +214,6 @@ Vectors made by a third program from this page, for links, exchange, greeting, s
 
 The service: every limit reached, with a made-up clock; frames that are none; random bytes. `site/tests/talk/service.ts` puts the real parts together, directly and behind Caddy and nginx with the files of `deploy/`: code, second browser, link used up, wrong server, reloading, restart of game server and service, the policy of the site, and that no log holds a part of the link.
 
-Not tested yet: other browsers than Chromium, HTTP/2 to the service, and a security review by somebody who did not write it, which comes before the first release.
+`scripts/safety.py` goes through a session in Chromium, Firefox and WebKit behind both proxies.
+
+Not tested yet: Safari on a device of Apple, HTTP/2 to the service, and a security review by somebody who did not write it, which comes before the first release.

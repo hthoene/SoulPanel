@@ -29,7 +29,7 @@ impl Journal {
         }
     }
 
-    /// Writes a line, at this time. Once this returns, it is on the disk.
+    /// Writes a line, at this time. Once this returns, it is on the disk, or nothing of it is.
     pub fn write(&self, mut line: Value, now: u64, settings: &Log) -> io::Result<()> {
         line["at"] = now.into();
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -38,18 +38,23 @@ impl Journal {
             fs::create_dir_all(&self.folder)?;
             self.tidy(day, settings);
             let path = self.folder.join(name(day));
-            let file = private().append(true).create(true).open(path)?;
+            let file = private().read(true).append(true).create(true).open(path)?;
             super::sync_folder(&self.folder)?;
             *open = Some((day, file));
         }
         let Some((_, file)) = open.as_mut() else {
             return Ok(());
         };
-        // In one piece, so that a line is there whole or not at all.
-        let written = file
-            .write_all(format!("{line}\n").as_bytes())
-            .and_then(|()| file.sync_data());
+        let before = file.metadata()?.len();
+        let written = is_cut_off(file, before).and_then(|is_cut_off| {
+            let end = if is_cut_off { "\n" } else { "" };
+            file.write_all(format!("{end}{line}\n").as_bytes())?;
+            file.sync_data()
+        });
         if written.is_err() {
+            // A full disk takes the beginning of a line. If even that cannot be taken back, the next
+            // line begins a new one.
+            let _ = file.set_len(before);
             *open = None;
         }
         written
@@ -109,6 +114,17 @@ impl Journal {
             }
         }
     }
+}
+
+/// Whether the last line has no end, as after a power failure.
+fn is_cut_off(file: &mut File, length: u64) -> io::Result<bool> {
+    if length == 0 {
+        return Ok(false);
+    }
+    let mut last = [0];
+    file.seek(SeekFrom::Start(length - 1))?;
+    file.read_exact(&mut last)?;
+    Ok(last != *b"\n")
 }
 
 /// The name of a day's file, such as `2026-12-25.jsonl`.
@@ -195,5 +211,20 @@ mod tests {
         assert_eq!(names(9, &|_| true), ["d", "c", "b"]);
         assert_eq!(names(2, &|_| true), ["d", "c"]);
         assert_eq!(names(9, &|line| line["name"] == "b"), ["b"]);
+    }
+
+    #[test]
+    fn a_line_that_was_cut_off_does_not_swallow_the_next() {
+        let folder = folder("journal-cut");
+        fs::write(folder.join(name(0)), b"{\"name\": \"a\"}\n{\"na").unwrap();
+        let journal = Journal::new(folder);
+        for name in ["b", "c"] {
+            journal
+                .write(json!({ "name": name }), 1, &Log::default())
+                .unwrap();
+        }
+        let lines = journal.last(9, |_| true).into_iter();
+        let names: Vec<_> = lines.map(|line| line["name"].clone()).collect();
+        assert_eq!(names, ["c", "b", "a"]);
     }
 }

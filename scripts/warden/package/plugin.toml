@@ -1,0 +1,9 @@
+# The package description. `scripts/package.sh` fills in the version.
+id = "warden"
+name = "Warden"
+version = "@version@"
+api = "1.0"
+library = "warden"
+threading = "concurrent"
+description = "Says what the console tells it to when somebody asks for a permission. For the trials of SoulPanel."
+website = "https://github.com/hthoene/SoulPanel"

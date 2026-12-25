@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use soulkit_api::panel::{
     Apply, Asked, At, Change, Changed, Check, Checked, End, List, Mark, Order, Outcome, Owner,
-    PageAsk, Progress, Read, Row, Rows, Stamped, Values, Would, not_understood,
+    PageAsk, Progress, Read, Row, Rows, Stamped, State, Values, Would, not_understood,
 };
 use soulkit_api::sdk::calls::{Data, FromData};
 use soulkit_api::sdk::{Error, ErrorCode, Result as SdkResult};
@@ -22,7 +22,7 @@ const KEPT: usize = 1000;
 type Held = BTreeMap<String, (Data, u64)>;
 
 #[derive(Clone, Default)]
-struct State {
+struct Stock {
     /// The number of the last change.
     count: u64,
     settings: Held,
@@ -31,11 +31,13 @@ struct State {
 
 #[derive(Default)]
 struct Inner {
-    state: State,
+    state: Stock,
     /// What was answered to each request, and the number of its change.
     answers: BTreeMap<String, (Data, u64)>,
     /// The last change that is on the disk.
     written: u64,
+    /// Why the later ones are not, if that has a reason.
+    why: Option<String>,
 }
 
 /// A shop with some animals.
@@ -104,7 +106,7 @@ fn check(on: &str, path: &str, value: &Data, index: usize) -> Result<(), Refused
     block.check(value).map_err(|why| wrong(why.to_string()))
 }
 
-impl State {
+impl Stock {
     fn new() -> Self {
         let held = |values: Vec<(&str, Data)>| {
             let one = |(path, value): (&str, Data)| (path.to_owned(), (value, 1));
@@ -296,7 +298,7 @@ impl Shop {
     /// As it is at the first start.
     pub fn new() -> Self {
         Self::of(Inner {
-            state: State::new(),
+            state: Stock::new(),
             written: 1,
             ..Inner::default()
         })
@@ -377,13 +379,14 @@ impl Shop {
         let animals = fields(part("animals"))?.iter();
         let animals = animals.map(|(name, one)| Ok((name.clone(), held(one)?)));
         Ok(Self::of(Inner {
-            state: State {
+            state: Stock {
                 count,
                 settings: held(part("settings"))?,
                 animals: animals.collect::<SdkResult<_>>()?,
             },
             answers: held(part("answers"))?,
             written: count,
+            why: None,
         }))
     }
 
@@ -391,6 +394,12 @@ impl Shop {
     pub fn is_written(&self, count: u64) {
         let mut inner = locked(&self.inner);
         inner.written = inner.written.max(count);
+        inner.why = None;
+    }
+
+    /// What was changed cannot be written for now.
+    pub fn is_not_written(&self, why: &impl fmt::Display) {
+        locked(&self.inner).why = Some(format!("Its file cannot be written: {why}."));
     }
 
     /// Somebody types a setting in the game. Whether it can be that.
@@ -437,7 +446,10 @@ impl Shop {
         let answer = inner.answers.get(&order.id);
         let (answer, count) = answer.ok_or_else(|| Refused::not_found("order"))?;
         Ok(if *count > inner.written {
-            Progress::going_on().text("It is being written.")
+            let mut progress = Progress::going_on();
+            progress.text.clone_from(&inner.why);
+            progress.answer = Some(answer.clone());
+            progress
         } else {
             Progress::over(End::Done, Some(answer.clone()))
         })
@@ -458,6 +470,20 @@ impl Shop {
                 let held = inner.state.held(&read.page, read.object.as_deref())?;
                 let mut values = Values::new(all(held, read.paths.as_deref())?);
                 values.version = read.object.is_some().then(|| whole(held));
+                for (path, value) in &mut values.values {
+                    if held
+                        .get(path)
+                        .is_some_and(|(_, count)| *count > inner.written)
+                    {
+                        let is_stuck = inner.why.is_some();
+                        value.state = Some(if is_stuck {
+                            State::NotSaved
+                        } else {
+                            State::Saving
+                        });
+                        value.text.clone_from(&inner.why);
+                    }
+                }
                 values.into_data()
             }
             "list" => {

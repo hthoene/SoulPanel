@@ -359,6 +359,8 @@ pub struct Town {
     pub is_away: Mutex<bool>,
     pub is_operator: Mutex<bool>,
     pub denied: Mutex<BTreeSet<String>>,
+    /// Is denied as soon as a plugin has changed something.
+    pub denied_then: Mutex<Option<String>>,
     pub told: Mutex<Vec<Message>>,
     pub warned: Mutex<Vec<String>>,
 }
@@ -404,6 +406,10 @@ impl Server for Town {
         let one = |ask: Ask| {
             // As it goes over the interface of the server.
             let request = Data::decode(&ask.request.encode().unwrap()).unwrap();
+            if ask.function == "apply" {
+                let then = self.denied_then.lock().unwrap().take();
+                self.denied.lock().unwrap().extend(then);
+            }
             match shops.get_mut(&ask.plugin) {
                 Some(shop) => shop.answer(ask.function, &request),
                 None => Err(Error::new(ErrorCode::NotFound, "no such plugin")),

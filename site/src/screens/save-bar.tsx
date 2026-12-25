@@ -160,12 +160,12 @@ function Result({ outcome }: { readonly outcome: Outcome }) {
         )}
         {waiting.map(({ title, text }) => (
           <Status key={title} kind="attention">
-            <strong>{title}: in force, but not on the disk yet.</strong> <span>{text}</span>
+            <strong>{title}</strong> <span>{text}</span>
           </Status>
         ))}
         {problems.map(({ title, text }) => (
           <Status key={title} kind="attention">
-            <strong>{title}: not saved.</strong> <span>{text}</span>
+            <strong>{title}</strong> <span>{text}</span>
           </Status>
         ))}
       </div>

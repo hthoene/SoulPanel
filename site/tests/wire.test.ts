@@ -246,12 +246,15 @@ test('larger_messages_are_used_only_where_every_side_takes_them', async () => {
 });
 
 /** What a browser does when the service ends its connections with these codes, one after another. */
-async function after(...codes: number[]) {
+const after = (...codes: number[]) => closed(false, codes);
+
+async function closed(wasOpen: boolean, codes: number[]) {
   const [heard, waits]: [string[], number[]] = [[], []];
   const client = new Client({
     link: parseLink(vectors.link.text),
     key: await makeBrowserKey(),
     details,
+    wasOpen,
     connect: (ear: Ear) => {
       const code = codes.shift();
       if (code !== undefined) queueMicrotask(() => ear.closed(code));
@@ -287,5 +290,12 @@ test('a_browser_comes_back_only_where_that_can_help', async () => {
   });
   // The service was gone: its game servers may need longer to come back than we do.
   assert.deepEqual(await after(4009, 4001, 4004), { heard: ['over'], waits: [5000, 1000] });
+  // The same if the page was loaded again just then, but not for ever.
+  assert.deepEqual(await closed(true, [4001, 4004]), { heard: ['over'], waits: [500] });
+  const missing = await closed(
+    true,
+    Array.from({ length: 9 }, () => 4001),
+  );
+  assert.deepEqual([missing.heard, missing.waits.length], [['expired'], 5]);
   assert.deepEqual((await after(4008, 4008, 4008, 4008, 4008, 4008)).heard, ['over']);
 });

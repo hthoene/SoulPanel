@@ -4,6 +4,8 @@ use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use soulkit::testing::folder;
 use tungstenite::protocol::CloseFrame;
 
 use super::*;
@@ -86,4 +88,40 @@ fn whoever_is_no_service_is_told_apart() {
         panic!()
     };
     assert!(why.contains("429"), "{why}");
+}
+
+#[test]
+fn the_end_of_the_encryption_is_the_end_although_the_connection_stays_open() {
+    let own = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    let trust = folder("link").join("own.pem");
+    std::fs::write(&trust, own.cert.pem()).unwrap();
+    let key = own.signing_key.serialize_der().try_into().unwrap();
+    #[allow(deprecated, reason = "as for the plugin, see soulkit-web")]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![own.cert.der().clone()], key)
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    // A proxy whose service was killed.
+    let proxy = thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        let connection = ServerConnection::new(Arc::new(config)).unwrap();
+        let mut socket = tungstenite::accept(StreamOwned::new(connection, tcp)).unwrap();
+        socket.send(Message::binary(vec![1])).unwrap();
+        let stream = socket.get_mut();
+        stream.conn.send_close_notify();
+        io::Write::flush(stream).unwrap();
+        socket
+    });
+    let (says, heard) = channel();
+    let address = Address::parse(&format!("https://localhost:{port}")).unwrap();
+    let _link = Link::begin(address, Some(trust), move |news| says.send(news).unwrap()).unwrap();
+    assert_eq!(next(&heard), Heard::Open);
+    assert_eq!(next(&heard), Heard::Message(vec![1]));
+    let _open = proxy.join().unwrap();
+    assert!(matches!(next(&heard), Heard::Closed(Closed::Lost(_))));
 }

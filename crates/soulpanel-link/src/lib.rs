@@ -125,6 +125,11 @@ impl Shared {
             while let Some(message) = self.next()? {
                 hear(Heard::Message(message));
             }
+            let cut = || Closed::Lost("the connection was cut".to_owned());
+            let is_over = |socket: &WebSocket<Stream>| socket.get_ref().is_over();
+            if locked(&self.socket).as_ref().is_some_and(is_over) {
+                return Err(cut());
+            }
             let length = io::Read::read(&mut incoming, &mut piece).map_err(|error| {
                 if error.kind() == io::ErrorKind::WouldBlock
                     || error.kind() == io::ErrorKind::TimedOut
@@ -135,7 +140,7 @@ impl Shared {
                 }
             })?;
             if length == 0 {
-                return Err(Closed::Lost("the connection was cut".to_owned()));
+                return Err(cut());
             }
             if let Some(socket) = locked(&self.socket).as_mut() {
                 socket.get_mut().take(&piece[..length]).map_err(lost)?;

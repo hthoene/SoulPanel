@@ -10,6 +10,17 @@ use serde_json::{Value, json};
 
 use super::replace;
 
+/// Who still cares for an open save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Care {
+    /// The save itself is at work on it.
+    Runs,
+    /// Nobody: the save is over, and its end was not known then.
+    Left,
+    /// Nobody: it was open when the server started.
+    Old,
+}
+
 /// A save of one plugin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Open {
@@ -27,8 +38,8 @@ pub struct Open {
     pub at: u64,
     /// What was wanted, as `save` writes it.
     pub wanted: Value,
-    /// Whether it was open when the server started, so that nobody is at work on it.
-    pub is_old: bool,
+    /// Whether somebody is still at work on it.
+    pub care: Care,
 }
 
 impl Open {
@@ -56,7 +67,7 @@ impl Open {
             plugin: text("plugin")?,
             at: line["at"].as_u64()?,
             wanted: line["wanted"].clone(),
-            is_old: true,
+            care: Care::Old,
         })
     }
 }
@@ -112,6 +123,16 @@ impl Opens {
         written
     }
 
+    /// The save of this one is over, and nobody knows its end yet.
+    pub fn leave(&self, order: &str) -> io::Result<()> {
+        let mut held = self.held()?;
+        let own = held.iter_mut().flatten().find(|open| open.order == order);
+        if let Some(open) = own {
+            open.care = Care::Left;
+        }
+        Ok(())
+    }
+
     /// The end of these is known.
     pub fn close(&self, orders: &[&str]) -> io::Result<()> {
         let mut held = self.held()?;
@@ -149,7 +170,7 @@ mod tests {
             plugin: "shop".to_owned(),
             at: 12,
             wanted: json!([{ "page": "prices" }]),
-            is_old: true,
+            care: Care::Old,
         };
         let opens = Opens::new(path.clone());
         opens.add(&[open("a"), open("b")]).unwrap();

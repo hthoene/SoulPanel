@@ -3,7 +3,8 @@ use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
 use super::shop::{SECRET, Way};
-use super::{Scene, at};
+use super::{Scene, at, owner};
+use crate::{Desk, Scope};
 
 fn prices() -> Data {
     data!({ "ask": "page", "plugin": "shop", "page": "prices" })
@@ -191,4 +192,40 @@ fn out_of_the_game_pages_can_be_read_as_long_as_somebody_is_an_operator() {
         &Data::from("not-found")
     );
     assert!(scene.desk.has_lost());
+}
+
+#[test]
+fn a_filter_does_not_tell_what_a_secret_is() {
+    let scene = Scene::new("guess", &[("shop", Way::Fine)]);
+    let filter = |path: &str| {
+        let filter = Data::Fields([(path.to_owned(), Data::from(SECRET))].into());
+        scene.ask(&data!({ "ask": "list", "plugin": "shop", "page": "prices", "where": filter }))
+    };
+    assert_eq!(at(&filter("motd"), "refused"), &Data::Null);
+    assert_eq!(at(&filter("password"), "refused"), &Data::from("not-found"));
+}
+
+#[test]
+fn the_log_shows_only_what_the_session_reaches() {
+    let scene = Scene::new("log-scope", &[("shop", Way::Fine), ("tent", Way::Fine)]);
+    let set = data!({ "price": data!({ "value": 20, "version": "1" }) });
+    let change =
+        |plugin: &'static str| data!({ "plugin": plugin, "page": "prices", "set": set.clone() });
+    scene.save(&data!({ "id": "a", "changes": vec![change("shop"), change("tent")] }));
+    let count = |scope: Scope| {
+        let desk = Desk::new(scene.shared.clone(), 2, owner(), scope, Box::new(|_| {}));
+        let Data::List(lines) = at(&desk.answer(&data!({ "ask": "log" })), "log").clone() else {
+            unreachable!()
+        };
+        lines.len()
+    };
+    let only = |page: Option<&str>| Scope {
+        plugin: Some("shop".into()),
+        page: page.map(str::to_owned),
+    };
+    assert_eq!(count(Scope::default()), 2);
+    assert_eq!((count(only(None)), count(only(Some("animals")))), (1, 0));
+    let denied = "soulpanel.see.tent.prices".to_owned();
+    scene.town.denied.lock().unwrap().insert(denied);
+    assert_eq!(count(Scope::default()), 1);
 }

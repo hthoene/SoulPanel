@@ -45,6 +45,9 @@ export type Setup = {
   readonly details: Details;
   readonly connect: (ear: Ear) => Wire;
   readonly hear: (heard: Heard) => void;
+  /** The session was open before the page was loaded again. If the service has restarted just now,
+   * the room is there in a moment. */
+  readonly wasOpen?: boolean;
   /** Calls back after some time. Given by tests, which do not wait. */
   readonly later?: (call: () => void, ms: number) => void;
   /** Between 0 and 1. Given by tests. */
@@ -89,11 +92,12 @@ export class Client {
   /** Whether this session was open once, so that a missing room may come back. */
   #wasOpen = false;
   /** After a restart of the service the game server may need longer than we do. */
-  #restarted = false;
+  #restarted: boolean;
   #ended = false;
 
   constructor(setup: Setup) {
     this.#setup = setup;
+    this.#restarted = setup.wasOpen ?? false;
     this.#connect();
   }
 

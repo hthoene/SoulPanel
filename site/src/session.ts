@@ -65,6 +65,10 @@ export type SessionSetup = {
   readonly connect: (ear: Ear) => Wire;
   /** The session is over for good: the link is worth nothing any more. */
   readonly over?: () => void;
+  /** The session is open. */
+  readonly opened?: () => void;
+  /** It was, before the page was loaded again. */
+  readonly wasOpen?: boolean;
 };
 
 /** A session with a game server: asks questions, waits for answers and hears news. */
@@ -96,7 +100,7 @@ export class Session implements Connection {
   }
 
   async #begin(link: Link): Promise<void> {
-    const { key, details, connect } = this.#setup;
+    const { key, details, connect, wasOpen = false } = this.#setup;
     const browser = await key();
     if (this.phase.phase === 'ended') return;
     this.#client = new Client({
@@ -104,6 +108,7 @@ export class Session implements Connection {
       key: browser,
       details: { ...details, can: CAN },
       connect,
+      wasOpen,
       hear: (heard) => this.#heard(heard),
     });
   }
@@ -132,6 +137,7 @@ export class Session implements Connection {
       case 'open': {
         this.can = new Set(heard.can);
         this.#isOpen = true;
+        this.#setup.opened?.();
         if (this.phase.phase === 'open') this.#tell({ kind: 'online', online: true });
         else this.#enter({ phase: 'open' });
         const waiting = this.#waiting;

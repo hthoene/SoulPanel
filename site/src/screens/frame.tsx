@@ -31,6 +31,7 @@ export function Frame() {
   const online = usePart((state) => state.online);
   const toast = usePart((state) => state.toast);
   const unsaved = usePart((state) => state.drafts.size > 0);
+  const kept = usePart((state) => state.kept);
   const { place } = useRoute();
   const search = useRef<HTMLDialogElement>(null);
   const hasBar = usePart(
@@ -117,7 +118,9 @@ export function Frame() {
         {!online && (
           <div className="sp-offline" role="alert">
             <strong>The connection to your server is lost.</strong> You can go on typing. SoulPanel
-            tries again by itself.
+            tries again by itself. If your server was restarted, type <code>/soulpanel</code> in the
+            game and open the new link.
+            {unsaved && kept && ' What you have typed is there again.'}
           </div>
         )}
         {place ? <PageScreen key={key} place={place} /> : <StartScreen />}

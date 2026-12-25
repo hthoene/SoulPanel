@@ -104,33 +104,44 @@ pub fn digest_of(bytes: &[u8]) -> [u8; 32] {
     sum
 }
 
-/// Letters of a value shown to people at most.
+/// Letters of a value in lists of changes at most.
 const MOST_LETTERS: usize = 80;
+/// The same where somebody has to agree to it. What is longer cannot be judged there.
+pub const MOST_ASKED: usize = 1000;
 
 /// A value on one short line, without anything that could dress it up.
 pub fn shown(value: Option<&Data>) -> String {
-    let whole = match value {
-        None | Some(Data::Null) => return "not set".to_owned(),
+    short(&whole(value), MOST_LETTERS)
+}
+
+/// The whole value on one line. `None`: nobody could read all of it in the game.
+pub fn asked(value: Option<&Data>) -> Option<String> {
+    let whole = whole(value);
+    (whole.chars().count() <= MOST_ASKED).then_some(whole)
+}
+
+fn whole(value: Option<&Data>) -> String {
+    match value {
+        None | Some(Data::Null) => "not set".to_owned(),
         Some(Data::Text(text)) => format!("\"{}\"", plain(text)),
         Some(Data::Bool(is)) => if *is { "yes" } else { "no" }.to_owned(),
         Some(Data::Int(number)) => number.to_string(),
         Some(Data::Float(number)) => number.to_string(),
         Some(Data::Bytes(bytes)) => format!("{} bytes", bytes.len()),
         Some(Data::List(all)) => {
-            let first = all.iter().take(MOST_LETTERS).map(|one| shown(Some(one)));
-            format!("[{}]", first.collect::<Vec<_>>().join(", "))
+            let all = all.iter().take(MOST_ASKED).map(|one| whole(Some(one)));
+            format!("[{}]", all.collect::<Vec<_>>().join(", "))
         }
         Some(Data::Fields(all)) => {
-            let first = all.iter().take(MOST_LETTERS);
-            let first = first.map(|(name, one)| format!("{}: {}", plain(name), shown(Some(one))));
-            format!("{{{}}}", first.collect::<Vec<_>>().join(", "))
+            let all = all.iter().take(MOST_ASKED);
+            let all = all.map(|(name, one)| format!("{}: {}", plain(name), whole(Some(one))));
+            format!("{{{}}}", all.collect::<Vec<_>>().join(", "))
         }
-    };
-    short(&whole)
+    }
 }
 
-fn short(text: &str) -> String {
-    match text.char_indices().nth(MOST_LETTERS) {
+fn short(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
         Some((end, _)) => format!("{}… ({} letters)", &text[..end], text.chars().count()),
         None => text.to_owned(),
     }
