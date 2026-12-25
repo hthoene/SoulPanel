@@ -1,0 +1,194 @@
+use soulkit_api::panel::{Block, Mark, Shape};
+use soulkit_api::sdk::calls::Data;
+use soulkit_api::sdk::data;
+
+use super::shop::{SECRET, Way};
+use super::{Scene, at};
+
+fn prices() -> Data {
+    data!({ "ask": "page", "plugin": "shop", "page": "prices" })
+}
+
+fn names(from: &Data) -> Vec<&str> {
+    match from {
+        Data::Fields(all) => all.keys().map(String::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn the_start_names_what_there_is_and_who_does_not_answer() {
+    let scene = Scene::new("start", &[("shop", Way::Fine), ("tent", Way::Sleeps)]);
+    let start = scene.ask(&data!({ "ask": "start" }));
+    assert_eq!(at(&start, "person"), &Data::from("Mia"));
+    assert_eq!(at(&start, "plugins/0/pages/1/id"), &Data::from("animals"));
+    assert_eq!(
+        at(&start, "plugins/1/state"),
+        &Data::from("It does not answer yet.")
+    );
+    let Data::Bytes(keep) = at(&start, "keep").clone() else {
+        panic!("{start:?}")
+    };
+    assert_eq!(keep.len(), 32);
+    // The same browser of another person has another key.
+    assert_eq!(
+        at(&scene.ask(&data!({ "ask": "start" })), "keep"),
+        &Data::Bytes(keep)
+    );
+}
+
+#[test]
+fn a_page_has_its_values_but_never_a_secret() {
+    let scene = Scene::new("page", &[("shop", Way::Fine)]);
+    let page = scene.ask(&prices());
+    assert_eq!(at(&page, "values/price/value"), &Data::from(10));
+    assert_eq!(at(&page, "values/password/set"), &Data::Bool(true));
+    assert_eq!(at(&page, "can"), &vec![Data::from("change")].into());
+    assert!(!format!("{page:?}").contains(SECRET));
+    // Who has the description already gets only the values.
+    let mut again = prices();
+    let Data::Fields(all) = &mut again else {
+        unreachable!()
+    };
+    all.insert("have".into(), at(&page, "hash").clone());
+    let again = scene.ask(&again);
+    assert_eq!(
+        (at(&again, "description"), at(&again, "hash")),
+        (&Data::Null, at(&page, "hash"))
+    );
+    let gone = scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "cellar" }));
+    assert_eq!(at(&gone, "refused"), &Data::from("not-found"));
+}
+
+#[test]
+fn what_somebody_may_not_see_is_in_no_answer() {
+    let scene = Scene::new("hidden", &[("shop", Way::Fine)]);
+    scene.town.shops().get_mut("shop").unwrap().more = vec![
+        // Hidden in what an older reader draws instead.
+        Block::new("dial", "both").with("face", vec![data!({
+            "kind": "field", "id": "x", "path": "price", "title": "Price again", "shape": data!({ "kind": "whole" })
+        })]),
+    ];
+    let denied = ["soulpanel.see.shop.prices.price", "soulpanel.private"].map(str::to_owned);
+    *scene.town.denied.lock().unwrap() = denied.into();
+    let page = scene.ask(&prices());
+    assert_eq!(
+        names(at(&page, "values")),
+        ["command", "motd", "open", "password"]
+    );
+    let text = format!("{page:?}");
+    assert!(
+        !text.contains("Price again")
+            && !text.contains("\"price\"")
+            && !text.contains("Visitors")
+            && !text.contains("mia"),
+        "{text}"
+    );
+    let hits = scene.ask(&data!({ "ask": "find", "text": "pri" }));
+    assert_eq!(at(&hits, "hits/1"), &Data::Null, "{hits:?}");
+    // The whole plugin.
+    scene
+        .town
+        .denied
+        .lock()
+        .unwrap()
+        .insert("soulpanel.see.shop".into());
+    let start = scene.ask(&data!({ "ask": "start" }));
+    assert_eq!(at(&start, "plugins"), &Data::List(vec![]));
+    assert_eq!(
+        at(&scene.ask(&prices()), "refused"),
+        &Data::from("not-found")
+    );
+}
+
+#[test]
+fn what_a_later_version_says_arrives_whole_and_gives_no_right() {
+    let scene = Scene::new("newer-page", &[("shop", Way::Fine)]);
+    let shape = Shape::new("moon-phase").with("tides", 4);
+    let strange = Block::field("moon", "Moon", shape)
+        .mark(Mark::Other("holy".into()))
+        .with("glow", vec![data!({ "at": 3 })]);
+    let mut shops = scene.town.shops();
+    let shop = shops.get_mut("shop").unwrap();
+    shop.more = vec![strange];
+    shop.put(
+        "prices",
+        "",
+        &[("moon", data!({ "full": true, "new-part": 1 }))],
+    );
+    drop(shops);
+    let page = scene.ask(&prices());
+    let moon = at(&page, "description/blocks/6");
+    assert_eq!(at(moon, "glow/0/at"), &Data::from(3));
+    assert_eq!(at(moon, "shape/tides"), &Data::from(4));
+    // A mark nobody knows counts as power, and the site is told so.
+    assert_eq!(at(moon, "mark"), &Data::from("power"));
+    assert_eq!(at(&page, "values/moon/value/new-part"), &Data::from(1));
+}
+
+#[test]
+fn a_table_can_be_read_from_anywhere() {
+    let scene = Scene::new("list", &[("shop", Way::Fine)]);
+    let page = scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "animals" }));
+    let rows = at(&page, "rows/all");
+    assert_eq!(at(rows, "paths"), &vec![Data::from("weight")].into());
+    assert_eq!(
+        (at(rows, "rows/0/0"), at(rows, "rows/0/2/0")),
+        (&"leo".into(), &190.into())
+    );
+    assert_eq!(
+        (at(rows, "total"), at(rows, "more")),
+        (&3.into(), &true.into())
+    );
+    let list = |from: i64| {
+        let question = data!({
+            "ask": "list", "plugin": "shop", "page": "animals", "block": "all", "from": from, "count": 2
+        });
+        scene.ask(&question)
+    };
+    // This plugin can only be read from the beginning.
+    assert_eq!(at(&list(2), "rows/0/0"), &Data::from("tom"));
+    assert_eq!(at(&list(1), "rows/0/0"), &Data::from("max"));
+    assert_eq!(at(&list(9), "rows"), &Data::List(vec![]));
+}
+
+#[test]
+fn a_change_nobody_tells_of_is_found_and_told_once() {
+    let scene = Scene::new("look", &[("shop", Way::Fine)]);
+    scene.ask(&prices());
+    scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "animals" }));
+    let told = || {
+        scene.desk.refresh();
+        let news = std::mem::take(&mut *scene.news.lock().unwrap());
+        let one = |news: &Data| crate::data::text(news, "news").unwrap().to_owned();
+        news.iter().map(one).collect::<Vec<_>>()
+    };
+    let nothing: [&str; 0] = [];
+    assert_eq!(told(), nothing);
+    let put = |page: &str, object: &str, path: &str, value: i64| {
+        let mut shops = scene.town.shops();
+        shops
+            .get_mut("shop")
+            .unwrap()
+            .put(page, object, &[(path, value.into())]);
+    };
+    put("prices", "", "price", 99);
+    assert_eq!(told(), ["changed"]);
+    put("animals", "leo", "weight", 191);
+    assert_eq!(told(), ["rows"]);
+    assert_eq!(told(), nothing);
+}
+
+#[test]
+fn out_of_the_game_pages_can_be_read_as_long_as_somebody_is_an_operator() {
+    let scene = Scene::new("away", &[("shop", Way::Fine)]);
+    let before = scene.ask(&prices());
+    *scene.town.is_away.lock().unwrap() = true;
+    assert_eq!(scene.ask(&prices()), before);
+    *scene.town.is_operator.lock().unwrap() = false;
+    assert_eq!(
+        at(&scene.ask(&prices()), "refused"),
+        &Data::from("not-found")
+    );
+    assert!(scene.desk.has_lost());
+}

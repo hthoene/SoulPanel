@@ -1,0 +1,322 @@
+//! Sending changes to their plugins, one plugin after the other, and finding out how that ends.
+
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use soulkit::message::{Message, Tone};
+use soulkit_api::panel::{Apply, Changed, Description, End, Order, Outcome, Progress};
+use soulkit_api::sdk;
+use soulkit_api::sdk::calls::Data;
+use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
+
+use super::judge::{Seen, asked_by};
+use super::settle::{Found, wanted};
+use super::{Part, refused, result};
+use crate::data::{fields, nothing, plain};
+use crate::desk::{Desk, READING};
+use crate::server::Ask;
+
+/// How long a plugin has to change something. The server ends calls after the same time.
+const APPLYING: Duration = Duration::from_secs(30);
+/// How long the browser waits for "saved" after "in force".
+const SAVING: Duration = Duration::from_secs(30);
+/// Pauses between two questions whether something is on the disk: at first, and at most.
+const PAUSES: (Duration, Duration) = (Duration::from_millis(50), Duration::from_secs(1));
+
+/// How it stands with the changes of one plugin.
+#[derive(Debug)]
+enum Stand {
+    /// In force and on the disk.
+    Saved,
+    /// In force and not on the disk yet; this one is asked for.
+    InForce(String),
+    /// In force; nobody tries to write it any more, or nobody can say.
+    NotSaved(String),
+    /// It is at work on it.
+    Works(String),
+    Refused(Refused),
+    Unknown,
+}
+
+const NOT_CERTAIN: &str = "Nobody can say whether this was changed. Look at the values again.";
+
+impl Desk {
+    /// Sends everything and answers a result for each plugin.
+    pub(super) fn apply_all(
+        &self,
+        id: &str,
+        parts: &[Part],
+        seen: &[Seen],
+        orders: &[String],
+        lines: &[Vec<String>],
+    ) -> Vec<Data> {
+        self.work(id, "saving", None);
+        let mut stands = Vec::new();
+        for ((part, seen), order) in parts.iter().zip(seen).zip(orders) {
+            let stand = match self.is_open() {
+                Ok(()) => self.apply(id, part, seen, order),
+                Err(over) => Stand::Refused(over),
+            };
+            if matches!(stand, Stand::InForce(_)) {
+                self.work(id, "in-force", Some(&part.plugin));
+            }
+            stands.push(stand);
+        }
+        self.wait(parts, seen, &mut stands);
+        let mut results = Vec::new();
+        for (index, stand) in stands.into_iter().enumerate() {
+            let (part, order) = (&parts[index], &orders[index]);
+            let title = plain(seen[index].title().unwrap_or(&part.plugin));
+            self.finish(id, order, &title, &lines[index], (part, &stand));
+            // Whatever has happened, open pages show it.
+            if !matches!(stand, Stand::Refused(_)) {
+                self.show_again(part);
+            }
+            results.push(match stand {
+                Stand::Saved => fields(result(&part.plugin, "saved", "")),
+                Stand::NotSaved(why) => fields(result(&part.plugin, "in-force", why)),
+                Stand::InForce(_) => {
+                    let text = "It counts, but is not on the disk yet. The plugin goes on trying.";
+                    fields(result(&part.plugin, "in-force", text))
+                }
+                Stand::Refused(no) => refused(part, &no),
+                Stand::Works(_) | Stand::Unknown => {
+                    fields(result(&part.plugin, "unknown", NOT_CERTAIN))
+                }
+            });
+        }
+        results
+    }
+
+    fn apply(&self, id: &str, part: &Part, seen: &Seen, order: &str) -> Stand {
+        let mut apply = Apply::new(order, part.all());
+        if let Some(most) = seen.known().map(|known| takes(&known.said))
+            && (apply.size() > most.request_bytes || apply.changes.len() > most.changes)
+        {
+            let text = "This is more than the plugin takes at once. Save it in several steps.";
+            return Stand::Refused(Refused::new(Reason::Limit, text));
+        }
+        // Once more if the plugin wants a yes, and then it is another request.
+        for number in 0..2 {
+            let answer = self.ask_once(
+                &part.plugin,
+                "apply",
+                self.asked().sign(apply.clone()),
+                APPLYING,
+            );
+            let text = match Outcome::<Vec<Changed>>::read(answer) {
+                Ok(Outcome::Done { saved: true, .. }) => return Stand::Saved,
+                Ok(Outcome::Done { .. }) => return Stand::InForce(apply.id),
+                Ok(Outcome::Order(order)) => return Stand::Works(order),
+                Ok(Outcome::Ask(text)) => text,
+                Err(Fault::Refused(no)) => return Stand::Refused(no),
+                Err(Fault::Missing(_)) => {
+                    let text = format!("{} was switched off. Nothing was changed.", part.plugin);
+                    return Stand::Refused(Refused::new(Reason::Off, text));
+                }
+                Ok(_) | Err(_) => return self.look_up(part, seen, &apply.id),
+            };
+            if number > 0 {
+                break;
+            }
+            if let Err(no) = self.agree(id, &[asked_by(part, seen, &text)]) {
+                return Stand::Refused(no);
+            }
+            if let Err(no) = self.judge(part, seen) {
+                return Stand::Refused(no);
+            }
+            apply.id = format!("{order}-asked");
+            apply.asked = true;
+        }
+        let text = format!(
+            "{} wants to be asked again and again. Nothing was changed.",
+            part.plugin
+        );
+        Stand::Refused(Refused::new("not-agreed".into(), text))
+    }
+
+    fn ask_once(
+        &self,
+        plugin: &str,
+        function: &'static str,
+        request: Data,
+        time: Duration,
+    ) -> sdk::Result<Data> {
+        let ask = Ask {
+            plugin: plugin.to_owned(),
+            function,
+            request,
+        };
+        let answer = self.call(vec![ask], Instant::now() + time).pop();
+        answer.unwrap_or_else(|| Err(nothing()))
+    }
+
+    /// Nobody knows what became of it: asks the plugin, or compares. Nothing is sent again.
+    fn look_up(&self, part: &Part, seen: &Seen, order: &str) -> Stand {
+        if seen.has("order")
+            && let Some(progress) = self.progress(&part.plugin, order)
+        {
+            return stand(order, progress);
+        }
+        let until = Instant::now() + READING;
+        let wanted = wanted(part, seen);
+        match self
+            .shared
+            .find_out(&part.plugin, &self.asked(), &wanted, until)
+        {
+            Found::All | Found::NotSaved => Stand::NotSaved(
+                "It counts. The plugin has not said whether it is on the disk.".to_owned(),
+            ),
+            // It may still be at work on it.
+            Found::Nothing | Found::Unclear => Stand::Unknown,
+        }
+    }
+
+    /// How far a request is. `None`: its plugin does not know it, or does not answer.
+    fn progress(&self, plugin: &str, order: &str) -> Option<Progress> {
+        let request = self.asked().sign(Order::new(order));
+        let answer = self.ask_once(plugin, "order", request, READING).ok()?;
+        if answer.field("refused").is_some() {
+            return None;
+        }
+        Progress::read(&answer, Unknown::Skipped).ok()
+    }
+
+    /// Waits until everything is on the disk, or for as long as somebody waits for an answer.
+    fn wait(&self, parts: &[Part], seen: &[Seen], stands: &mut [Stand]) {
+        let until = Instant::now() + SAVING;
+        let (mut pause, most) = PAUSES;
+        loop {
+            let mut is_open = false;
+            for ((part, seen), now) in parts.iter().zip(seen).zip(&mut *stands) {
+                let (Stand::InForce(order) | Stand::Works(order)) = &*now else {
+                    continue;
+                };
+                if !seen.has("order") {
+                    continue;
+                }
+                let order = order.clone();
+                if let Some(progress) = self.progress(&part.plugin, &order) {
+                    let next = stand(&order, progress);
+                    // What counts already does not become less certain by a question.
+                    let was_in_force = matches!(now, Stand::InForce(_));
+                    if !(was_in_force && matches!(next, Stand::Works(_))) {
+                        *now = next;
+                    }
+                }
+                is_open |= matches!(now, Stand::InForce(_) | Stand::Works(_));
+            }
+            if !is_open || Instant::now() >= until || self.shared.is_stopping() {
+                return;
+            }
+            thread::sleep(pause);
+            pause = (pause * 2).min(most);
+        }
+    }
+
+    /// Writes how it has ended into the log, and says it in the game.
+    fn finish(
+        &self,
+        id: &str,
+        order: &str,
+        title: &str,
+        lines: &[String],
+        (part, stand): (&Part, &Stand),
+    ) {
+        let count = lines.len();
+        let (word, says) = match stand {
+            Stand::Saved => ("saved", "saved"),
+            Stand::InForce(_) | Stand::NotSaved(_) => ("in-force", "in force, not on the disk yet"),
+            Stand::Refused(no) if no.reason == Reason::Conflict => {
+                ("conflict", "not changed, somebody else was faster")
+            }
+            Stand::Refused(_) => ("refused", "refused"),
+            Stand::Works(_) | Stand::Unknown => ("unknown", "nobody knows whether it was changed"),
+        };
+        let what = match lines {
+            [one] => one.clone(),
+            all => format!("{count} changes: {}", all.join("; ")),
+        };
+        let why = match stand {
+            Stand::Refused(no) => no.text.clone(),
+            Stand::NotSaved(why) => why.clone(),
+            _ => String::new(),
+        };
+        let line = json!({
+            "what": "done", "id": id, "order": order, "person": self.owner.name,
+            "browser": self.browser(), "plugin": part.plugin, "result": word,
+            "text": format!("{title}: {says}"), "detail": what, "why": why,
+        });
+        let disk = &self.shared.disk;
+        let settings = self.shared.settings.get();
+        let written = disk.journal.write(line, crate::now(), &settings.log);
+        // What is not certain is looked up at the next start.
+        let is_over = matches!(stand, Stand::Saved | Stand::Refused(_));
+        let closed = written.and_then(|()| {
+            if is_over {
+                disk.opens.close(&[order])
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(error) = closed {
+            self.shared
+                .server
+                .warn(&format!("the log cannot be written: {error}"));
+        }
+        if settings.messages.saves
+            && matches!(stand, Stand::Saved | Stand::InForce(_) | Stand::NotSaved(_))
+        {
+            let key = if matches!(stand, Stand::Saved) {
+                "saves.saved"
+            } else {
+                "saves.in-force"
+            };
+            let what = Message::text(what).tone(Tone::Value);
+            let line = Message::new(key).arg(title.to_owned()).arg(what);
+            self.shared.server.tell(self.owner.who, vec![line]);
+        }
+    }
+
+    /// Shows open pages what is there now: a plugin's own news of a change we have asked for do not
+    /// come to us.
+    fn show_again(&self, part: &Part) {
+        let mut told = Vec::new();
+        for (_, change) in &part.changes {
+            let place = part.place(change);
+            if !told.contains(&place) {
+                let mut news = vec![("page", Data::from(place.page.clone()))];
+                news.extend(place.object.clone().map(|object| ("object", object.into())));
+                self.changed(&place.plugin, &fields(news));
+                told.push(place);
+            }
+        }
+    }
+}
+
+fn takes(said: &Description) -> soulkit_api::panel::Most {
+    said.limits.clone().unwrap_or_default().most()
+}
+
+/// What the answer to `order` means.
+fn stand(order: &str, progress: Progress) -> Stand {
+    let why = progress.text.unwrap_or_default();
+    match progress.end {
+        // In force or not: the answer says it, if there is one already.
+        None => match progress
+            .answer
+            .map(|answer| Outcome::<Data>::read(Ok(answer)))
+        {
+            Some(Ok(Outcome::Done { .. })) => Stand::InForce(order.to_owned()),
+            _ => Stand::Works(order.to_owned()),
+        },
+        Some(End::Done) => Stand::Saved,
+        Some(End::Unsaved) => Stand::NotSaved(why),
+        Some(End::Refused) => Stand::Refused(match progress.answer {
+            Some(answer) if answer.field("refused").is_some() => super::refusal(&answer),
+            _ => Refused::new("refused".into(), why),
+        }),
+        Some(_) => Stand::Unknown,
+    }
+}

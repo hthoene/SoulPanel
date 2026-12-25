@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "examples/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,8 +12,13 @@ publish = false
 
 [workspace.dependencies]
 soulpanel-wire = { path = "crates/soulpanel-wire" }
+soulpanel-link = { path = "crates/soulpanel-link" }
+soulpanel-core = { path = "crates/soulpanel-core" }
 # What all plugins share. It brings the SDK of Soulshale along.
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "70a8f453e060c242d3da16cf5b482237ef7a71fb" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "59cd69a130ecb58b9ebdfcbeccebce9adf7c7779", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "59cd69a130ecb58b9ebdfcbeccebce9adf7c7779" }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "59cd69a130ecb58b9ebdfcbeccebce9adf7c7779" }
+soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "59cd69a130ecb58b9ebdfcbeccebce9adf7c7779" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # The bodies of messages. The same encoding, by the same crate, as between plugins.
@@ -22,6 +27,9 @@ ciborium = "0.2.2"
 ring = "0.17.14"
 # Packs what goes to the browser; browsers unpack it by themselves. The implementation in Rust.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+# The outgoing WebSocket of the plugin. Without an async runtime, and with the TLS of SoulKit.
+tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 # For the service only, which is a program and no plugin: thousands of connections on one thread, and
 # HTTP read by a library that has met every odd client already.
 tokio = { version = "1.55.0", default-features = false, features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }

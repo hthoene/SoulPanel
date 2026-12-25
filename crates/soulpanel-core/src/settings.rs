@@ -1,0 +1,164 @@
+//! The settings of the plugin, `config.toml`.
+
+use soulkit::config::{Choice, List, Switch, Text, Whole};
+use soulkit::{color_settings, message_settings, settings};
+
+settings! {
+    /// Where the website is. The game server connects to it by itself, so no port has to be open.
+    pub struct Site {
+        /// The address of the website and the service behind it, such as "https://panel.example.org".
+        /// It passes on what browser and game server say to each other and cannot read it. How to
+        /// run one: docs/hosting.md of SoulPanel.
+        address: String = String::new() => Text; mark(locked),
+        /// Whether SoulPanel may connect to it at all.
+        enabled: bool = true => Switch; mark(locked),
+        /// A file with certificates to trust besides those of the system, for a website with a
+        /// certificate of your own.
+        certificates: String = String::new() => Text; mark(locked),
+    }
+}
+
+settings! {
+    /// The links people get in the game.
+    pub struct Links {
+        /// Minutes a link can be used.
+        valid_minutes: u32 = 10 => Whole(1, 60); mark(locked),
+    }
+}
+
+settings! {
+    /// Open pages.
+    pub struct Sessions {
+        /// Minutes without a click until a session ends.
+        idle_minutes: u32 = 30 => Whole(1, 1440); mark(careful),
+        /// Hours after which a session ends in any case.
+        most_hours: u32 = 8 => Whole(1, 24); mark(careful),
+        /// Minutes a session goes on after its player has left the game. Meanwhile pages can be
+        /// read, but nothing can be changed, since nobody can say what the player may do then.
+        /// 0: it ends when they leave.
+        after_leaving_minutes: u32 = 30 => Whole(0, 1440); mark(careful),
+        /// Seconds after which the pages somebody has open are read again, for plugins that do not
+        /// tell of their changes. 0: never.
+        look_seconds: u32 = 10 => Whole(0, 3600); mark(normal),
+    }
+}
+
+/// Who may use the panel because they are an operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operators {
+    /// They may do everything, unless a permission plugin says no.
+    Admin,
+    /// They may do nothing by that.
+    None,
+}
+
+settings! {
+    /// Who may do what.
+    pub struct Rights {
+        /// What operators may do: "admin" for everything their permission plugin does not deny, or
+        /// "none".
+        operators: Operators = Operators::Admin => Choice(&[
+            ("admin", Operators::Admin),
+            ("none", Operators::None),
+        ]); mark(locked),
+        /// From which level on somebody counts as an operator here. /op gives level 4.
+        operator_level: u8 = 4 => Whole(1, 4); mark(locked),
+    }
+}
+
+settings! {
+    /// The question in the game before something is changed that gives power over the server.
+    pub struct Confirm {
+        /// Minutes until a question without an answer means no.
+        valid_minutes: u32 = 5 => Whole(1, 60); mark(locked),
+    }
+}
+
+settings! {
+    /// Makes values of plugins stricter than they are marked by their authors. A pattern is
+    /// <plugin>.<page>.<value>, with * at its end for everything that begins like it:
+    /// ["shop.settings.*"].
+    pub struct Marks {
+        /// Give power: each change is asked about in the game.
+        power: Vec<String> = Vec::new() => List(Text, 1000); mark(locked),
+        /// Cannot be changed in the browser.
+        locked: Vec<String> = Vec::new() => List(Text, 1000); mark(locked),
+    }
+}
+
+settings! {
+    /// The plugins with pages.
+    pub struct Plugins {
+        /// Ids of plugins whose pages are not offered.
+        off: Vec<String> = Vec::new() => List(Text, 1000); mark(locked),
+    }
+}
+
+settings! {
+    /// How much a browser may ask for.
+    pub struct Limits {
+        /// Saves a minute.
+        saves_a_minute: u32 = 30 => Whole(1, 1000); mark(careful),
+    }
+}
+
+settings! {
+    /// What is changed in the browser is written into log/<day>.jsonl.
+    pub struct Log {
+        /// Days it is kept.
+        days: u32 = 90 => Whole(1, 3650); mark(locked),
+        /// Megabytes all of it takes at most. The oldest day goes first.
+        size_mb: u64 = 50 => Whole(1, 100_000); mark(locked),
+    }
+}
+
+message_settings! {
+    pub struct Messages for "SoulPanel" {
+        /// Whether the game says in one line what was saved in the browser.
+        saves: bool = true => Switch; mark(normal),
+    }
+}
+
+color_settings! {
+    /// The colours of messages.
+    pub struct Colors {}
+}
+
+settings! {
+    /// Settings of SoulPanel. /soulpanel reload reads them again.
+    pub struct Settings {
+        site: Site,
+        links: Links,
+        sessions: Sessions,
+        rights: Rights,
+        confirm: Confirm,
+        marks: Marks,
+        plugins: Plugins,
+        limits: Limits,
+        log: Log,
+        messages: Messages,
+        colors: Colors,
+    }
+}
+
+/// Whether one of these patterns fits a name.
+pub(crate) fn fits(patterns: &[String], name: &str) -> bool {
+    patterns
+        .iter()
+        .any(|pattern| match pattern.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => pattern == name,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use soulkit::testing::check_settings;
+
+    use super::*;
+
+    #[test]
+    fn every_setting_is_described_and_admits_its_default() {
+        check_settings::<Settings>();
+    }
+}

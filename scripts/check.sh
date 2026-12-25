@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The full check: everything of scripts/quick-check.sh for the whole workspace, the package of the
-# plugin, and known security holes. Exits non-zero on failure.
+# plugin, known security holes, and a whole session with a real server, service and browser. Exits non-zero on failure.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
 # The package is ready much sooner than that of a release, from the same code.
@@ -30,4 +30,5 @@ through() {
 }
 step "service for the talk" service || exit 1
 step "talk through the service" through || exit 1
+step "trial on a server" scripts/trial.py || exit 1
 step "contents of the package" python3 scripts/bundle.py verify

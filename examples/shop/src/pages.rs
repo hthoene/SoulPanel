@@ -1,0 +1,86 @@
+//! What the pages are made of.
+
+use soulkit_api::panel::{
+    Block, Choice, Column, Description, Mark, Noun, PageInfo, PageText, Shape,
+};
+
+/// The page of settings.
+pub const SETTINGS: &str = "settings";
+/// The page with a table.
+pub const ANIMALS: &str = "animals";
+/// A value that never leaves the plugin.
+pub const PASSWORD: &str = "door.password";
+/// How long it takes until a change is on the disk, to try out what happens meanwhile.
+pub const WRITING: &str = "writing-seconds";
+
+/// Which pages there are.
+pub fn description() -> Description {
+    let mut animals = PageInfo::objects(ANIMALS, "Animals");
+    animals.verbs = ["change", "make", "remove"].map(Into::into).into();
+    animals.mark = Mark::Careful;
+    Description::new(vec![PageInfo::new(SETTINGS, "Settings"), animals])
+}
+
+fn settings() -> PageText {
+    let door = [
+        Block::field(
+            "door.greeting",
+            "Greeting at the door",
+            Shape::text(0, Some(60)),
+        )
+        .mark(Mark::Normal),
+        Block::field(PASSWORD, "Password", Shape::text(8, Some(64)))
+            .mark(Mark::Normal)
+            .secret(),
+    ];
+    PageText::new(vec![
+        Block::field("name", "Name", Shape::text(1, Some(30)))
+            .help("What stands above the door. It cannot be \"closed\".")
+            .mark(Mark::Normal),
+        Block::field("open", "Open", Shape::yes_no()).mark(Mark::Normal),
+        Block::field("price", "Price of an egg", Shape::whole(1, 1000))
+            .mark(Mark::Normal)
+            .default(10)
+            .unit("coins"),
+        Block::field("command", "Command after a sale", Shape::text(0, Some(200)))
+            .help("The console runs it, so it can do everything.")
+            .mark(Mark::Power),
+        Block::field(
+            WRITING,
+            "Time until a change is on the disk",
+            Shape::whole(0, 600),
+        )
+        .help("Only to try out what happens meanwhile.")
+        .mark(Mark::Normal)
+        .unit("s"),
+        Block::section("door", "Door", door),
+    ])
+}
+
+fn animals() -> PageText {
+    let kinds = ["lion", "ape", "zebra"].map(Choice::new);
+    let (kind, weight) = (Shape::word(kinds), Shape::whole(1, 9000));
+    let mut first = Column::new("kind", "Kind", kind.clone());
+    let mut second = Column::new("weight", "Weight", weight.clone());
+    (first.sort, second.sort, second.unit) = (true, true, Some("kg".to_owned()));
+    let table = Block::table("all", [first, second])
+        .filters(["kind"])
+        .noun(Noun::new("animal", "animals"), "No animals yet.");
+    let mut page = PageText::new(vec![table]);
+    page.object = Some(vec![
+        Block::field("kind", "Kind", kind).mark(Mark::Normal),
+        Block::field("weight", "Weight", weight)
+            .mark(Mark::Normal)
+            .unit("kg"),
+    ]);
+    page
+}
+
+/// What a page is made of, if there is one with this name.
+pub fn page(name: &str) -> Option<PageText> {
+    match name {
+        SETTINGS => Some(settings()),
+        ANIMALS => Some(animals()),
+        _ => None,
+    }
+}

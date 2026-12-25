@@ -1,0 +1,450 @@
+//! A made-up game server with made-up plugins, written by hand as somebody without `SoulKit` would.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Instant;
+
+use soulkit::command::Sender;
+use soulkit::message::Message;
+use soulkit_api::panel::{
+    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, End, List, Mark, Order,
+    Outcome, PageAsk, PageInfo, PageText, Progress, Read, Row, Rows, Shape, Stamped, Values,
+    refused,
+};
+use soulkit_api::sdk::calls::Data;
+use soulkit_api::sdk::{self, Error, ErrorCode, data};
+use soulkit_api::{Reason, Refused, Value as _, Version};
+
+use crate::{Ask, Offers, Server, Standing};
+
+/// Never to be found anywhere outside the shop.
+pub const SECRET: &str = "sesame-sesame";
+
+/// How a plugin behaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Way {
+    #[default]
+    Fine,
+    /// Says no only once something is really to be changed.
+    RefusesLate,
+    /// Does it, but nobody hears the answer.
+    LosesAnswer,
+    /// Does nothing, and nobody hears about it.
+    HearsNothing,
+    /// Has it in force, and on the disk after so many questions.
+    SavesAfter(u32),
+    /// Wants a person to agree.
+    Asks,
+    /// Of a later version: answers with a kind nobody knows, after doing it.
+    Newer,
+    /// Without `check` and `order`.
+    Older,
+    /// Never answers.
+    Sleeps,
+}
+
+type Held = BTreeMap<String, (Data, u64)>;
+
+#[derive(Debug, Default)]
+pub struct Shop {
+    pub way: Way,
+    /// By page and object; the object of a page without some is empty.
+    pub places: BTreeMap<(String, String), Held>,
+    count: u64,
+    answers: BTreeMap<String, Data>,
+    asked_for: BTreeMap<String, u32>,
+    /// The numbers of the requests that wanted a change.
+    pub applied: Vec<String>,
+    /// More that a later version says of its page.
+    pub more: Vec<Block>,
+}
+
+impl Shop {
+    pub fn new(way: Way) -> Self {
+        let mut shop = Self {
+            way,
+            ..Self::default()
+        };
+        shop.put(
+            "prices",
+            "",
+            &[
+                ("open", true.into()),
+                ("price", 10.into()),
+                ("motd", "Hello".into()),
+                ("command", "say hi".into()),
+                ("password", SECRET.into()),
+                ("visitors", vec![Data::from("mia")].into()),
+            ],
+        );
+        for (name, weight) in [("leo", 190), ("max", 60), ("tom", 200)] {
+            shop.put("animals", name, &[("weight", weight.into())]);
+        }
+        shop
+    }
+
+    pub fn put(&mut self, page: &str, object: &str, values: &[(&str, Data)]) {
+        self.count += 1;
+        let held = self.places.entry((page.into(), object.into())).or_default();
+        for (path, value) in values {
+            held.insert((*path).to_owned(), (value.clone(), self.count));
+        }
+    }
+
+    pub fn value(&self, page: &str, object: &str, path: &str) -> Option<Data> {
+        let held = self.places.get(&(page.into(), object.into()))?;
+        held.get(path).map(|(value, _)| value.clone())
+    }
+
+    pub fn functions(&self) -> Vec<String> {
+        let all = [
+            "describe", "page", "read", "list", "check", "apply", "order",
+        ];
+        let is_old = self.way == Way::Older;
+        let has = all
+            .into_iter()
+            .filter(|name| !is_old || !["check", "order"].contains(name));
+        has.map(str::to_owned).collect()
+    }
+
+    fn page(&self, name: &str) -> Option<PageText> {
+        let whole = Shape::whole(1, 9000);
+        Some(match name {
+            "prices" => {
+                let door = Block::field("password", "Password", Shape::text(1, None)).secret();
+                let mut blocks = vec![
+                    Block::field("open", "Open", Shape::yes_no()).mark(Mark::Normal),
+                    Block::field("price", "Price", Shape::whole(1, 100)).mark(Mark::Normal),
+                    Block::field("motd", "Greeting", Shape::text(0, None))
+                        .mark(Mark::Normal)
+                        .optional(),
+                    Block::field("command", "Command", Shape::text(1, None)),
+                    Block::section("door", "Door", [door.mark(Mark::Normal)]),
+                    Block::field("visitors", "Visitors", Shape::list(Shape::text(1, None), 9))
+                        .mark(Mark::Private),
+                ];
+                blocks.extend(self.more.clone());
+                PageText::new(blocks)
+            }
+            "animals" => {
+                let mut column = Column::new("weight", "Weight", whole.clone());
+                column.sort = true;
+                let mut page = PageText::new(vec![Block::table("all", [column])]);
+                page.object = Some(vec![
+                    Block::field("weight", "Weight", whole).mark(Mark::Normal),
+                ]);
+                page
+            }
+            _ => return None,
+        })
+    }
+
+    fn stamped(path: &str, (value, count): &(Data, u64)) -> Stamped {
+        if path == "password" {
+            Stamped::secret(true, version(*count))
+        } else {
+            Stamped::new(value.clone(), version(*count))
+        }
+    }
+
+    fn values(held: &Held) -> BTreeMap<String, Stamped> {
+        held.iter()
+            .map(|(path, held)| (path.clone(), Self::stamped(path, held)))
+            .collect()
+    }
+
+    pub fn answer(&mut self, function: &str, request: &Data) -> sdk::Result<Data> {
+        let silent = || Err(Error::new(ErrorCode::Unclear, "no answer in time"));
+        if self.way == Way::Sleeps {
+            return silent();
+        }
+        if function != "apply" {
+            return Ok(self.told(function, request).unwrap_or_else(refused));
+        }
+        let read = Asked::read::<Apply>(request);
+        let (_, apply) = read.map_err(|no| Error::new(ErrorCode::Other, no.text))?;
+        self.applied.push(apply.id.clone());
+        match self.way {
+            Way::HearsNothing => return silent(),
+            Way::RefusesLate => return Ok(refused(Refused::new(Reason::Busy, "the lion sleeps"))),
+            Way::Asks if !apply.asked => {
+                return Ok(Outcome::<Data>::Ask("The lion is loose.".into()).into_data());
+            }
+            _ => {}
+        }
+        let done = match self.change(&apply.changes) {
+            Ok(done) => done,
+            Err(no) => return Ok(refused(no)),
+        };
+        let is_saved = !matches!(self.way, Way::SavesAfter(_));
+        let answer = Outcome::done(done, is_saved).into_data();
+        if self.way == Way::LosesAnswer {
+            return silent();
+        }
+        self.answers.insert(apply.id, answer.clone());
+        Ok(if self.way == Way::Newer {
+            data!({ "dreamt": true })
+        } else {
+            answer
+        })
+    }
+
+    fn told(&mut self, function: &str, request: &Data) -> Result<Data, Refused> {
+        Ok(match function {
+            "describe" => {
+                let mut animals = PageInfo::objects("animals", "Animals");
+                animals.verbs = ["change", "make", "remove"].map(Into::into).into();
+                animals.mark = Mark::Normal;
+                Description::new(vec![PageInfo::new("prices", "Prices"), animals]).into_data()
+            }
+            "page" => {
+                let (_, PageAsk { page }) = Asked::read(request)?;
+                self.page(&page)
+                    .ok_or_else(|| Refused::not_found("page"))?
+                    .into_data()
+            }
+            "read" => {
+                let (_, read) = Asked::read::<Read>(request)?;
+                let place = (read.page, read.object.clone().unwrap_or_default());
+                let held = self
+                    .places
+                    .get(&place)
+                    .ok_or_else(|| Refused::not_found("object"))?;
+                let mut values = Values::new(Self::values(held));
+                values.version = read.object.map(|_| whole(held));
+                values.into_data()
+            }
+            "list" => {
+                let (_, list) = Asked::read::<List>(request)?;
+                let after = list.after.and_then(|after| after.parse().ok()).unwrap_or(0);
+                let all: Vec<_> = self
+                    .places
+                    .iter()
+                    .filter(|((page, _), _)| *page == list.page)
+                    .collect();
+                // Fewer than were wanted, as an owner may.
+                let rows = all
+                    .iter()
+                    .skip(after)
+                    .take(2.min(list.count.unwrap_or(2) as usize));
+                let rows = rows.map(|((_, name), held)| {
+                    let mut row = Row::new(name, Self::values(held));
+                    row.version = Some(whole(held));
+                    row
+                });
+                let mut rows = Rows::new(rows.collect());
+                let end = after + rows.rows.len();
+                rows.total = Some(all.len() as u64);
+                rows.next = (end < all.len()).then(|| end.to_string());
+                rows.into_data()
+            }
+            "check" => {
+                let (_, Check { changes }) = Asked::read(request)?;
+                let before = (self.places.clone(), self.count);
+                let done = self.change(&changes);
+                (self.places, self.count) = before;
+                done?;
+                data!({ "checked": Vec::<Data>::new() })
+            }
+            "order" => {
+                let (_, order) = Asked::read::<Order>(request)?;
+                let answer = self.answers.get(&order.id);
+                let answer = answer.ok_or_else(|| Refused::not_found("order"))?.clone();
+                let asked = self.asked_for.entry(order.id).or_default();
+                *asked += 1;
+                let is_saved = !matches!(self.way, Way::SavesAfter(times) if *asked < times);
+                let mut progress = if is_saved {
+                    Progress::over(End::Done, None)
+                } else {
+                    Progress::going_on()
+                };
+                progress.answer = Some(answer);
+                progress.into_data()
+            }
+            _ => return Err(Refused::not_found("function")),
+        })
+    }
+
+    fn change(&mut self, changes: &[Change]) -> Result<Vec<Changed>, Refused> {
+        let before = self.places.clone();
+        self.count += 1;
+        let mut all = Vec::new();
+        for (index, change) in changes.iter().enumerate() {
+            let done = self
+                .one(index, change)
+                .inspect_err(|_| self.places = before.clone())?;
+            all.push(done);
+        }
+        Ok(all)
+    }
+
+    fn one(&mut self, index: usize, change: &Change) -> Result<Changed, Refused> {
+        let place = (
+            change.page.clone(),
+            change.object.clone().unwrap_or_default(),
+        );
+        let count = self.count;
+        let done = Changed::new(&*change.page, change.object.clone());
+        if let Some(make) = &change.make {
+            let make = make
+                .iter()
+                .map(|(path, value)| (path.clone(), (value.clone(), count)));
+            if self.places.insert(place, make.collect()).is_some() {
+                return Err(Refused::new(Reason::Exists, "the name is taken"));
+            }
+            return Ok(done);
+        }
+        let held = self
+            .places
+            .get_mut(&place)
+            .ok_or_else(|| Refused::not_found("object"))?;
+        let conflict = |path: Option<&String>, now: Option<Data>, version: Version| {
+            let at = At::new(index).now(now, version);
+            let at = path.map(|path| at.clone().path(path)).unwrap_or(at);
+            Err(Refused::new(Reason::Conflict, "it is another one by now").at_places(vec![at]))
+        };
+        if let Some(seen) = &change.remove {
+            if *seen != whole(held) {
+                return conflict(None, None, whole(held));
+            }
+            self.places.remove(&place);
+            return Ok(done);
+        }
+        let set = change
+            .set
+            .iter()
+            .flatten()
+            .map(|(path, set)| (path, Some(&set.value), &set.version));
+        let unset = change
+            .unset
+            .iter()
+            .flatten()
+            .map(|(path, seen)| (path, None, seen));
+        for (path, value, seen) in set.chain(unset) {
+            let now = held.get(path).cloned();
+            let is = now
+                .as_ref()
+                .map_or_else(Version::none, |(_, count)| version(*count));
+            if *seen != is {
+                return conflict(Some(path), now.map(|(value, _)| value), is);
+            }
+            match value {
+                Some(Data::Int(13)) => {
+                    let at = At::new(index).path(path).text("Thirteen brings bad luck.");
+                    return Err(
+                        Refused::new(Reason::Invalid, "a value is wrong").at_places(vec![at])
+                    );
+                }
+                Some(value) => held.insert(path.clone(), (value.clone(), count)),
+                None => held.remove(path),
+            };
+        }
+        Ok(done)
+    }
+}
+
+pub fn version(count: u64) -> Version {
+    count.to_string().parse().unwrap()
+}
+
+fn whole(held: &Held) -> Version {
+    version(held.values().map(|(_, count)| *count).max().unwrap_or(0))
+}
+
+/// The game server of the tests.
+#[derive(Default)]
+pub struct Town {
+    pub shops: Mutex<BTreeMap<String, Shop>>,
+    pub is_away: Mutex<bool>,
+    pub is_operator: Mutex<bool>,
+    pub denied: Mutex<BTreeSet<String>>,
+    pub told: Mutex<Vec<Message>>,
+    pub warned: Mutex<Vec<String>>,
+}
+
+impl fmt::Debug for Town {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Town")
+    }
+}
+
+impl Town {
+    pub fn new(shops: &[(&str, Way)]) -> Self {
+        let shops = shops
+            .iter()
+            .map(|(name, way)| ((*name).to_owned(), Shop::new(*way)));
+        let town = Self {
+            shops: Mutex::new(shops.collect()),
+            ..Self::default()
+        };
+        *town.is_operator.lock().unwrap() = true;
+        town
+    }
+
+    pub fn shops(&self) -> MutexGuard<'_, BTreeMap<String, Shop>> {
+        self.shops.lock().unwrap()
+    }
+}
+
+impl Server for Town {
+    fn offers(&self) -> Vec<Offers> {
+        let shops = self.shops();
+        let offers = shops.iter().map(|(name, shop)| Offers {
+            plugin: name.clone(),
+            version: "1.0.0".into(),
+            api: soulkit_api::panel::VERSION,
+            functions: shop.functions(),
+        });
+        offers.collect()
+    }
+
+    fn call(&self, asks: Vec<Ask>, _: Instant) -> Vec<sdk::Result<Data>> {
+        let mut shops = self.shops();
+        let one = |ask: Ask| {
+            // As it goes over the interface of the server.
+            let request = Data::decode(&ask.request.encode().unwrap()).unwrap();
+            match shops.get_mut(&ask.plugin) {
+                Some(shop) => shop.answer(ask.function, &request),
+                None => Err(Error::new(ErrorCode::NotFound, "no such plugin")),
+            }
+        };
+        asks.into_iter().map(one).collect()
+    }
+
+    fn standing(&self, _: u128, nodes: &[&str]) -> Option<Standing> {
+        if *self.is_away.lock().unwrap() {
+            return None;
+        }
+        let denied = self.denied.lock().unwrap();
+        let denied = nodes.iter().filter(|node| denied.contains(**node));
+        Some(Standing {
+            level: if *self.is_operator.lock().unwrap() {
+                4
+            } else {
+                0
+            },
+            denied: denied.map(|node| (*node).to_owned()).collect(),
+        })
+    }
+
+    fn is_operator(&self, _: u128) -> bool {
+        *self.is_operator.lock().unwrap()
+    }
+
+    fn player_name(&self, _: u128) -> Option<String> {
+        None
+    }
+
+    fn name(&self) -> String {
+        "Town".into()
+    }
+
+    fn tell(&self, _: Sender, lines: Vec<Message>) {
+        self.told.lock().unwrap().extend(lines);
+    }
+
+    fn warn(&self, line: &str) {
+        self.warned.lock().unwrap().push(line.to_owned());
+    }
+}

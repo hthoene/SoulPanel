@@ -1,0 +1,218 @@
+//! Reading what a browser or a plugin has sent. What is missing or of another type is `None`, never an
+//! error.
+
+use std::collections::BTreeMap;
+
+use ring::digest::{SHA256, digest};
+use soulkit_api::panel;
+use soulkit_api::sdk::{self, calls::Data};
+use soulkit_api::{Reason, Refused, Value as _};
+
+/// What a question comes to.
+pub type Answer<T = Data> = Result<T, Refused>;
+
+pub fn text<'a>(from: &'a Data, name: &str) -> Option<&'a str> {
+    match from.field(name) {
+        Some(Data::Text(text)) => Some(text),
+        _ => None,
+    }
+}
+
+pub fn list<'a>(from: &'a Data, name: &str) -> &'a [Data] {
+    match from.field(name) {
+        Some(Data::List(list)) => list,
+        _ => &[],
+    }
+}
+
+pub fn map<'a>(from: &'a Data, name: &str) -> Option<&'a BTreeMap<String, Data>> {
+    match from.field(name) {
+        Some(Data::Fields(fields)) => Some(fields),
+        _ => None,
+    }
+}
+
+/// A number of things, as far as it is one.
+pub fn count(from: &Data, name: &str) -> Option<usize> {
+    match from.field(name) {
+        Some(Data::Int(number)) => usize::try_from(*number).ok(),
+        _ => None,
+    }
+}
+
+pub fn fields(all: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
+    let all = all.into_iter();
+    Data::Fields(all.map(|(name, value)| (name.to_owned(), value)).collect())
+}
+
+/// An answer or a refusal as it goes to the browser.
+pub fn sent(answer: Answer) -> Data {
+    answer.unwrap_or_else(panel::refused)
+}
+
+/// The same for what is not there and what somebody may not see: whoever may not see it does not
+/// learn that there is something.
+pub fn hidden() -> Refused {
+    Refused::new(
+        Reason::NotFound,
+        "This does not exist, or you may not see it.",
+    )
+}
+
+pub fn no_answer(plugin: &str) -> Refused {
+    let text = format!("{plugin} has not answered in time. Other plugins are not affected.");
+    Refused::new("no-answer".into(), text)
+}
+
+/// Whoever was asked is not even in the list of answers.
+pub fn nothing() -> sdk::Error {
+    sdk::Error::new(sdk::ErrorCode::Unclear, "no answer")
+}
+
+/// The first half of a checksum as text.
+pub fn sum(parts: &[&[u8]]) -> String {
+    let mut context = ring::digest::Context::new(&SHA256);
+    for part in parts {
+        // With the length in front no two lists of parts are the same bytes.
+        context.update(&(part.len() as u64).to_be_bytes());
+        context.update(part);
+    }
+    hex(&context.finish().as_ref()[..16])
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+/// 12 random bytes as text.
+pub fn random_name() -> Result<String, Refused> {
+    use ring::rand::{SecureRandom as _, SystemRandom};
+    let mut bytes = [0; 12];
+    let failed = |_| Refused::new("no-random".into(), "The system gives no random numbers.");
+    SystemRandom::new().fill(&mut bytes).map_err(failed)?;
+    Ok(hex(&bytes))
+}
+
+/// A checksum of one text, whole.
+pub fn digest_of(bytes: &[u8]) -> [u8; 32] {
+    let mut sum = [0; 32];
+    sum.copy_from_slice(digest(&SHA256, bytes).as_ref());
+    sum
+}
+
+/// Letters of a value shown to people at most.
+const MOST_LETTERS: usize = 80;
+
+/// A value on one short line, without anything that could dress it up.
+pub fn shown(value: Option<&Data>) -> String {
+    let whole = match value {
+        None | Some(Data::Null) => return "not set".to_owned(),
+        Some(Data::Text(text)) => format!("\"{}\"", plain(text)),
+        Some(Data::Bool(is)) => if *is { "yes" } else { "no" }.to_owned(),
+        Some(Data::Int(number)) => number.to_string(),
+        Some(Data::Float(number)) => number.to_string(),
+        Some(Data::Bytes(bytes)) => format!("{} bytes", bytes.len()),
+        Some(Data::List(all)) => {
+            let first = all.iter().take(MOST_LETTERS).map(|one| shown(Some(one)));
+            format!("[{}]", first.collect::<Vec<_>>().join(", "))
+        }
+        Some(Data::Fields(all)) => {
+            let first = all.iter().take(MOST_LETTERS);
+            let first = first.map(|(name, one)| format!("{}: {}", plain(name), shown(Some(one))));
+            format!("{{{}}}", first.collect::<Vec<_>>().join(", "))
+        }
+    };
+    short(&whole)
+}
+
+fn short(text: &str) -> String {
+    match text.char_indices().nth(MOST_LETTERS) {
+        Some((end, _)) => format!("{}… ({} letters)", &text[..end], text.chars().count()),
+        None => text.to_owned(),
+    }
+}
+
+/// Without control characters, invisible ones and codes for colours.
+pub fn plain(text: &str) -> String {
+    let is_shown = |c: &char| {
+        let is_hidden = matches!(*c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
+        !is_hidden && !c.is_control() && *c != '§'
+    };
+    text.chars().filter(is_shown).collect()
+}
+
+/// A place: a page of a plugin, or one object of it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    pub plugin: String,
+    pub page: String,
+    pub object: Option<String>,
+}
+
+impl Place {
+    pub fn read(from: &Data) -> Answer<Self> {
+        let object = match from.field("object") {
+            None | Some(Data::Null) => None,
+            Some(Data::Text(object)) => Some(object.clone()),
+            Some(_) => return Err(hidden()),
+        };
+        Ok(Self {
+            plugin: text(from, "plugin").ok_or_else(hidden)?.to_owned(),
+            page: text(from, "page").ok_or_else(hidden)?.to_owned(),
+            object,
+        })
+    }
+
+    /// The page it is on.
+    pub fn whole(&self) -> Self {
+        Self {
+            object: None,
+            ..self.clone()
+        }
+    }
+
+    pub fn fields(&self) -> BTreeMap<String, Data> {
+        let mut fields = BTreeMap::from([
+            ("plugin".to_owned(), self.plugin.clone().into_data()),
+            ("page".to_owned(), self.page.clone().into_data()),
+        ]);
+        if let Some(object) = &self.object {
+            fields.insert("object".to_owned(), object.clone().into_data());
+        }
+        fields
+    }
+
+    /// The same with more beside it.
+    pub fn with(&self, more: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
+        let mut fields = self.fields();
+        fields.extend(
+            more.into_iter()
+                .map(|(name, value)| (name.to_owned(), value)),
+        );
+        Data::Fields(fields)
+    }
+}
+
+/// A value as the log has it.
+pub fn json(value: &Data) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Data::Null => Value::Null,
+        Data::Bool(is) => (*is).into(),
+        Data::Int(number) => (*number).into(),
+        Data::Float(number) => (*number).into(),
+        Data::Text(text) => text.clone().into(),
+        Data::Bytes(bytes) => serde_json::json!({ "bytes": hex(bytes) }),
+        Data::List(all) => all.iter().map(json).collect(),
+        Data::Fields(all) => Value::Object(
+            all.iter()
+                .map(|(name, one)| (name.clone(), json(one)))
+                .collect(),
+        ),
+    }
+}

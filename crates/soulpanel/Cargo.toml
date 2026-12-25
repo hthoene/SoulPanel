@@ -12,7 +12,17 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+ring.workspace = true
+serde_json.workspace = true
+soulkit = { workspace = true, features = ["commands", "config"] }
+soulkit-api.workspace = true
 soulkit-server.workspace = true
+soulpanel-core.workspace = true
+soulpanel-link.workspace = true
+soulpanel-wire.workspace = true
+
+[dev-dependencies]
+soulkit = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

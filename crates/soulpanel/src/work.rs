@@ -1,0 +1,303 @@
+//! The thread of a session. Everything that happens to it comes as an [`Event`], one after the other;
+//! it never waits for a plugin, a person or the network to connect.
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender as Way, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use soulkit_api::sdk::calls::Data;
+use soulkit_server::sdk::{info, warn};
+use soulpanel_core::{Browser, Desk, Do, Over, Session, Ticket};
+use soulpanel_link::{Address, Closed, Heard, Link, pause};
+use soulpanel_wire::door::Typed;
+
+use crate::state::State;
+
+/// How long the service has to take what is said at the end.
+const GOODBYE: Duration = Duration::from_secs(1);
+
+/// What happens to a session.
+#[derive(Debug)]
+pub enum Event {
+    /// Something on this connection to the service, by its number.
+    Heard(u32, Heard),
+    /// The answer to a question is there.
+    Answered(Ticket, Data),
+    /// The browser is to be told something.
+    News(Data),
+    /// Somebody has typed a code.
+    Typed(String, Way<Typed>),
+    /// Rights of its person are different.
+    Rights,
+    /// Its person is in the game now, or not any more.
+    Person(bool),
+    /// Plugins with pages have come or gone.
+    Plugins,
+    /// A plugin says that a page of it is different.
+    Changed(String, Data),
+    /// It is to end.
+    End(Over),
+}
+
+/// What others see of a session.
+#[derive(Debug, Default)]
+pub struct Seen(Mutex<Option<Browser>>);
+
+impl Seen {
+    pub fn browser(&self) -> Option<Browser> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set(&self, browser: Option<Browser>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = browser;
+    }
+}
+
+/// Everything a session works with.
+pub struct Work {
+    pub state: Arc<State>,
+    pub session: Session,
+    pub address: Address,
+    pub events: Receiver<Event>,
+    /// The way into `events`.
+    pub way: Way<Event>,
+    pub seen: Arc<Seen>,
+    /// Hears once whether the service has taken it.
+    pub ready: Option<Way<Result<(), String>>>,
+    pub line: Line,
+}
+
+/// The connection to the service.
+#[derive(Default)]
+pub struct Line {
+    link: Option<Link>,
+    /// Which one it is. What earlier ones say does not count any more.
+    number: u32,
+    failed: u32,
+    /// When the next attempt is due.
+    next: Option<Instant>,
+}
+
+impl Work {
+    /// Works until the session is over.
+    pub fn run(mut self) {
+        self.connect();
+        while !self.wait() {}
+        self.seen.set(None);
+        self.say_goodbye();
+    }
+
+    /// Waits for the next thing and does it. Whether the session is over.
+    fn wait(&mut self) -> bool {
+        let next = self
+            .line
+            .next
+            .into_iter()
+            .chain([self.session.next()])
+            .min();
+        let left = next.map_or(Duration::ZERO, |next| {
+            next.saturating_duration_since(Instant::now())
+        });
+        let event = match self.events.recv_timeout(left) {
+            Ok(event) => Some(event),
+            Err(RecvTimeoutError::Timeout) => None,
+            // Cannot be, since we hold a way ourselves.
+            Err(RecvTimeoutError::Disconnected) => Some(Event::End(Over::Stopping)),
+        };
+        let now = Instant::now();
+        let mut all = event.map_or_else(Vec::new, |event| self.happens(event, now));
+        all.extend(self.session.tick(now));
+        let is_over = self.carry_out(all);
+        if !is_over && self.line.next.is_some_and(|next| next <= now) {
+            self.connect();
+        }
+        self.seen.set(self.session.browser());
+        is_over
+    }
+
+    fn happens(&mut self, event: Event, now: Instant) -> Vec<Do> {
+        match event {
+            Event::Heard(number, heard) if number == self.line.number => self.heard(heard, now),
+            Event::Heard(..) => Vec::new(),
+            Event::Answered(ticket, answer) => {
+                let mut all = self.session.answered(ticket, &answer, now);
+                if self.session.desk().is_known_to_have_lost() {
+                    all.extend(self.session.end(Over::Rights));
+                }
+                all
+            }
+            Event::News(news) => self.session.tell(&news, now),
+            Event::Typed(code, reply) => {
+                let (typed, all) = self.session.typed(&code, now);
+                let _ = reply.send(typed);
+                all
+            }
+            Event::Rights => self.session.rights_changed(now),
+            Event::Person(is_here) => {
+                self.session.person_is_here(is_here, now);
+                Vec::new()
+            }
+            Event::Plugins => {
+                self.session.desk().plugins_changed();
+                Vec::new()
+            }
+            Event::Changed(plugin, news) => {
+                let desk = Arc::clone(self.session.desk());
+                self.state.helpers.run(move || desk.changed(&plugin, &news));
+                Vec::new()
+            }
+            Event::End(over) => self.session.end(over),
+        }
+    }
+
+    fn heard(&mut self, heard: Heard, now: Instant) -> Vec<Do> {
+        match heard {
+            Heard::Open => {
+                self.send(self.session.hello());
+                Vec::new()
+            }
+            Heard::Message(message) => {
+                let Some(all) = self.session.heard(&message, now) else {
+                    self.lost("it does not speak our language: is this the address of SoulPanel's website?", None);
+                    return Vec::new();
+                };
+                self.line.failed = 0;
+                if let Some(ready) = self.ready.take() {
+                    let _ = ready.send(Ok(()));
+                }
+                all
+            }
+            Heard::Closed(Closed::Code(code)) => {
+                self.lost(&format!("the service has ended it ({code})"), Some(code));
+                Vec::new()
+            }
+            Heard::Closed(Closed::Lost(why)) => {
+                self.lost(&why, None);
+                Vec::new()
+            }
+        }
+    }
+
+    /// The connection is over. Goes on after a while, except if there never was one: then somebody
+    /// waits for the link and hears why there is none.
+    fn lost(&mut self, why: &str, code: Option<u16>) {
+        self.line.link = None;
+        self.session.cut(Instant::now());
+        if let Some(ready) = self.ready.take() {
+            let _ = ready.send(Err(why.to_owned()));
+            let _ = self.way.send(Event::End(Over::Game));
+            return;
+        }
+        // Only the first one, not each attempt of a night.
+        if self.line.failed == 0 {
+            info!(
+                "the connection to {} is lost and will be tried again: {why}",
+                self.address
+            );
+        }
+        let mut random = [0; 8];
+        // Without random numbers they are only spread less.
+        let _ = ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut random);
+        let pause = pause(self.line.failed, code, u64::from_be_bytes(random));
+        self.line.failed = self.line.failed.saturating_add(1);
+        self.line.next = Some(Instant::now() + pause);
+    }
+
+    fn connect(&mut self) {
+        self.line.next = None;
+        self.line.number += 1;
+        let (number, way) = (self.line.number, self.way.clone());
+        let settings = self.state.shared.settings.get();
+        let trust = Some(&settings.site.certificates).filter(|path| !path.is_empty());
+        let link = Link::begin(self.address.clone(), trust.map(Into::into), move |heard| {
+            let _ = way.send(Event::Heard(number, heard));
+        });
+        match link {
+            Ok(link) => self.line.link = Some(link),
+            Err(error) => self.lost(&error.to_string(), None),
+        }
+    }
+
+    fn send(&self, message: Vec<u8>) {
+        if let Some(link) = &self.line.link {
+            // After an error it hears that the connection is over.
+            let _ = link.send(message);
+        }
+    }
+
+    /// Whether the session is over.
+    fn carry_out(&self, all: Vec<Do>) -> bool {
+        let mut is_over = false;
+        for one in all {
+            match one {
+                Do::Send(message) => self.send(message),
+                Do::Answer(ticket, question) => {
+                    self.beside(move |desk, way| {
+                        let _ = way.send(Event::Answered(ticket, desk.answer(&question)));
+                    });
+                }
+                Do::Save(ticket, question) => {
+                    self.on_its_own(ticket, move |desk, way| {
+                        desk.save(&question, reply(ticket, way));
+                    });
+                }
+                Do::Saved(ticket, question) => {
+                    self.beside(move |desk, way| {
+                        desk.saved(&question, reply(ticket, way));
+                    });
+                }
+                Do::Look => self.beside(|desk, _| desk.refresh()),
+                Do::End(_) => is_over = true,
+            }
+        }
+        is_over
+    }
+
+    fn beside(&self, job: impl FnOnce(&Desk, Way<Event>) + Send + 'static) {
+        let (desk, way) = (Arc::clone(self.session.desk()), self.way.clone());
+        self.state.helpers.run(move || job(&desk, way));
+    }
+
+    /// On a thread that lives as long as the job: a save may wait for a person for minutes.
+    fn on_its_own(&self, ticket: Ticket, job: impl FnOnce(&Desk, Way<Event>) + Send + 'static) {
+        let (desk, way) = (Arc::clone(self.session.desk()), self.way.clone());
+        let failed = way.clone();
+        if let Err(error) = self.state.on_its_own(move || job(&desk, way)) {
+            warn!("no thread for a save: {error}");
+            let text = "The server has no thread for this. Nothing was changed. Save again.";
+            let refused = soulkit_api::Refused::new(soulkit_api::Reason::Busy, text);
+            let _ = failed.send(Event::Answered(
+                ticket,
+                soulkit_api::panel::refused(refused),
+            ));
+        }
+    }
+
+    /// Lets the service take the last words before the connection is cut.
+    fn say_goodbye(&mut self) {
+        let until = Instant::now() + GOODBYE;
+        while self.line.link.is_some() {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.events.recv_timeout(left) {
+                Ok(Event::Heard(number, Heard::Closed(_))) if number == self.line.number => return,
+                Ok(Event::Typed(_, reply)) => drop(reply),
+                Ok(_) => {}
+                Err(_) => return,
+            }
+        }
+    }
+}
+
+fn reply(ticket: Ticket, way: Way<Event>) -> soulpanel_core::Reply {
+    Box::new(move |answer| {
+        let _ = way.send(Event::Answered(ticket, answer));
+    })
+}
+
+/// A new pair of ways.
+pub fn events() -> (Way<Event>, Receiver<Event>) {
+    channel()
+}

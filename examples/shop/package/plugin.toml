@@ -1,0 +1,9 @@
+# The package description. `scripts/package.sh` fills in the version.
+id = "shop"
+name = "Shop"
+version = "@version@"
+api = "1.0"
+library = "shop"
+threading = "concurrent"
+description = "A plugin with pages. The example of SoulPanel."
+website = "https://github.com/hthoene/SoulPanel"

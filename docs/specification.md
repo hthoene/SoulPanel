@@ -120,7 +120,7 @@ sequenceDiagram
 - **Before the code nothing is sent,** not even the name of the server or the list of plugins.
 - **Reloading the page** goes on without a new link. So does a restart of the game server, if the person is back in the game (`sessions.survive-restart`): some settings need one.
 - **From the console** the same works; the code is then typed on the console. A link in the console stands in the server's log, which does no harm because of the code.
-- **A session ends** with *End session* in the browser, `/soulpanel end`, 30 minutes without use, 8 hours in any case, 30 minutes after its person left the game, a ban, the loss of the last right, or `/soulpanel stop`. Unsaved changes stay visible in the page, can be copied as text, and cannot be saved any more.
+- **A session ends** with *End session* in the browser, `/soulpanel end`, 30 minutes without use, 8 hours in any case, 30 minutes after its person left the game (meanwhile nothing can be changed), a ban, the loss of the last right, or `/soulpanel stop`. Unsaved changes stay visible in the page, can be copied as text, and cannot be saved any more.
 
 ## 5. Commands
 
@@ -306,7 +306,7 @@ Fixed, no setting:
 - **A session never gains anything.** Its ceiling is what its person had when it was opened. New rights count with the next link. So no change made in the panel can widen the session that made it.
 - **It loses at once.** The server announces changed permissions [R]; SoulPanel works them out again, and pages, fields and buttons disappear. Before each save, each question and each piece of a file they are worked out once more, not taken from memory.
 - What was typed on a page that has gone stays readable until the tab is closed, and cannot be saved.
-- **Out of the game:** permission plugins need not answer for players who are offline, and one common one does not [S2W]. SoulPanel therefore keeps the rights somebody had when leaving, for `sessions.after-leaving` (30 minutes), and these can only shrink. `/deop`, a ban, the whitelist and `/soulpanel end` count at once. A right a permission plugin takes away meanwhile is noticed only when the person is back. Whoever does not want that sets 0. Changes that give power cannot be confirmed from outside anyway.
+- **Out of the game nothing can be changed.** Permission plugins need not answer for players who are offline, and one common one does not [S2W]; the server cannot tell "not set" from "player unknown". So a change of somebody who is not in the game is refused with exactly that reason, and what was typed stays in the browser until they are back. For guests the same holds while their inviter is away. Rights are never remembered for a change; what the server said last only decides what the page still shows, for `sessions.after-leaving-minutes` (30), and can only shrink. `/deop`, a ban, the whitelist and `/soulpanel end` count at once. 0 ends the session with leaving.
 
 ### 6.10 A small server
 
@@ -806,37 +806,41 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 
 ## 17. Settings
 
-`plugins/soulpanel/config.toml`; each is explained and checked there.
+`plugins/soulpanel/config.toml`; each is explained and checked there. Numbers carry their unit in the name, as in all our plugins. Those with a • are there; [the reference](reference.md) has them as they are, the others come with what they are for.
 
 | Setting | Default | |
 |---|---|---|
-| `site.address` | the hosted site | where page and service are |
-| `site.enabled` | `true` | off: no connection outwards, the plugin rests |
-| `links.valid-for` | 10 min | |
+| `site.address` • | none; the hosted site once there is one | where page and service are |
+| `site.enabled` • | `true` | off: no connection outwards, the plugin rests |
+| `site.certificates` • | none | a file with certificates of one's own |
+| `links.valid-minutes` • | 10 | |
 | `links.confirm` | `"new-browser"` | or `"always"`; there is no "never" |
 | `links.remember-browser` | 30 days | 0: never |
 | `sessions.most`, `.per-person` | 8, 2 | |
-| `sessions.idle`, `.at-most` | 30 min, 8 h | |
-| `sessions.after-leaving` | 30 min | 0: ends with leaving |
+| `sessions.idle-minutes`, `.most-hours` • | 30, 8 | |
+| `sessions.after-leaving-minutes` • | 30 | pages can be read, nothing changed (6.9). 0: ends with leaving |
+| `sessions.look-seconds` • | 10 | open pages are read again, for plugins that do not tell of changes |
 | `sessions.survive-restart` | `true` | |
-| `rights.operators` | `"admin"` | role of operators; `"none"` |
-| `rights.operator-level` | 4 | from which level on operators have it, 1 to 4 |
+| `rights.operators` • | `"admin"` | role of operators; `"none"` |
+| `rights.operator-level` • | 4 | from which level on operators have it, 1 to 4 |
 | `confirm.power` | `"self"` | `"other"`, `"console"` |
-| `confirm.valid-for` | 5 min | |
-| `marks.power`, `marks.locked` | `[]` | patterns such as `"shop.settings.*"`, made stricter |
-| `plugins.off` | `[]` | plugins whose pages are not offered |
+| `confirm.valid-minutes` • | 5 | |
+| `marks.power`, `marks.locked` • | `[]` | patterns such as `"shop.settings.*"`, made stricter |
+| `plugins.off` • | `[]` | plugins whose pages are not offered |
 | `guests.enabled`, `.most`, `.valid-for` | `true`, 20, 7 days | |
 | `guests.standing` | `false` | P3 |
 | `proposals.most`, `.keep`, `.own` | 100, 30 days, `false` | |
 | `files.enabled`, `.max-size`, `.per-day` | `true`, 32 MB, 500 MB | |
-| `limits.saves` | 30 a minute | for each session |
-| `log.keep`, `.max-size`, `.values`, `.also-console` | 90 days, 50 MB, `true`, `false` | |
+| `limits.saves-a-minute` • | 30 | for each session |
+| `log.days`, `.size-mb` • | 90, 50 | |
+| `log.values`, `.also-console` | `true`, `false` | |
 | `undo.keep` | 14 days | |
 | `frames.allowed` | `[]` | P3 |
-| `messages.saves` | `true` | one line in the game after a save |
-| `commands.extra-names`, `[messages]`, `[colors]`, `[api]` | as in all our plugins | |
+| `messages.saves` • | `true` | one line in the game after a save |
+| `[messages]`, `[colors]` • | as in all our plugins | |
+| `commands.extra-names`, `[api]` | the same | |
 
-Which of them can be changed in the browser: `messages`, `colors`, `sessions.idle` and the like; everything about rights, site, marks and guests only in the file (6.8).
+Which of them can be changed in the browser: `messages`, `colors`, `sessions.idle-minutes` and the like; everything about rights, site, marks and guests only in the file (6.8).
 
 ## 18. Speed and cost
 

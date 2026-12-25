@@ -1,0 +1,16 @@
+# A player for scripts/trial.py. Not part of the plugin's workspace, so that its checks stay fast.
+[workspace]
+
+[package]
+name = "player"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# The commit of the plugin's SDK.
+soulshale-protocol = { git = "https://github.com/hthoene/soulshale", rev = "7a8447e8f5bc4f8fd92e5cc7609e2dc8c89b0de4" }
+
+[profile.dev]
+debug = "line-tables-only"
