@@ -1,0 +1,18 @@
+[package]
+name = "shop-visitor"
+description = "Tries the pages of a plugin in any language on a real server, for scripts/trial_shops.py."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soulkit-api = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true
