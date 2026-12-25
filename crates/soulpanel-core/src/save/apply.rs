@@ -81,11 +81,8 @@ impl Desk {
                 Stand::NotSaved(why) => fields(result(&part.plugin, "in-force", why)),
                 Stand::InForce(_, why) => {
                     let text = "It counts, but is not on the disk yet. The plugin goes on trying.";
-                    fields(result(
-                        &part.plugin,
-                        "in-force",
-                        format!("{text} {why}").trim_end(),
-                    ))
+                    let why = if why.is_empty() { text } else { &*why };
+                    fields(result(&part.plugin, "in-force", why))
                 }
                 Stand::Refused(no) => refused(part, &no),
                 Stand::Works(_) | Stand::Unknown => {
@@ -196,11 +193,11 @@ impl Desk {
                 let order = order.clone();
                 let progress = self.shared.progress(&part.plugin, &self.asked(), &order);
                 if let Some(progress) = progress {
-                    let next = stand(&order, progress);
-                    // What counts already does not become less certain by a question.
-                    let was_in_force = matches!(now, Stand::InForce(..));
-                    if !(was_in_force && matches!(next, Stand::Works(_))) {
-                        *now = next;
+                    let text = progress.text.clone().unwrap_or_default();
+                    match (&mut *now, stand(&order, progress)) {
+                        // What counts already does not become less certain by a question.
+                        (Stand::InForce(_, why), Stand::Works(_)) => *why = text,
+                        (now, next) => *now = next,
                     }
                 }
                 is_open |= matches!(now, Stand::InForce(..) | Stand::Works(_));

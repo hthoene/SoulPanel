@@ -17,6 +17,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -29,6 +30,9 @@ PLAYER = TARGET / "player/debug/player"
 SERVICE = TARGET / "debug/soulpanel-service"
 SITE = ROOT / "site"
 SECONDS = 15
+# What only this run needs, so that several can run side by side.
+TARGET.mkdir(parents=True, exist_ok=True)
+OWN = tempfile.TemporaryDirectory(prefix="trial-", dir=TARGET)
 
 
 def prepare():
@@ -48,8 +52,7 @@ def prepare():
 
 def copy_of(package, plugin):
     """The same plugin under another id."""
-    copy = TARGET / "trial" / f"{plugin}.soul"
-    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy = pathlib.Path(OWN.name, f"{plugin}.soul")
     with zipfile.ZipFile(package) as old, zipfile.ZipFile(copy, "w") as new:
         for entry in old.infolist():
             content = old.read(entry)
@@ -201,7 +204,7 @@ class Browser(Program):
 
 
 def service(port, **settings):
-    site = TARGET / "trial/site"
+    site = pathlib.Path(OWN.name, "site")
     shutil.rmtree(site, ignore_errors=True)
     shutil.copytree(SITE / "dist", site / "1")
     env = os.environ | settings | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}", "SOULPANEL_SITE": str(site)}

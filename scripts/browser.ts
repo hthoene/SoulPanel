@@ -5,13 +5,17 @@
 //   {see: expression}          its value in the page
 //   {until: expression}        waits until it is something, and gives it
 //   {type: text, into: selector}   replaces what is in a field, as a person does
+//   {call: method, with: {...}}    keys, mouse, finger and the size of the screen, only in Chromium
 import { createInterface } from 'node:readline';
 import { Chromium, until } from '../site/tests/talk/chromium.ts';
 
-type Order = Partial<Record<'open' | 'see' | 'until' | 'type' | 'into', string>>;
+type Order = Partial<Record<'open' | 'see' | 'until' | 'type' | 'into' | 'call', string>> & {
+  with?: object;
+};
 type Tab = {
   see<T>(expression: string): Promise<T>;
   type(text: string, into: string): Promise<unknown>;
+  call?(method: string, params?: object): Promise<unknown>;
 };
 type Browser = {
   complaints: string[];
@@ -28,6 +32,7 @@ async function chromium(program: string): Promise<Browser> {
       const page = await browser.page(address);
       return {
         see: (expression) => page.see(expression),
+        call: (method, params) => page.call(method, params),
         async type(text, into) {
           const field = `document.querySelector(${JSON.stringify(into)})`;
           await page.see(`${field}.focus(); ${field}.select()`);
@@ -88,7 +93,15 @@ const kind = process.argv[2] ?? '';
 const browser = await (['firefox', 'webkit'].includes(kind) ? playwright(kind) : chromium(kind));
 let page: Tab | undefined;
 
-async function follow({ open, see, until: wanted, type, into }: Order): Promise<unknown> {
+async function follow({
+  open,
+  see,
+  until: wanted,
+  type,
+  into,
+  call,
+  with: params,
+}: Order): Promise<unknown> {
   if (open !== undefined) {
     page = await browser.page(open);
     return null;
@@ -107,6 +120,10 @@ async function follow({ open, see, until: wanted, type, into }: Order): Promise<
     } catch (error) {
       throw new Error(`${String(error)}\n${await here.see<string>('document.body.innerText')}`);
     }
+  }
+  if (call !== undefined) {
+    if (!here.call) throw new Error('only Chromium can do this');
+    return here.call(call, params);
   }
   return type === undefined ? here.see(see ?? '') : here.type(type, into ?? '');
 }

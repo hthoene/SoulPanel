@@ -274,6 +274,12 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` says all that is asked; `first` is new when the page is
   }, [key, connection, attempt, first]);
 
+  // Whoever puts objects in order has to know at once if somebody else has moved the same.
+  const isBehind = byHand && changed?.order === true;
+  useEffect(() => {
+    if (isBehind) setAttempt((before) => before + 1);
+  }, [isBehind]);
+
   useEffect(() => {
     if (rows) focusVisited();
   }, [rows]);
@@ -379,7 +385,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           <Button onClick={() => setAttempt(attempt + 1)}>Try again</Button>
         </Notice>
       )}
-      {changed?.order && (
+      {changed?.order && !isBehind && (
         <Notice variant="info" label="This list has changed">
           <p>What you see is from before.</p>
           <Button onClick={() => setAttempt(attempt + 1)}>Show it as it is now</Button>

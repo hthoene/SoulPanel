@@ -359,9 +359,9 @@ impl Desk {
             ..page.clone()
         };
         if place.object.is_some() {
-            self.look_at(&page);
+            self.look_at(&page, true);
         }
-        self.look_at(&place);
+        self.look_at(&place, true);
     }
 
     /// Whether somebody looks at anything.
@@ -378,19 +378,25 @@ impl Desk {
         }
         let open: Vec<_> = self.state().open.keys().cloned().collect();
         for place in open {
-            self.look_at(&place);
+            self.look_at(&place, false);
         }
         self.shared.settle();
         self.is_looking.store(false, Ordering::Release);
     }
 
-    /// Tells the browser what is different at a place, if somebody looks at it.
-    fn look_at(&self, place: &Place) {
+    /// Tells the browser what is different at a place, if somebody looks at it. `is_told`: its
+    /// plugin has said that something is.
+    fn look_at(&self, place: &Place, is_told: bool) {
         let Some(before) = self.state().open.get(place).cloned() else {
             return;
         };
+        let mut is_certain = false;
         let (seen, news) = match self.content(place, Instant::now() + READING) {
-            Ok(Content::Rows(rows)) => (rows_digest(&rows), rows_changed()),
+            Ok(Content::Rows { rows, is_ordered }) => {
+                // Whoever puts them in order has all of them, and only the first are compared here.
+                is_certain = is_told && is_ordered;
+                (rows_digest(&rows), rows_changed())
+            }
             Ok(Content::Values(mut values)) => {
                 let seen = digest_of_values(&values);
                 values.push(("news", "changed".into()));
@@ -402,7 +408,7 @@ impl Desk {
             // The next question gets the truth.
             Err(_) => return,
         };
-        if seen == before {
+        if seen == before && !is_certain {
             return;
         }
         let mut state = self.state();
@@ -453,8 +459,8 @@ impl Desk {
 
 /// What is at a place.
 pub(crate) enum Content {
-    /// The first rows of a table.
-    Rows(Data),
+    /// The first rows of a table, and whether people put its objects in order.
+    Rows { rows: Data, is_ordered: bool },
     /// Values, and what belongs to them.
     Values(Vec<(&'static str, Data)>),
 }

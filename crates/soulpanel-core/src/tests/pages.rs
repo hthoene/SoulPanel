@@ -189,6 +189,10 @@ fn a_change_nobody_tells_of_is_found_and_told_once() {
     put("animals", "leo", "weight", 191);
     assert_eq!(told(), ["rows"]);
     assert_eq!(told(), nothing);
+    // People put the animals in order, and this one may stand behind the rows that are compared.
+    let news = data!({ "page": "animals", "object": "zoe" });
+    scene.desk.changed("shop", &news);
+    assert_eq!(told(), ["rows"]);
 }
 
 #[test]

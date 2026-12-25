@@ -27,7 +27,7 @@ PLUGIN=examples/shop PROFILE=trial scripts/package.sh --native  # dist/shop.soul
 
 Put both packages into `plugins/` of a Soulshale server and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
 
-`scripts/trial.py` does all this by itself and goes through a session with a real server, a player and a browser. `scripts/safety.py` tries whether it is safe: strangers with the link, forbidden requests, a full disk, a killed server, three browsers behind Caddy and nginx.
+`scripts/trial.py` does all this by itself and goes through a session with a real server, a player and a browser. `scripts/safety.py` tries whether it is safe: strangers with the link, forbidden requests, a full disk, a killed server, three browsers behind Caddy and nginx. `scripts/trial_order.py` moves objects of a table by hand, sorts them and changes the areas of regions, and compares the page with the disk.
 
 ## Documents
 
