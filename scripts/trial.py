@@ -305,7 +305,10 @@ class Trial:
     def table(self):
         browser = self.browser
         browser.go("shop", "animals")
-        self.check("the table", browser.shows("leo") and browser.shows("190"))
+        self.check("the table", browser.shows("leo") and browser.shows("zebra") and browser.shows("190"))
+        browser.go("shop", "animals?kind=ape")
+        browser.shows("max")
+        self.check("a filter", browser.shows("1 animal") and "zoe" not in browser.text(), browser.text())
         browser.change("shop", "animals", "leo", weight=205)
         self.check("an object is changed", browser.saves("shop"))
         browser.go("shop", "animals")

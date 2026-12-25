@@ -243,6 +243,11 @@ impl State {
         if list.page != ANIMALS {
             return Err(Refused::not_found("page with objects"));
         }
+        let named = list.r#where.iter().map(|one| &one.path);
+        let mut named = named.chain(list.sort.iter().map(|sort| &sort.path));
+        if let Some(path) = named.find(|path| !["kind", "weight"].contains(&path.as_str())) {
+            return Err(Refused::not_found(path));
+        }
         let mut all_rows: Vec<_> = self.animals.iter().collect();
         if let Some(search) = &list.search {
             all_rows.retain(|(name, _)| name.contains(&search.to_lowercase()));
