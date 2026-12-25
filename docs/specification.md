@@ -614,7 +614,7 @@ A move is one change in the bar like any other, with "from place 7 to 2". It is 
 - **The plugin hears something:** a `button` or a field with `tell: true` calls the owner (`do`), which may answer with values for fields of the page (as proposals in the bar, not saved), a message, a link, or new blocks for a part of the page. This is how calculators, "suggest a price" or "test the connection" are built.
 - **Between pages and plugins:** a page can place a block of another plugin's page by its address: SoulPlots shows the regions of a plot's world without knowing how they are drawn. Rights are those of the other page. If that plugin is missing, the place stays empty.
 - **Own words:** the menu entry, its group and symbol (from the list the site has).
-- **Limits:** 64 pages for a plugin, 400 blocks and 256 kB for a page, 8 levels deep. Above that a page is named as wrong instead of being drawn slowly.
+- **Limits:** 64 pages for a plugin, 400 blocks and 256 kB for a page, 8 levels deep. Above that a page is named as wrong instead of being drawn slowly, unless the site says that it takes more (architecture 4.6).
 
 ### 10.9 How it feels for an author
 
@@ -647,7 +647,7 @@ Panel::new(load, "shop")
 - **The site does not know a block** (older self-hosted site): it shows the block named in `else`, if there is one; otherwise title, help and value as text, not editable, with "needs a newer SoulPanel site". Changes are sent field by field, so a value it does not understand is never touched. Parts it does not know **inside** a value it edits (a new column of a record) are kept and handed back unchanged. **Nothing is lost.**
 - **The plugin is older than the site:** the site uses only what the description contains.
 - **An unknown option** of a known block is ignored if it only concerns looks. If it limits something ("at most 5"), the owner's check catches it anyway.
-- **An unknown mark** counts as `power`.
+- **An unknown mark** counts as `power`; an unknown word in `needs-to-see` or `needs-to-change` as no.
 - **A kind of value never changes its meaning;** another one gets a new name.
 - **A setting that was renamed or removed** in a new version of the plugin says so; what somebody typed for the old one is moved or listed, not dropped.
 - The rules behind this, every pairing of old and new, and how a build is checked against them: architecture 6.
