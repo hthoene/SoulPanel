@@ -1,0 +1,64 @@
+import { useSyncExternalStore } from 'react';
+import type { Place } from './protocol.ts';
+
+/**
+ * Pages have addresses of the form `#/plugin/page/object?search=…`, so that Back, reloading and
+ * bookmarks work without asking the service for anything.
+ */
+export type Route = {
+  readonly place?: Place;
+  readonly query: URLSearchParams;
+};
+
+export function addressOf(place?: Place, query?: URLSearchParams): string {
+  const parts = place ? [place.plugin, place.page, ...(place.object?.split('/') ?? [])] : [];
+  const search = query?.toString();
+  return `#/${parts.map(encodeURIComponent).join('/')}${search ? `?${search}` : ''}`;
+}
+
+function decode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+function read(hash: string): Route {
+  const [path = '', search] = hash.replace(/^#\/?/, '').split('?');
+  const [plugin, page, ...object] = path.split('/').filter(Boolean).map(decode);
+  const query = new URLSearchParams(search);
+  if (!plugin || !page) return { query };
+  return { place: { plugin, page, ...(object.length && { object: object.join('/') }) }, query };
+}
+
+let hash = location.hash;
+let route = read(hash);
+
+function current(): Route {
+  if (location.hash !== hash) {
+    hash = location.hash;
+    route = read(hash);
+  }
+  return route;
+}
+
+const ears = new Set<() => void>();
+addEventListener('hashchange', () => ears.forEach((ear) => ear()));
+
+export function useRoute(): Route {
+  return useSyncExternalStore((ear) => {
+    ears.add(ear);
+    return () => ears.delete(ear);
+  }, current);
+}
+
+export function go(address: string): void {
+  location.hash = address;
+}
+
+/** Changes the address without a step for Back, such as while somebody types a search. */
+export function replace(address: string): void {
+  history.replaceState(history.state, '', address);
+  ears.forEach((ear) => ear());
+}
