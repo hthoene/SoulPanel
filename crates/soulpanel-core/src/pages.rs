@@ -633,7 +633,10 @@ impl Desk {
         let is_table = view.info.kind == Holds::Objects && place.object.is_none();
         let content = self.read(self.first(place, is_table), until)?;
         if is_table {
-            return Ok(Content::Rows(Self::rows(&view, &content, 0)));
+            return Ok(Content::Rows {
+                rows: Self::rows(&view, &content, 0),
+                is_ordered: !view.order.is_empty(),
+            });
         }
         let content = self.rest(place, content, until)?;
         let mut values = vec![("values", self.shown(place, &view, &content))];

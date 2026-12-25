@@ -6,6 +6,7 @@
 //! - `shop-visitor hammer <plugin>` raises a price until the server ends, and tells each one that the
 //!   plugin calls saved.
 //! - `shop-visitor price <plugin>` tells that price.
+//! - `shop-visitor move <plugin> <item> <category> <place>` puts an item somewhere else.
 #![forbid(unsafe_code)]
 
 use std::fs;
@@ -132,6 +133,24 @@ fn raise(api: &PluginApi) -> Result<f64> {
     Ok(new)
 }
 
+/// Puts an item somewhere else, as somebody at another panel would.
+fn put(api: &PluginApi, item: &str, category: &str, place: i64) -> Result<()> {
+    let ask = data!({ "page": "items", "object": item, "paths": vec!["category", "place"] });
+    let seen: Data = api.call_from_thread("read", ask)?.get("values")?;
+    let version = |path: &str| seen.get::<Data>(path)?.get::<String>("version");
+    let set = data!({
+        "category": data!({ "value": category, "version": version("category")? }),
+        "place": data!({ "value": place, "version": version("place")? }),
+    });
+    let id = format!("move-{item}-{category}-{place}-{}", version("place")?);
+    let change = data!({ "page": "items", "object": item, "set": set });
+    let answer = api.call_from_thread("apply", data!({ "id": id, "changes": vec![change] }))?;
+    match answer.field("done") {
+        Some(_) => Ok(()),
+        None => Err(Error::msg(format!("{answer:?}"))),
+    }
+}
+
 fn hammer(plugin: &str) {
     loop {
         match raise(api(plugin)) {
@@ -149,6 +168,12 @@ fn run(line: &str) {
             Ok((price, _)) => info!("TRIAL {plugin} costs {price}"),
             Err(error) => info!("TRIAL {plugin} has no price: {error}"),
         },
+        ["move", plugin, item, category, place] => {
+            match put(api(plugin), item, category, place.parse().unwrap_or(0)) {
+                Ok(()) => info!("TRIAL {plugin} has moved {item}"),
+                Err(error) => info!("TRIAL {plugin} does not move {item}: {error}"),
+            }
+        }
         _ => info!("TRIAL does not know {line}"),
     }
 }

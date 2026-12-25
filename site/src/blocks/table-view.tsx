@@ -214,6 +214,10 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
         const { object: _, ...list } = heard.place;
         if (keyOf(isGone ? list : heard.place) !== keyOf(place)) return;
         const fresh = heard.kind === 'rows' ? heard.rows : [];
+        // Whoever puts objects in order has to know at once if somebody else has moved the same.
+        if (byHand && (isGone || (heard.kind === 'rows' && heard.order))) {
+          setAttempt((before) => before + 1);
+        }
         setNews((before) => {
           const old = before?.of === base ? before : undefined;
           const all = new Map([
@@ -227,7 +231,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           };
         });
       }),
-    [connection, place, base],
+    [connection, place, base, byHand],
   );
 
   useEffect(() => {
@@ -379,7 +383,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           <Button onClick={() => setAttempt(attempt + 1)}>Try again</Button>
         </Notice>
       )}
-      {changed?.order && (
+      {changed?.order && !byHand && (
         <Notice variant="info" label="This list has changed">
           <p>What you see is from before.</p>
           <Button onClick={() => setAttempt(attempt + 1)}>Show it as it is now</Button>

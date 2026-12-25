@@ -318,9 +318,8 @@ export class MadeUpServer {
       this.host.tell({ news: 'rows', ...placeFields(page), ...tableOf(rows, REGION_COLUMNS) });
     }
     if (this.#open.has(keyOf(STALLS)) && place.page === STALLS.page && place.object) {
-      const rows = this.#stallRows().filter(({ id }) => id === place.object);
-      const table = tableOf(rows, STALL_COLUMNS, true);
-      this.host.tell({ news: 'rows', ...placeFields(page), ...table });
+      // As the game server tells it: the page asks for the rows itself.
+      this.host.tell({ news: 'rows', ...placeFields(page), paths: [], rows: [], order: true });
     }
   }
 

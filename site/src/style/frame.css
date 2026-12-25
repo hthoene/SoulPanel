@@ -9,6 +9,11 @@
   white-space: nowrap;
 }
 
+/* Below everything else it would make the page a little too high. */
+body > .sp-hidden {
+  inset-block-start: 0;
+}
+
 .sp-dot {
   flex: none;
   inline-size: 0.5rem;
