@@ -25,7 +25,7 @@ pub struct Open {
     pub plugin: String,
     /// Since when, in seconds since 1970.
     pub at: u64,
-    /// What was wanted, as [`crate::save`] writes it.
+    /// What was wanted, as `save` writes it.
     pub wanted: Value,
     /// Whether it was open when the server started, so that nobody is at work on it.
     pub is_old: bool,
