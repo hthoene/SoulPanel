@@ -1,8 +1,10 @@
+import '../style/door.css';
 import '../style/site.css';
 import './demo.css';
 import { createRoot } from 'react-dom/client';
 import { App } from '../app.tsx';
 import { details } from '../browser.ts';
+import { Inside } from '../inside.tsx';
 import { dropLink, takeLink, watchLinks } from '../link.ts';
 import { Panel } from '../panel.ts';
 import { Session } from '../session.ts';
@@ -38,9 +40,10 @@ watchLinks();
 const root = document.getElementById('root');
 if (root) {
   const panel = new Panel(session);
+  const inside = Promise.resolve(() => <Inside panel={panel} />);
   createRoot(root).render(
     <DemoFrame server={server} panel={panel}>
-      <App panel={panel} />
+      <App connection={session} inside={() => inside} />
     </DemoFrame>,
   );
 }

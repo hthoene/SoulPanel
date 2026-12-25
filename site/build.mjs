@@ -3,19 +3,22 @@
 // service and builds again after each change; PORT names the port, 5173 by default.
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join, normalize } from 'node:path';
+import { join, normalize } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
+import { headersOf } from './src/demo/serving.ts';
 
 const serve = process.argv.includes('--serve');
 const demo = serve || process.argv.includes('--demo');
 const folder = demo ? 'dist-demo' : 'dist';
 const out = new URL(`${folder}/`, import.meta.url).pathname;
-const start = demo ? 'src/demo/main.tsx' : 'src/main.tsx';
+const entry = demo ? 'src/demo/main.tsx' : 'src/main.ts';
 const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 
-// Goal G7 of the specification: what the start page loads, compressed, without the font.
-const FIRST_LOAD_KB = 180;
+// Goal G7 of the specification: what is loaded until the start page, and the part of it that goal G1
+// waits for.
+const START_KB = 180;
+const CODE_KB = 95;
 
 const page = {
   name: 'page',
@@ -23,38 +26,65 @@ const page = {
     build.onEnd(async ({ errors, metafile }) => {
       if (errors.length) return;
       const entries = Object.entries(metafile.outputs);
-      const [main, { cssBundle }] = entries.find(([, { entryPoint }]) => entryPoint === start);
+      const [main, { cssBundle }] = entries.find(([, { entryPoint }]) => entryPoint === entry);
       const [mode] = entries.find(([, { entryPoint }]) => entryPoint === 'src/mode.ts');
       const name = (path) => path.replace(`${folder}/`, '');
-      const first = new Set([main, mode, cssBundle]);
-      for (const path of first) {
-        for (const { path: next, kind } of metafile.outputs[path].imports) {
-          if (kind === 'import-statement') first.add(next);
+      const outputOf = (source) =>
+        entries.find(
+          ([path, { entryPoint }]) => entryPoint === source && path.endsWith('.js'),
+        )?.[0];
+      /** Files and everything they cannot do without. */
+      const whole = (...paths) => {
+        const all = new Set(paths.filter(Boolean));
+        for (const path of all) {
+          for (const { path: next, kind } of metafile.outputs[path].imports) {
+            if (kind === 'import-statement') all.add(next);
+          }
         }
-      }
+        return [...all];
+      };
+      // The demo has everything in one.
+      const [inside = ''] =
+        entries.find(([, { entryPoint }]) => entryPoint === 'src/style/site.css') ?? [];
+      // In the order in which they are needed: the connection does not wait for what draws.
+      const first = [
+        ...new Set([mode, cssBundle, ...whole(main), ...whole(outputOf('src/draw.tsx'))]),
+      ];
+      const start = new Set([...first, ...whole(outputOf('src/inside.tsx'), inside)]);
       // Known at once, they come side by side instead of after the file that names them.
-      const parts = [...first]
+      const parts = first
         .filter((path) => path.endsWith('.js') && path !== main && path !== mode)
         .map((path) => `<link rel="modulepreload" href="./${name(path)}" />`);
       const html = (await readFile('src/index.html', 'utf8'))
         .replace('%mode%', name(mode))
+        .replace('%inside%', name(inside))
         .replace('%style%', name(cssBundle))
         .replace('%main%', name(main))
         .replace('%parts%', parts.join('\n    '));
       await writeFile(join(out, 'index.html'), html);
 
-      let bytes = gzipSync(html).length;
-      for (const path of first) bytes += gzipSync(await readFile(path)).length;
-      const size = Math.round(bytes / 1024);
       if (demo) return;
-      console.log(`First load: ${size} of ${FIRST_LOAD_KB} kB compressed, without the font`);
-      if (size > FIRST_LOAD_KB) process.exitCode = 1;
+      let isTooMuch = false;
+      const weigh = async (what, paths, most) => {
+        let bytes = gzipSync(html).length;
+        for (const path of paths) bytes += gzipSync(await readFile(path)).length;
+        const size = Math.round(bytes / 1024);
+        console.log(`${what}: ${size} of ${most} kB compressed, without the font`);
+        isTooMuch ||= size > most;
+      };
+      await weigh('Until the code', first, CODE_KB);
+      await weigh('Until the start page', start, START_KB);
+      if (isTooMuch) process.exitCode = 1;
     });
   },
 };
 
 const options = {
-  entryPoints: { main: start, mode: 'src/mode.ts' },
+  entryPoints: {
+    main: entry,
+    mode: 'src/mode.ts',
+    ...(!demo && { inside: 'src/style/site.css' }),
+  },
   outdir: folder,
   absWorkingDir: new URL('.', import.meta.url).pathname,
   bundle: true,
@@ -80,36 +110,13 @@ await rm(out, { recursive: true, force: true });
 
 if (serve) {
   await (await esbuild.context(options)).watch();
-  const types = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.woff2': 'font/woff2',
-    '.map': 'application/json',
-  };
-  const policy = [
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "font-src 'self'",
-    "img-src 'self' blob: data:",
-    "connect-src 'self'",
-    "base-uri 'none'",
-    "form-action 'none'",
-  ].join('; ');
   const port = Number(process.env.PORT ?? 5173);
   createServer(async (request, response) => {
     const path = normalize(new URL(request.url ?? '/', 'http://localhost').pathname);
     const file = path === '/' ? 'index.html' : path;
     try {
       const body = await readFile(join(out, file));
-      response.writeHead(200, {
-        'content-type': types[extname(file)] ?? 'application/octet-stream',
-        'content-security-policy': policy,
-        'referrer-policy': 'no-referrer',
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'no-store',
-      });
+      response.writeHead(200, { ...headersOf(file), 'cache-control': 'no-store' });
       response.end(body);
     } catch {
       response.writeHead(404).end();

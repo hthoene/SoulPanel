@@ -11,7 +11,7 @@ import { Logo, SearchIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { chosenMode, type Mode, setMode } from '../parts/mode.ts';
 import { useEntries, usePanel, usePart } from '../panel.ts';
-import type { Start } from '../protocol.ts';
+import type { Place, Start } from '../protocol.ts';
 import { addressOf, useRoute } from '../route.ts';
 import { count, keyOf } from '../values.ts';
 import { PageScreen } from './page.tsx';
@@ -34,10 +34,6 @@ export function Frame() {
   const kept = usePart((state) => state.kept);
   const { place } = useRoute();
   const search = useRef<HTMLDialogElement>(null);
-  const hasBar = usePart(
-    ({ drafts, saving, outcome }) =>
-      drafts.size > 0 || saving !== undefined || outcome !== undefined,
-  );
   const [ending, setEnding] = useState<Way>();
   const canFind = panel.connection.can.has('find-1');
 
@@ -126,24 +122,23 @@ export function Frame() {
         {place ? <PageScreen key={key} place={place} /> : <StartScreen />}
       </AppShell>
       <Search dialog={search} />
-      <div className="sp-toast" data-bar={hasBar ? '' : undefined}>
-        <Toast
-          open={toast !== undefined}
-          messageKey={toast?.id}
-          onDismiss={() => panel.dismissToast()}
-          action={
-            toast?.undo && {
-              label: 'Undo',
-              onClick: () => {
-                toast.undo?.();
-                panel.dismissToast();
-              },
-            }
+      <Toast
+        fixed
+        open={toast !== undefined}
+        messageKey={toast?.id}
+        onDismiss={() => panel.dismissToast()}
+        action={
+          toast?.undo && {
+            label: 'Undo',
+            onClick: () => {
+              toast.undo?.();
+              panel.dismissToast();
+            },
           }
-        >
-          {toast?.text ?? ''}
-        </Toast>
-      </div>
+        }
+      >
+        {toast?.text ?? ''}
+      </Toast>
       {ending && <EndDialog way={ending} onClose={() => setEnding(undefined)} />}
     </>
   );
@@ -223,9 +218,14 @@ function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () =
   );
 }
 
+const pageKey = ({ plugin, page }: Place) => `${plugin}\n${page}`;
+
 function Menu({ start }: { readonly start: Start }) {
   const { place } = useRoute();
-  const entries = useEntries();
+  // Its text only changes with the first change of a page, not with every key.
+  const unsaved = usePart((state) =>
+    [...new Set([...state.drafts.values()].map(({ place: at }) => pageKey(at)))].join('\t'),
+  ).split('\t');
   const [filter, setFilter] = useState('');
   // Plugins without pages have nothing to lead to.
   const usable = start.plugins.filter(({ pages }) => pages.length);
@@ -233,9 +233,8 @@ function Menu({ start }: { readonly start: Start }) {
   const words = filter.trim().toLowerCase();
   const plugins = usable.filter(({ title }) => title.toLowerCase().includes(words));
   const changed = (plugin: string, page?: string) =>
-    entries.some(
-      ({ draft }) =>
-        draft.place.plugin === plugin && (page ?? draft.place.page) === draft.place.page,
+    unsaved.some((key) =>
+      page === undefined ? key.startsWith(`${plugin}\n`) : key === pageKey({ plugin, page }),
     );
 
   return (

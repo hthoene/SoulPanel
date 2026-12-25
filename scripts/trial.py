@@ -154,8 +154,8 @@ class Browser(Program):
         return answer.get("is")
 
     def shows(self, text, among="document.body"):
-        """Waits until this can be read there."""
-        self.order(until=f"{among}.innerText.includes({json.dumps(text)})")
+        """Waits until this can be read there, in however many lines."""
+        self.order(until=f"{among}.innerText.replace(/\\s+/g, ' ').includes({json.dumps(text)})")
         return True
 
     def text(self):

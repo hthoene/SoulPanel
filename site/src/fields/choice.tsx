@@ -32,7 +32,7 @@ const isShort = ({ options, ask, none, noneTitle, default: standard }: ChoiceFie
   !ask && options.length <= 3 && none === undefined && !noneTitle && standard !== undefined;
 
 function ChoiceControl(props: ControlProps<ChoiceField>) {
-  const { field, value, names, set, id, describedBy, place } = props;
+  const { field, value, names, set, id, place } = props;
   const { options, none = null, noneTitle = 'Not set', ask } = field;
   const chosen = value === none || value === null ? '' : textOf(value);
   const { load, choose } = useOptions(place, field.path, set);
@@ -41,7 +41,7 @@ function ChoiceControl(props: ControlProps<ChoiceField>) {
       <SegmentedControl
         id={id}
         label={field.title}
-        aria-describedby={describedBy}
+        aria-describedby={props['aria-describedby']}
         items={options}
         value={chosen}
         onValueChange={set}
@@ -91,7 +91,6 @@ export const choice = fieldKind<ChoiceField>({
     const text = textOf(value);
     return label(field, text) ?? nameOf(text, names);
   },
-  named: isShort,
   Control: ChoiceControl,
 });
 
@@ -111,7 +110,7 @@ export const choices = fieldKind<ChoiceField>({
     const unknown = items(value).length - texts(value).length;
     const others = count(unknown, { one: 'more value needs', many: 'more values need' });
     return (
-      <>
+      <div>
         <MultiSelect
           {...attributes(props)}
           options={
@@ -131,7 +130,7 @@ export const choices = fieldKind<ChoiceField>({
         {unknown > 0 && (
           <p className="sp-help">{others} a newer SoulPanel site. Nothing changes there.</p>
         )}
-      </>
+      </div>
     );
   },
 });
@@ -150,12 +149,11 @@ export const threeWay = fieldKind<ChoiceField>({
     return field && fits ? field : null;
   },
   show: (_, value) => textOf(value),
-  named: () => true,
-  Control: ({ field, value, set, id, describedBy }) => (
+  Control: ({ field, value, set, id, ...props }) => (
     <SegmentedControl
       id={id}
       label={field.title}
-      aria-describedby={describedBy}
+      aria-describedby={props['aria-describedby']}
       items={THREE_WAY}
       value={typeof value === 'string' ? value : ''}
       onValueChange={(next) => set(next || null)}

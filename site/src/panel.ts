@@ -58,6 +58,8 @@ export type State = {
   /** Whether all of `drafts` survive a reload of the page. */
   readonly kept: boolean;
   readonly saving?: SaveStep;
+  /** The object this person has asked to delete, until that is done. */
+  readonly removing?: string;
   readonly outcome?: Outcome;
   /** A short message with a way back. */
   readonly toast?: { readonly id: number; readonly text: string; readonly undo?: () => void };
@@ -99,7 +101,7 @@ export class Panel {
     this.connection = connection;
     this.#state = {
       phase: connection.phase,
-      online: true,
+      online: connection.online,
       pages: {},
       values: {},
       drafts: new Map(),
@@ -143,7 +145,7 @@ export class Panel {
   #hear(news: News): void {
     switch (news.kind) {
       case 'phase':
-        this.#set({ phase: news.phase });
+        this.#set({ phase: news.phase, online: this.connection.online });
         if (news.phase.phase === 'open') void this.#open();
         break;
       case 'online':
@@ -605,10 +607,11 @@ export class Panel {
     const { plugin, page, object } = place;
     if (object === undefined) return undefined;
     const remove = this.#versionOf(place);
+    this.#set({ removing: keyOf(place) });
     const results = await this.#send([{ plugin, page, object, remove }]);
     const [result] = results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
-    this.#set({ outcome: undefined });
+    this.#set({ outcome: undefined, removing: undefined });
     if (!result) return problem ?? 'Your server did not answer.';
     if (result.result !== 'saved' && result.result !== 'in-force') {
       void this.load(place);

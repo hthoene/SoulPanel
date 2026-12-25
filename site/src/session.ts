@@ -25,7 +25,6 @@ import {
   readStep,
   readValues,
 } from './read/answers.ts';
-import { readPage, TooMuch } from './read/page.ts';
 import { at, flag, given, isFields, map, text } from './read/parts.ts';
 import { forgetBrowser } from './wire/browser-key.ts';
 import type { Bytes } from './wire/bytes.ts';
@@ -96,21 +95,19 @@ export class Session implements Connection {
       return;
     }
     this.phase = { phase: 'connecting', again: false };
-    void this.#begin(link);
-  }
-
-  async #begin(link: Link): Promise<void> {
-    const { key, details, connect, wasOpen = false } = this.#setup;
-    const browser = await key();
-    if (this.phase.phase === 'ended') return;
+    const { key, details, connect, wasOpen = false } = setup;
     this.#client = new Client({
       link,
-      key: browser,
+      key: key(),
       details: { ...details, can: CAN },
       connect,
       wasOpen,
       hear: (heard) => this.#heard(heard),
     });
+  }
+
+  get online(): boolean {
+    return this.#isOpen;
   }
 
   listen(hear: (news: News) => void): () => void {
@@ -312,11 +309,13 @@ export class Session implements Connection {
   async page(place: Place): Promise<PageAnswer> {
     const { plugin, page: id } = place;
     const name = `page ${plugin} ${id}`;
+    // It knows all kinds of fields and blocks, which the code can do without.
+    const { readPage, TooMuch } = await import('./read/page.ts');
     let known = this.#pages.get(name);
     if (!known) {
       const kept = await this.#store?.read(name);
       const raw = kept && map(kept, 'page');
-      const page = raw && tolerant(raw);
+      const page = raw && tolerant(readPage, raw);
       if (kept && page) known = { hash: at(kept, 'hash') ?? null, page };
     }
     const answer = await this.#ask({
@@ -458,9 +457,9 @@ export class Session implements Connection {
 const placeFields = ({ plugin, page, object }: Place) => given({ plugin, page, object });
 
 /** A kept description that cannot be read is asked for again. */
-function tolerant(raw: Fields): Page | undefined {
+function tolerant(read: (raw: Fields) => Page, raw: Fields): Page | undefined {
   try {
-    return readPage(raw);
+    return read(raw);
   } catch {
     return undefined;
   }

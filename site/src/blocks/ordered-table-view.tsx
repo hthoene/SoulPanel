@@ -288,6 +288,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                 )}
                 {editable && (
                   <TableSelectionCell
+                    role="columnheader"
                     selectedIds={selected}
                     onSelectionChange={setSelected}
                     visibleIds={shown.map(({ id }) => id)}
@@ -347,6 +348,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                   choose={
                     editable && (
                       <TableSelectionCell
+                        role="cell"
                         selectedIds={selected}
                         onSelectionChange={setSelected}
                         rowId={line.id}
@@ -586,6 +588,10 @@ function Problem({ entry }: { readonly entry: Entry }) {
             entry={entry}
             keep={() => panel.keepMine(entry.key)}
             take={() => panel.undo(entry.key)}
+            after={() => {
+              const row = `tr[data-id="${CSS.escape(entry.draft.place.object ?? '')}"]`;
+              document.querySelector<HTMLElement>(`${row} input:not([type=checkbox])`)?.focus();
+            }}
           />
         ) : (
           <p className="sp-problem">
@@ -654,7 +660,10 @@ function NumberCell({
             // At once for the first key, and again because a press sets the caret afterwards.
             flushSync(() => setTyping(none !== undefined ? '' : textOf(value)));
             input.select();
-            requestAnimationFrame(() => input.select());
+            requestAnimationFrame(() => {
+              // Somebody quick is in the next cell, and Safari and Firefox would fetch them back.
+              if (document.activeElement === input) input.select();
+            });
           }}
           onBlur={() => setTyping(undefined)}
           onKeyDown={(event) => {
