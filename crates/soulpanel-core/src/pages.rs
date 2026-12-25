@@ -15,7 +15,7 @@ use soulkit_api::sdk::{self, data};
 use soulkit_api::{Reason, Refused, Unknown, Value as _};
 
 use crate::data::{Answer, Place, count, fields, hidden, list, map, nothing, sum, text};
-use crate::desk::{Desk, texts};
+use crate::desk::{Content, Desk, digest_of_values, rows_digest, texts};
 use crate::rights::{For, Rights, Verb};
 use crate::server::{Ask, Offers};
 use crate::settings::{Marks, fits};
@@ -533,17 +533,7 @@ impl Desk {
             },
             self.ask_of(place, "page", PageAsk { page }),
         ];
-        if is_table {
-            let mut first = List::new(&place.page);
-            first.count = Some(FIRST_ROWS);
-            asks.push(self.ask_of(place, "list", first));
-        } else {
-            asks.push(self.ask_of(
-                place,
-                "read",
-                Read::new(&place.page, place.object.as_deref()),
-            ));
-        }
+        asks.push(self.first(place, is_table));
         let mut answers = self.call(asks, until).into_iter();
         let mut next = || {
             let none = || Err(nothing());
@@ -569,8 +559,10 @@ impl Desk {
             answer.push(("description", view.description.clone()));
         }
         answer.push(("hash", hash.into()));
+        let seen;
         if is_table {
             let rows = Self::rows(&view, &content, 0);
+            seen = rows_digest(&rows);
             let tables = view.tables.iter().map(|id| (id.clone(), rows.clone()));
             answer.push(("rows", Data::Fields(tables.collect())));
             answer.push(("values", Data::Fields(BTreeMap::new())));
@@ -582,6 +574,7 @@ impl Desk {
                     .field("version")
                     .map(|version| ("version", version.clone())),
             );
+            seen = digest_of_values(&answer);
             if let Some(object) = &place.object {
                 let title = text(&content, "title").unwrap_or(object);
                 let mut head = vec![("title", title.into())];
@@ -589,7 +582,7 @@ impl Desk {
                 answer.push(("object", fields(head)));
             }
         }
-        self.state().open.insert(place.clone());
+        self.state().open.insert(place.clone(), seen);
         Ok(fields(answer))
     }
 
@@ -615,15 +608,25 @@ impl Desk {
         Ok(all)
     }
 
-    /// The values of a page or object as they are now, for whoever has it open, and its version.
-    pub(crate) fn values(
-        &self,
-        place: &Place,
-        until: Instant,
-    ) -> Answer<Vec<(&'static str, Data)>> {
-        let (_, view) = self.known_view(place, until)?;
+    /// Asks for the first rows of a table, or for the values of a page or object.
+    fn first(&self, place: &Place, is_table: bool) -> Ask {
+        if is_table {
+            let mut first = List::new(&place.page);
+            first.count = Some(FIRST_ROWS);
+            return self.ask_of(place, "list", first);
+        }
         let read = Read::new(&place.page, place.object.as_deref());
-        let content = self.read(self.ask_of(place, "read", read), until)?;
+        self.ask_of(place, "read", read)
+    }
+
+    /// What is at a place now, for whoever has it open.
+    pub(crate) fn content(&self, place: &Place, until: Instant) -> Answer<Content> {
+        let (_, view) = self.known_view(place, until)?;
+        let is_table = view.info.kind == Holds::Objects && place.object.is_none();
+        let content = self.read(self.first(place, is_table), until)?;
+        if is_table {
+            return Ok(Content::Rows(Self::rows(&view, &content, 0)));
+        }
         let content = self.rest(place, content, until)?;
         let mut values = vec![("values", self.shown(place, &view, &content))];
         values.extend(
@@ -631,7 +634,7 @@ impl Desk {
                 .field("version")
                 .map(|version| ("version", version.clone())),
         );
-        Ok(values)
+        Ok(Content::Values(values))
     }
 
     /// The values somebody may see, as their plugin has sent them, and never a secret.

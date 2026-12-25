@@ -20,7 +20,7 @@
   "soulpanel.log.empty": "Nothing was changed in the browser yet.",
   "soulpanel.log.flag-p": "Another page",
   "soulpanel.log.help": "Shows what was changed in the browser, of everybody or of one player or plugin.",
-  "soulpanel.log.line": "%s min ago · %s · %s",
+  "soulpanel.log.line": "%s min ago · %s · %s · %s",
   "soulpanel.log.title": "Changed in the browser",
   "soulpanel.no.done": "Nobody comes in with this link any more. Type `/soulpanel` for a new one.",
   "soulpanel.no.help": "Refuses the browser that waits, and ends the link it came with.",

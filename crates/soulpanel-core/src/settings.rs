@@ -37,6 +37,9 @@ settings! {
         /// read, but nothing can be changed, since nobody can say what the player may do then.
         /// 0: it ends when they leave.
         after_leaving_minutes: u32 = 30 => Whole(0, 1440); mark(careful),
+        /// Seconds after which the pages somebody has open are read again, for plugins that do not
+        /// tell of their changes. 0: never.
+        look_seconds: u32 = 10 => Whole(0, 3600); mark(normal),
     }
 }
 

@@ -14,7 +14,7 @@ use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Reason, Refused, Value as _};
 
 use crate::Shared;
-use crate::data::{Answer, Place, count, digest_of, hidden, no_answer, nothing, sent, text};
+use crate::data::{Answer, Place, count, digest_of, hidden, no_answer, nothing, sent, sum, text};
 use crate::limit::Bucket;
 use crate::pages::Described;
 use crate::rights::{For, Known, Rights};
@@ -71,6 +71,7 @@ pub struct Desk {
     state: Mutex<State>,
     pub(crate) saves: Saves,
     is_closed: AtomicBool,
+    is_looking: AtomicBool,
 }
 
 /// What a desk remembers.
@@ -80,8 +81,8 @@ pub(crate) struct State {
     /// The public key of the browser and how it calls itself.
     browser: (Vec<u8>, String),
     language: Option<String>,
-    /// What somebody looks at.
-    pub open: BTreeSet<Place>,
+    /// What somebody looks at, and a digest of what they see there.
+    pub open: BTreeMap<Place, String>,
     /// What the plugins have said last of their pages.
     pub plugins: BTreeMap<String, Arc<Described>>,
     /// Pages as their plugins describe them.
@@ -111,7 +112,7 @@ impl Desk {
                 known: Known::default(),
                 browser: Default::default(),
                 language: None,
-                open: BTreeSet::new(),
+                open: BTreeMap::new(),
                 plugins: BTreeMap::new(),
                 pages: BTreeMap::new(),
                 waiting: BTreeMap::new(),
@@ -119,6 +120,7 @@ impl Desk {
             }),
             saves: Saves::default(),
             is_closed: AtomicBool::new(false),
+            is_looking: AtomicBool::new(false),
         }
     }
 
@@ -331,29 +333,59 @@ impl Desk {
             object,
             ..page.clone()
         };
-        let open = self.state().open.clone();
-        if place.object.is_some() && open.contains(&page) {
-            self.tell(page.with([
-                ("news", "rows".into()),
-                ("paths", Data::List(Vec::new())),
-                ("rows", Data::List(Vec::new())),
-                ("order", true.into()),
-            ]));
+        if place.object.is_some() {
+            self.look_at(&page);
         }
-        if !open.contains(&place) {
+        self.look_at(&place);
+    }
+
+    /// Whether somebody looks at anything.
+    pub fn is_used(&self) -> bool {
+        !self.state().open.is_empty()
+    }
+
+    /// Reads everything again that somebody looks at: a plugin need not tell of its changes. Does
+    /// nothing while an earlier look still waits.
+    pub fn refresh(&self) {
+        if self.is_looking.swap(true, Ordering::AcqRel) {
             return;
         }
-        match self.values(&place, Instant::now() + READING) {
-            Ok(mut values) => {
+        let open: Vec<_> = self.state().open.keys().cloned().collect();
+        for place in open {
+            self.look_at(&place);
+        }
+        self.is_looking.store(false, Ordering::Release);
+    }
+
+    /// Tells the browser what is different at a place, if somebody looks at it.
+    fn look_at(&self, place: &Place) {
+        let Some(before) = self.state().open.get(place).cloned() else {
+            return;
+        };
+        let (seen, news) = match self.content(place, Instant::now() + READING) {
+            Ok(Content::Rows(rows)) => (rows_digest(&rows), rows_changed()),
+            Ok(Content::Values(mut values)) => {
+                let seen = digest_of_values(&values);
                 values.push(("news", "changed".into()));
-                self.tell(place.with(values));
+                (seen, values)
             }
             Err(refused) if refused.reason == Reason::NotFound && place.object.is_some() => {
-                self.tell(place.with([("news", "gone".into())]));
+                (String::new(), vec![("news", "gone".into())])
             }
             // The next question gets the truth.
-            Err(_) => {}
+            Err(_) => return,
+        };
+        if seen == before {
+            return;
         }
+        let mut state = self.state();
+        // Nobody looks at it any more by now.
+        let Some(known) = state.open.get_mut(place) else {
+            return;
+        };
+        *known = seen;
+        drop(state);
+        self.tell(place.with(news));
     }
 
     /// Plugins have come or gone.
@@ -390,6 +422,37 @@ impl Desk {
             Err(hidden())
         }
     }
+}
+
+/// What is at a place.
+pub(crate) enum Content {
+    /// The first rows of a table.
+    Rows(Data),
+    /// Values, and what belongs to them.
+    Values(Vec<(&'static str, Data)>),
+}
+
+pub(crate) fn rows_digest(rows: &Data) -> String {
+    sum(&[&rows.encode().unwrap_or_default()])
+}
+
+pub(crate) fn digest_of_values(all: &[(&'static str, Data)]) -> String {
+    let part = |name: &str| all.iter().find(|(is, _)| *is == name);
+    let parts = ["values", "version"].map(|name| {
+        let part = part(name).and_then(|(_, part)| part.encode().ok());
+        part.unwrap_or_default()
+    });
+    sum(&[&parts[0], &parts[1]])
+}
+
+/// The page asks for its rows again if somebody wants to see them.
+fn rows_changed() -> Vec<(&'static str, Data)> {
+    vec![
+        ("news", "rows".into()),
+        ("paths", Data::List(Vec::new())),
+        ("rows", Data::List(Vec::new())),
+        ("order", true.into()),
+    ]
 }
 
 /// Text as an answer has it.

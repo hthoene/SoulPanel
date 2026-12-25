@@ -337,7 +337,10 @@ impl Desk {
             return Ok(nothing_done(&parts, &refusals));
         }
         if !asks.is_empty() {
-            self.agree(id, &asks)?;
+            if let Err(refused) = self.agree(id, &asks) {
+                self.keep_no(id, &parts, &seen, &refused);
+                return Err(refused);
+            }
             // It may have taken minutes, and rights can be gone since.
             for (part, seen) in parts.iter().zip(&seen) {
                 self.judge(part, seen)?;
@@ -385,6 +388,28 @@ impl Desk {
             Said::Over => "The session is over. Nothing was changed.".to_owned(),
         };
         Err(Refused::new("not-agreed".into(), text))
+    }
+
+    /// Keeps what somebody has not agreed to: perhaps it was not them who wanted it.
+    fn keep_no(&self, id: &str, parts: &[Part], seen: &[judge::Seen], refused: &Refused) {
+        let settings = self.shared.settings.get();
+        for (part, seen) in parts.iter().zip(seen) {
+            let line = json!({
+                "what": "not-agreed", "id": id, "person": self.owner.name,
+                "browser": self.browser(), "plugin": part.plugin, "result": "refused",
+                "text": format!("{}: not changed, nobody agreed in the game", part.plugin),
+                "detail": settle::in_words(&settle::wanted(part, seen)), "why": refused.text,
+            });
+            let written = self
+                .shared
+                .disk
+                .journal
+                .write(line, crate::now(), &settings.log);
+            if let Err(error) = written {
+                let line = format!("the log cannot be written: {error}");
+                self.shared.server.warn(&line);
+            }
+        }
     }
 
     /// Writes down what is wanted, before anybody hears of it. The numbers for the plugins.

@@ -43,6 +43,8 @@ pub enum Do {
     Save(Ticket, Data),
     /// The same with [`Desk::saved`].
     Saved(Ticket, Data),
+    /// Let [`Desk::refresh`] find out whether open pages have changed, beside everything else.
+    Look,
     /// It is over. What stands before still has to reach the browser.
     End(Over),
 }
@@ -124,6 +126,8 @@ pub struct Session {
     since: Instant,
     /// When something was asked last.
     used: Instant,
+    /// When open pages were read last.
+    looked: Instant,
     /// The browser that was let in, and how often it has connected.
     browser: Option<Browser>,
     opened: u32,
@@ -168,6 +172,7 @@ impl Session {
             desk: Arc::new(desk),
             since: now,
             used: now,
+            looked: now,
             browser: None,
             opened: 0,
             at: None,
@@ -465,11 +470,21 @@ impl Session {
         [Some(first), Some(long), left].into_iter().flatten()
     }
 
+    /// When open pages are to be read again, if somebody looks at any.
+    fn looks(&self) -> Option<Instant> {
+        let seconds = self.shared.settings.get().sessions.look_seconds;
+        let is_wanted = seconds > 0 && self.at.is_some() && self.desk.is_used();
+        is_wanted.then(|| self.looked + Duration::from_secs(u64::from(seconds)))
+    }
+
     /// When [`tick`](Self::tick) has something to do next.
     pub fn next(&self) -> Instant {
         let ends = self.ends().map(|(at, _)| at);
         let silent = self.silent.values().map(|since| *since + GREETING);
-        ends.chain(silent).min().unwrap_or(self.since)
+        ends.chain(silent)
+            .chain(self.looks())
+            .min()
+            .unwrap_or(self.since)
     }
 
     /// Does what has become due.
@@ -488,6 +503,10 @@ impl Session {
             .collect();
         let late: Vec<_> = late.into_iter().map(|(at, _)| *at).collect();
         let mut all = Vec::new();
+        if self.looks().is_some_and(|at| at <= now) {
+            self.looked = now;
+            all.push(Do::Look);
+        }
         for at in late {
             self.silent.remove(&at);
             let steps = if self.host.is_silent(at) {

@@ -1,6 +1,7 @@
 //! What became of a save nobody has the answer of: it is looked up, never sent again.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -26,7 +27,11 @@ const MOST_DAYS: u64 = 30;
 
 /// The results of saves that were open at the last start, by whom and the number of the browser.
 #[derive(Debug, Default)]
-pub struct Settled(Mutex<BTreeMap<Whose, Vec<Data>>>);
+pub struct Settled {
+    results: Mutex<BTreeMap<Whose, Vec<Data>>>,
+    /// Held by whoever looks them up, so that each ends in the log once.
+    turn: Mutex<()>,
+}
 
 /// Whose save it is, and its number.
 type Whose = (Option<u128>, String);
@@ -95,6 +100,36 @@ pub fn wanted(part: &Part, seen: &Seen) -> Value {
         line
     };
     part.changes.iter().map(one).collect()
+}
+
+/// The same in one line, by the names of the values.
+pub fn in_words(wanted: &Value) -> String {
+    let one = |change: &Value| {
+        let mut place = change["page"].as_str().unwrap_or_default().to_owned();
+        if let Some(object) = change["object"].as_str() {
+            let _ = write!(place, "/{object}");
+        }
+        let parts = change.as_object().into_iter().flatten();
+        let parts = parts.filter(|(kind, _)| !["page", "object"].contains(&kind.as_str()));
+        let parts = parts.map(|(kind, what)| match (kind.as_str(), what) {
+            ("set" | "make", Value::Object(values)) => {
+                let values = values
+                    .iter()
+                    .map(|(path, value)| format!("{path} = {value}"));
+                let values = values.collect::<Vec<_>>().join(", ");
+                if kind == "make" {
+                    format!("new, {values}")
+                } else {
+                    values
+                }
+            }
+            ("remove", _) => "removed".to_owned(),
+            _ => format!("{kind} {what}"),
+        });
+        format!("{place}: {}", parts.collect::<Vec<_>>().join(", "))
+    };
+    let all = wanted.as_array().into_iter().flatten();
+    all.map(one).collect::<Vec<_>>().join("; ")
 }
 
 /// Whether one value is as it was wanted, and whether it is on the disk.
@@ -202,6 +237,8 @@ impl Shared {
     /// Looks up what became of the saves that were open when the server stopped, as far as their
     /// plugins are there, and closes them in the log.
     pub fn settle(&self) {
+        let turn = self.settled.turn.lock();
+        let _turn = turn.unwrap_or_else(PoisonError::into_inner);
         let opens = match self.disk.opens.all() {
             Ok(opens) => opens,
             Err(error) => {
@@ -249,6 +286,7 @@ impl Shared {
         let line = json!({
             "what": "looked-up", "id": open.id, "order": open.order, "person": open.person,
             "plugin": open.plugin, "result": word, "text": format!("{}: {says}", open.plugin),
+            "detail": in_words(&open.wanted),
         });
         let settings = self.settings.get();
         let written = self.disk.journal.write(line, crate::now(), &settings.log);
@@ -260,7 +298,7 @@ impl Shared {
         }
         let mut settled = self
             .settled
-            .0
+            .results
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if settled.len() >= MOST_KEPT {
@@ -284,7 +322,7 @@ impl Shared {
         let key = (who, id.to_owned());
         let settled = self
             .settled
-            .0
+            .results
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut results = settled.get(&key).cloned().unwrap_or_default();

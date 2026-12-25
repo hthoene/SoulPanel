@@ -249,6 +249,7 @@ impl Work {
                         desk.saved(&question, reply(ticket, way));
                     });
                 }
+                Do::Look => self.beside(|desk, _| desk.refresh()),
                 Do::End(_) => is_over = true,
             }
         }

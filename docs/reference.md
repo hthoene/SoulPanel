@@ -147,6 +147,7 @@ Open pages.
 | `idle-minutes` | `30` | Minutes without a click until a session ends. |
 | `most-hours` | `8` | Hours after which a session ends in any case. |
 | `after-leaving-minutes` | `30` | Minutes a session goes on after its player has left the game. Meanwhile pages can be read, but nothing can be changed, since nobody can say what the player may do then. 0: it ends when they leave. |
+| `look-seconds` | `10` | Seconds after which the pages somebody has open are read again, for plugins that do not tell of their changes. 0: never. |
 
 ### `[rights]`
 

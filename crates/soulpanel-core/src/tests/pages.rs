@@ -153,6 +153,33 @@ fn a_table_can_be_read_from_anywhere() {
 }
 
 #[test]
+fn a_change_nobody_tells_of_is_found_and_told_once() {
+    let scene = Scene::new("look", &[("shop", Way::Fine)]);
+    scene.ask(&prices());
+    scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "animals" }));
+    let told = || {
+        scene.desk.refresh();
+        let news = std::mem::take(&mut *scene.news.lock().unwrap());
+        let one = |news: &Data| crate::data::text(news, "news").unwrap().to_owned();
+        news.iter().map(one).collect::<Vec<_>>()
+    };
+    let nothing: [&str; 0] = [];
+    assert_eq!(told(), nothing);
+    let put = |page: &str, object: &str, path: &str, value: i64| {
+        let mut shops = scene.town.shops();
+        shops
+            .get_mut("shop")
+            .unwrap()
+            .put(page, object, &[(path, value.into())]);
+    };
+    put("prices", "", "price", 99);
+    assert_eq!(told(), ["changed"]);
+    put("animals", "leo", "weight", 191);
+    assert_eq!(told(), ["rows"]);
+    assert_eq!(told(), nothing);
+}
+
+#[test]
 fn out_of_the_game_pages_can_be_read_as_long_as_somebody_is_an_operator() {
     let scene = Scene::new("away", &[("shop", Way::Fine)]);
     let before = scene.ask(&prices());

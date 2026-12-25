@@ -3,7 +3,7 @@ use std::sync::Arc;
 use soulkit::arguments;
 use soulkit::command::kind::{PAGE, Word};
 use soulkit::command::page::page;
-use soulkit::command::{Optional, Outcome, Setting};
+use soulkit::command::{Sender, Optional, Outcome, Setting};
 use soulkit::message::Message;
 use soulpanel_core::{now, plain};
 
@@ -23,10 +23,14 @@ arguments! {
 pub const COMMAND: Command = Command::new(&["log"], "soulpanel.log", |given, call| {
     let input = Input::read(given)?;
     let state = Arc::clone(call.own());
+    let is_console = !matches!(call.sender(), Sender::Player(_));
     Ok(Outcome::later(move |_| {
         let who = input.who.as_deref();
         let lines = state.shared.disk.journal.last(MOST, |line| {
-            let is = |name: &str| who.is_none_or(|who| line[name].as_str().is_some_and(|is| is.eq_ignore_ascii_case(who)));
+            let is = |name: &str| {
+                let part = line[name].as_str().unwrap_or_default();
+                who.is_none_or(|who| part.eq_ignore_ascii_case(who))
+            };
             line["text"].is_string() && (is("person") || is("plugin"))
         });
         if lines.is_empty() {
@@ -38,8 +42,14 @@ pub const COMMAND: Command = Command::new(&["log"], "soulpanel.log", |given, cal
         let shown = page(title, &lines, input.page, again.trim_end(), |line| {
             let part = |name: &str| plain(line[name].as_str().unwrap_or_default());
             let minutes = now.saturating_sub(line["at"].as_u64().unwrap_or(now)) / 60;
-            let shown = Message::new("log.line").arg(minutes).arg(part("person")).arg(part("text"));
-            shown.hover(Message::text(part("detail")))
+            let [person, text, detail] = ["person", "text", "detail"].map(part);
+            let shown = Message::new("log.line").arg(minutes).arg(person).arg(text);
+            // The console cannot hover.
+            if is_console {
+                shown.arg(detail)
+            } else {
+                shown.arg("…").hover(Message::text(detail))
+            }
         })?;
         Ok(shown.into())
     }))
