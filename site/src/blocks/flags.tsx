@@ -58,7 +58,7 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
           <Items items={shown} can={can} {...where} bare />
         </div>
       )}
-      {can.has('edit') && rest.length > 0 && (
+      {can.has('change') && rest.length > 0 && (
         <div className="sp-add">
           <label htmlFor={`${block.id}-add`}>Set another {noun.one}</label>
           <Combobox
@@ -72,7 +72,7 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
           />
         </div>
       )}
-      {!can.has('edit') && shown.length === 0 && <p className="sp-help">No {noun.one} is set.</p>}
+      {!can.has('change') && shown.length === 0 && <p className="sp-help">No {noun.one} is set.</p>}
     </Card>
   );
 }

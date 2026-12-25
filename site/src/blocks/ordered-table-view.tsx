@@ -49,7 +49,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
     const page = state.pages[keyOf(home)];
     return page?.state === 'ready' ? page.answer.rows.get(block.id)?.rows : undefined;
   });
-  const editable = can.has('edit');
+  const editable = can.has('change');
   const canMake = can.has('make') && block.add !== undefined;
   const group = groups.find(({ value }) => value === query.get('group')) ?? groups[0];
 
@@ -432,7 +432,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
               home,
               where: option.label,
               field: make,
-              value: { title: option.label, ...values },
+              value: values,
             });
             setAdding(false);
             setSaid(`${option.label} added`);

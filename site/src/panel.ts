@@ -9,6 +9,7 @@ import {
   type Condition,
   type Field,
   isField,
+  NOT_THERE,
   type Item,
   type LogEntry,
   type Names,
@@ -16,12 +17,14 @@ import {
   type PageAnswer,
   type Phase,
   type Place,
+  type Row,
   type SaveResult,
   type SaveStep,
   type Stamped,
   type Start,
   type Value,
   type Values,
+  UNKNOWN,
 } from './protocol.ts';
 import { ago, arrangement, keyOf, nameOf, record, same } from './values.ts';
 
@@ -88,6 +91,8 @@ export class Panel {
   /** The drafts this browser had kept are read once. */
   #restored = false;
   #writes = 0;
+  /** Those of whole objects, by their place. */
+  readonly #versions = new Map<string, string>();
 
   constructor(connection: Connection) {
     this.connection = connection;
@@ -146,9 +151,10 @@ export class Panel {
         break;
       case 'changed':
         this.#take(news.place, news.values);
+        this.#seen(news.place, news.version);
         break;
       case 'rows':
-        for (const { id, cells } of news.rows) this.#take({ ...news.place, object: id }, cells);
+        this.#takeRows(news.place, news.rows);
         break;
       case 'gone':
         this.#page(news.place, { state: 'gone' });
@@ -236,6 +242,9 @@ export class Panel {
         ([key]) => !drop.has(key) && roots.some((root) => key.startsWith(`${root}\n`)),
       ),
     );
+    for (const key of this.#versions.keys()) {
+      if (!Object.hasOwn(values, key)) this.#versions.delete(key);
+    }
     this.#set({ pages, values });
   }
 
@@ -247,10 +256,11 @@ export class Panel {
     try {
       const answer = await this.connection.page(place);
       this.#fit(place, answer);
-      this.#take(place, answer.values);
+      this.#take(place, new Map([...this.#absent(place), ...answer.values]));
       for (const { rows } of answer.rows.values()) {
-        for (const { id, cells } of rows) this.#take({ ...place, object: id }, cells);
+        this.#takeRows(place, rows);
       }
+      this.#seen(place, answer.version);
       this.#page(place, { state: 'ready', answer });
       return true;
     } catch (error) {
@@ -298,6 +308,32 @@ export class Panel {
     const { drafts: before } = this.#state;
     if ([...drafts].some(([key, draft]) => before.get(key) !== draft)) this.#set({ drafts });
   }
+
+  /** What is known or typed here. If an answer does not name it, it is not there any more. */
+  #absent(place: Place): Values {
+    const typed = [...this.#state.drafts.values()]
+      .filter((draft) => keyOf(draft.place) === keyOf(place) && !draft.field.path.startsWith('@'))
+      .map(({ field }) => field.path);
+    const known = this.#state.values[keyOf(place)]?.keys() ?? [];
+    const none: Stamped = { value: null, version: NOT_THERE };
+    return new Map([...known, ...typed].map((path) => [path, none]));
+  }
+
+  /** Cells without a version only show something, such as names: they are no values of the object. */
+  #takeRows(place: Place, rows: readonly Row[]): void {
+    for (const { id, cells, version } of rows) {
+      const object = { ...place, object: id };
+      this.#take(object, new Map([...cells].filter(([, cell]) => cell.version !== UNKNOWN)));
+      this.#seen(object, version);
+    }
+  }
+
+  #seen(place: Place, version: string | undefined): void {
+    if (version !== undefined) this.#versions.set(keyOf(place), version);
+  }
+
+  /** The version of a whole object as it was shown. Without one the owner takes no removal. */
+  readonly #versionOf = (place: Place): string => this.#versions.get(keyOf(place)) ?? NOT_THERE;
 
   /** New values. A draft that can be joined with them is; any other becomes a conflict. */
   #take(place: Place, values: Values): void {
@@ -360,7 +396,7 @@ export class Panel {
     const was = before?.was ?? now?.value ?? null;
     if (same(value, was) || (now && same(value, now.value))) next.delete(key);
     else {
-      const version = before?.version ?? now?.version ?? '';
+      const version = before?.version ?? now?.version ?? NOT_THERE;
       const names: Names = new Map([...(before?.names ?? []), ...(change.names ?? [])]);
       const isNamed = names.size > 0 && { names };
       next.set(key, { place, home, where, field, value, was, version, ...isNamed });
@@ -558,7 +594,7 @@ export class Panel {
     );
     const sent = new Map([...this.#state.drafts].filter(([, draft]) => sendable.has(draft)));
     if (!sent.size) return;
-    const { changes, keyFor } = orderOf(sent, (place) => this.#versions(place));
+    const { changes, keyFor } = orderOf(sent, this.#versionOf);
     const results = await this.#send(changes);
     if (results) await this.#settle(sent, results, keyFor);
   }
@@ -567,7 +603,7 @@ export class Panel {
   async remove(place: Place): Promise<string | undefined> {
     const { plugin, page, object } = place;
     if (object === undefined) return undefined;
-    const remove = { versions: this.#versions(place) };
+    const remove = this.#versionOf(place);
     const results = await this.#send([{ plugin, page, object, remove }]);
     const [result] = results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
@@ -582,13 +618,6 @@ export class Panel {
     this.#set({ drafts: new Map(drafts) });
     void this.#start();
     return undefined;
-  }
-
-  #versions(place: Place): Readonly<Record<string, string>> {
-    const values = this.#state.values[keyOf(place)] ?? new Map<string, Stamped>();
-    return Object.fromEntries(
-      [...values].flatMap(([path, { version }]) => (version ? [[path, version]] : [])),
-    );
   }
 
   async #send(changes: Parameters<Connection['save']>[0]) {
@@ -674,14 +703,14 @@ export class Panel {
       if (!loaded.has(keyOf(draft.home)) && !field.path.startsWith('@')) {
         // The connection is gone again: what was saved is what is there.
         const known = values[keyOf(place)] ?? new Map<string, Stamped>();
-        const saved = { ...known.get(field.path), value: draft.value, version: '' };
+        const saved = { ...known.get(field.path), value: draft.value, version: UNKNOWN };
         values[keyOf(place)] = new Map([...known, [field.path, saved]]);
       }
       if (!present) continue;
       if (!typed.has(key)) drafts.delete(key);
       else if (!kindOf(field)?.join) {
         const now = values[keyOf(place)]?.get(field.path);
-        const [was, version] = [now?.value ?? draft.value, now?.version ?? ''];
+        const [was, version] = [now?.value ?? draft.value, now?.version ?? NOT_THERE];
         drafts.set(key, { ...present, was, version });
       }
     }
@@ -729,7 +758,7 @@ function whyLocked({ can }: PageAnswer, field: Field): string | undefined {
   if (field.missing) return `You may not change this any more. Missing right: ${field.missing}`;
   if (field.mark === 'locked') return 'This can only be changed in its file.';
   if (field.kind === 'unknown') return 'This needs a newer SoulPanel site.';
-  const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : 'edit';
+  const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : 'change';
   return can.has(verb) ? undefined : 'You may not change this any more.';
 }
 

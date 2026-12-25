@@ -4,13 +4,17 @@ import { NumberField as Stepper } from '@slop2gether/react/number-field';
 import { useState } from 'react';
 import type { Field, Value } from '../protocol.ts';
 import { given, number as numberAt, text, shapeOf } from '../read/parts.ts';
+import type { Fields } from '../wire/news.ts';
 import { numbers, same, textOf, typedNumber } from '../values.ts';
 import { attributes, type ControlProps, fieldKind } from './kind.ts';
 
 export type NumberField = Field & {
   readonly from?: number;
   readonly to?: number;
+  /** The most decimals a value can have. */
   readonly decimals: number;
+  /** So many are always shown. */
+  readonly digits: number;
   readonly unit?: string;
 };
 
@@ -20,11 +24,17 @@ const STEPS = 10_000;
 const isNumber = (value: Value): value is number | bigint =>
   typeof value === 'number' || typeof value === 'bigint';
 
-const written = (value: number | bigint, decimals: number) =>
+const written = (value: number | bigint, digits: number) =>
   new Intl.NumberFormat('en', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: Math.max(decimals, 6),
+    minimumFractionDigits: digits,
+    maximumFractionDigits: Math.max(digits, 6),
   }).format(value);
+
+/** One beyond what counts exactly is none that anybody could type past. */
+function bound(shape: Fields, name: string): number | undefined {
+  const value = numberAt(shape, name);
+  return value !== undefined && Math.abs(value) < Number.MAX_SAFE_INTEGER ? value : undefined;
+}
 
 export function rangeText({ from, to, decimals }: NumberField): string {
   const kind = decimals ? 'a number' : 'a whole number';
@@ -88,7 +98,7 @@ function PlainNumber({
   type,
   ...props
 }: ControlProps<NumberField> & { shown: string | number; type: (text: string) => void }) {
-  const { decimals, unit, noneTitle } = props.field;
+  const { decimals, digits, unit, noneTitle } = props.field;
   const [typing, setTyping] = useState<string>();
   return (
     <AffixField
@@ -97,7 +107,7 @@ function PlainNumber({
       autoComplete="off"
       suffixText={unit}
       placeholder={shown === '' ? noneTitle : undefined}
-      value={typing ?? (typeof shown === 'number' ? written(shown, decimals) : shown)}
+      value={typing ?? (typeof shown === 'number' ? written(shown, digits) : shown)}
       onFocus={() => setTyping(String(shown))}
       onBlur={() => setTyping(undefined)}
       onChange={(event) => {
@@ -110,21 +120,24 @@ function PlainNumber({
 
 export const number = fieldKind<NumberField>({
   read: (raw, base) => {
-    const { is, shape } = shapeOf(raw);
-    if (is !== 'whole' && is !== 'decimal') return null;
+    const { kind, shape } = shapeOf(raw);
+    if (kind !== 'whole' && kind !== 'decimal') return null;
+    const named = kind === 'whole' ? 0 : numberAt(shape, 'decimals');
+    const digits = Math.min(Math.max(Math.trunc(named ?? 0), 0), 12);
     return {
       ...base,
-      decimals: is === 'whole' ? 0 : Math.min(Math.max(numberAt(shape, 'decimals') ?? 2, 0), 12),
+      digits,
+      decimals: named === undefined ? 6 : digits,
       ...given({
-        from: numberAt(shape, 'from'),
-        to: numberAt(shape, 'to'),
+        from: bound(shape, 'from'),
+        to: bound(shape, 'to'),
         unit: text(raw, 'unit'),
       }),
     };
   },
-  show: ({ decimals, unit }, value) => {
+  show: ({ digits, unit }, value) => {
     if (!isNumber(value)) return `“${textOf(value)}”`;
-    return unit ? `${written(value, decimals)} ${unit}` : written(value, decimals);
+    return unit ? `${written(value, digits)} ${unit}` : written(value, digits);
   },
   mistake: (field, value) => {
     const { from = -Infinity, to = Infinity, decimals } = field;

@@ -7,6 +7,7 @@ import { SearchField } from '@slop2gether/react/search-field';
 import { Select } from '@slop2gether/react/select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NoAnswer } from '../connection.ts';
+import { kindOf, show } from '../fields/register.ts';
 import { type State, usePanel, usePart } from '../panel.ts';
 import type { Noun, Place, Query, Row, Rows, Value } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
@@ -163,7 +164,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
         <SearchField
           ref={search}
           aria-label={`Search ${noun.many}`}
-          placeholder={`Search ${block.searches ?? noun.many}`}
+          placeholder={searchText(block)}
           value={asked.search}
           onChange={(event) => ask({ search: event.currentTarget.value })}
         />
@@ -215,7 +216,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
               <thead>
                 <tr>
                   {block.columns.map((column) => (
-                    <Head key={column.path} column={column} query={asked} ask={ask} />
+                    <Head key={column.field.path} column={column} query={asked} ask={ask} />
                   ))}
                 </tr>
               </thead>
@@ -259,7 +260,7 @@ function howMany({ rows, total, all, more }: Rows, asked: Query, noun: Noun, nar
 }
 
 function Head({
-  column: { path, title, unit, numeric, sort, phone },
+  column: { field, unit, numeric, sort, narrow },
   query,
   ask,
 }: {
@@ -267,7 +268,8 @@ function Head({
   readonly query: Query;
   readonly ask: (changes: Readonly<Record<string, string>>) => void;
 }) {
-  const shared = { 'data-numeric': numeric ? '' : undefined, 'data-wide': phone ? undefined : '' };
+  const { path, title } = field;
+  const shared = { 'data-numeric': numeric ? '' : undefined, 'data-wide': narrow ? undefined : '' };
   if (!sort) {
     return (
       <th scope="col" {...shared}>
@@ -288,9 +290,18 @@ function Head({
   );
 }
 
-function cell({ cells }: Row, path: string): string {
-  const { value = null, names } = cells.get(path) ?? {};
+/** "Search regions by name or owners", as far as the owner says where it looks. */
+function searchText({ noun, columns }: TableBlock): string {
+  const looked = columns.filter(({ search }) => search).map(({ field }) => field.title);
+  const where = looked.join(' or ').toLowerCase();
+  return `Search ${noun.many}${where && ` by ${where}`}`;
+}
+
+function cell({ cells }: Row, { field }: Column): string {
+  const { value = null, names } = cells.get(field.path) ?? {};
+  if (value === null || value === '') return '';
   if (typeof value === 'number' || typeof value === 'bigint') return value.toLocaleString('en');
+  if (kindOf(field)) return show(field, value, names);
   if (Array.isArray(value)) {
     return (value as readonly Value[]).map((one) => nameOf(textOf(one), names)).join(', ');
   }
@@ -310,7 +321,7 @@ function Line({
 }) {
   const unsaved = usePart((state) => isDrafted(state, { ...place, object: row.id }));
   const [, ...others] = columns;
-  const more = others.filter(({ phone }) => !phone);
+  const more = others.filter(({ narrow }) => !narrow);
   return (
     <tr className="sp-link-row">
       <th scope="row">
@@ -325,14 +336,18 @@ function Line({
         <span className="sp-narrow">
           {more
             .slice(0, 2)
-            .map(({ path }) => cell(row, path))
+            .map((column) => cell(row, column))
             .filter(Boolean)
             .join(' · ')}
         </span>
       </th>
-      {others.map(({ path, numeric, phone }) => (
-        <td key={path} data-numeric={numeric ? '' : undefined} data-wide={phone ? undefined : ''}>
-          {cell(row, path)}
+      {others.map((column) => (
+        <td
+          key={column.field.path}
+          data-numeric={column.numeric ? '' : undefined}
+          data-wide={column.narrow ? undefined : ''}
+        >
+          {cell(row, column)}
         </td>
       ))}
     </tr>

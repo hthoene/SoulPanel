@@ -3,7 +3,7 @@ import { MultiSelect } from '@slop2gether/react/multi-select';
 import { SegmentedControl } from '@slop2gether/react/segmented-control';
 import { Select } from '@slop2gether/react/select';
 import type { Field, Option } from '../protocol.ts';
-import { flag, map, readOptions, shapeOf } from '../read/parts.ts';
+import { flag, readOptions, type ShapeOf, shapeOf } from '../read/parts.ts';
 import type { Fields } from '../wire/news.ts';
 import { count, items, nameOf, textOf, texts, withTexts } from '../values.ts';
 import { attributes, type ControlProps, fieldKind } from './kind.ts';
@@ -15,10 +15,13 @@ export type ChoiceField = Field & {
   readonly ask: boolean;
 };
 
-function readChoice(raw: Fields, base: Field): ChoiceField | null {
-  const { is, shape } = shapeOf(raw);
-  if (is !== 'word' && !flag(raw, 'ask')) return null;
-  return { ...base, options: readOptions(shape, 'words'), ask: flag(raw, 'ask') };
+/** Shapes whose values are texts, so that the owner can propose some. */
+const PROPOSED = ['text', 'word', 'player', 'world', 'id', 'color'];
+
+function readChoice(raw: Fields, base: Field, { kind, shape }: ShapeOf): ChoiceField | null {
+  const ask = flag(raw, 'options');
+  if (kind !== 'word' && !(ask && PROPOSED.includes(kind))) return null;
+  return { ...base, options: readOptions(shape, 'words'), ask };
 }
 
 const label = ({ options }: ChoiceField, value: string) =>
@@ -83,7 +86,7 @@ function ChoiceControl(props: ControlProps<ChoiceField>) {
 }
 
 export const choice = fieldKind<ChoiceField>({
-  read: readChoice,
+  read: (raw, base) => readChoice(raw, base, shapeOf(raw)),
   show: (field, value, names) => {
     const text = textOf(value);
     return label(field, text) ?? nameOf(text, names);
@@ -95,9 +98,8 @@ export const choice = fieldKind<ChoiceField>({
 /** Several words of a set. */
 export const choices = fieldKind<ChoiceField>({
   read: (raw, base) => {
-    const { is, shape } = shapeOf(raw);
-    const of = map(shape, 'of');
-    return is === 'list' && of ? readChoice({ ...raw, shape: of }, base) : null;
+    const { kind, shape } = shapeOf(raw);
+    return kind === 'list' ? readChoice(raw, base, shapeOf(shape, 'of')) : null;
   },
   show: (field, value, names) =>
     texts(value)
@@ -122,7 +124,7 @@ export const choices = fieldKind<ChoiceField>({
           placeholder="Add …"
           onValueChange={(next) => {
             const wanted = withTexts(value, next);
-            const isEmpty = !items(wanted).length && field.default === undefined;
+            const isEmpty = !items(wanted).length && field.optional;
             choose(isEmpty ? null : wanted, ...next);
           }}
         />
@@ -142,7 +144,7 @@ const THREE_WAY = [
 
 export const threeWay = fieldKind<ChoiceField>({
   read: (raw, base) => {
-    const field = readChoice(raw, base);
+    const field = readChoice(raw, base, shapeOf(raw));
     // Three other words would be a choice.
     const fits = field?.options.every(({ value }) => value === 'allow' || value === 'deny');
     return field && fits ? field : null;

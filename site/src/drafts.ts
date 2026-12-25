@@ -2,7 +2,7 @@ import { kindOf } from './fields/register.ts';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
 import { placements } from './order.ts';
 import type { Field, Names, Place, Value } from './protocol.ts';
-import { isField } from './protocol.ts';
+import { isField, NOT_THERE } from './protocol.ts';
 import { readPlace } from './read/answers.ts';
 import { readItem } from './read/page.ts';
 import { at, given, isFields, map, maps, text } from './read/parts.ts';
@@ -66,7 +66,7 @@ export function readDrafts(kept: Fields): Drafts {
         where: text(one, 'where') ?? '',
         field: item,
         was: at(one, 'was') ?? null,
-        version: text(one, 'version') ?? '',
+        version: text(one, 'version') ?? NOT_THERE,
         value: at(one, 'value') ?? null,
         ...(names.length > 0 && { names: new Map(names) }),
       };
@@ -83,13 +83,10 @@ export type Order = {
 };
 
 /**
- * What to do, in this order: values, places of old and new objects, removals. `versions` gives those
- * of everything that was shown of an object, so that none is removed unseen.
+ * What to do, in this order: values, places of old and new objects, removals. `version` gives the one
+ * an object had when it was shown, so that none is removed unseen.
  */
-export function orderOf(
-  drafts: Drafts,
-  versions: (place: Place) => Readonly<Record<string, string>>,
-): Order {
+export function orderOf(drafts: Drafts, version: (place: Place) => string): Order {
   const all = [...drafts];
   const removed = new Set(
     all.flatMap(([, { field, place }]) => (field.path === REMOVED ? [keyOf(place)] : [])),
@@ -105,30 +102,34 @@ export function orderOf(
   );
   for (const list of values.values()) {
     const set: Record<string, Value> = {};
+    const unset: Record<string, Value> = {};
     const add: Record<string, Value> = {};
     const take: Record<string, Value> = {};
     const keys = new Map<string, string>();
-    for (const [key, { field, was, value, version }] of list) {
+    for (const [key, { field, was, value, version: seen }] of list) {
       keys.set(field.path, key);
       const parts = kindOf(field)?.parts?.(was, value);
       if (parts) {
         if (parts.add.length) add[field.path] = parts.add;
         if (parts.take.length) take[field.path] = parts.take;
-      } else set[field.path] = { value, version };
+      } else if (value === null) unset[field.path] = seen;
+      else set[field.path] = { value, version: seen };
     }
     const [head] = list;
     if (!head) continue;
-    const change = { ...placeFields(head[1].place), ...filled({ set, add, take }) };
+    const change = { ...placeFields(head[1].place), ...filled({ set, unset, add, take }) };
     steps.push({ change, keys, first: head[0] });
   }
 
   // New objects stand in the order of their page as soon as anything in it was moved.
   const made = new Map(all.filter(([, { field }]) => field.path === NEW));
   const making = (key: string, draft: Draft, where: Fields) => {
-    const { group, title, ...own } = record(draft.value);
+    const { group, ...own } = record(draft.value);
+    const values = Object.entries(own).filter(([, value]) => value !== null);
     const change = {
       ...placeFields(draft.place),
-      make: { set: own, ...given({ title, group }), ...where },
+      make: Object.fromEntries(values),
+      ...(group !== undefined && { move: { group, ...where } }),
     };
     steps.push({ change, keys: new Map(), first: key });
     made.delete(key);
@@ -153,7 +154,7 @@ export function orderOf(
 
   for (const [key, { field, place }] of all) {
     if (field.path !== REMOVED) continue;
-    const change = { ...placeFields(place), remove: { versions: versions(place) } };
+    const change = { ...placeFields(place), remove: version(place) };
     steps.push({ change, keys: new Map(), first: key });
   }
   return {

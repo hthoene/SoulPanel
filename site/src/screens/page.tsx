@@ -39,12 +39,7 @@ export function PageScreen({ place }: { readonly place: Place }) {
   }, [ready, at]);
 
   const title = place.object ?? info?.title ?? place.page;
-  const known =
-    page?.state === 'ready'
-      ? place.object === undefined
-        ? page.answer.page
-        : page.answer.head
-      : undefined;
+  const known = page?.state === 'ready' ? page.answer.head : undefined;
   const name = known?.title ?? title.split('/').at(-1) ?? title;
   useEffect(() => {
     document.title = `${name} · ${plugin?.title ?? ''} · SoulPanel`;
@@ -156,7 +151,7 @@ function Content({
   );
   return (
     <>
-      {!can.has('edit') && (
+      {!can.has('change') && (
         <p className="sp-look-only">
           <LockIcon />
           <span>

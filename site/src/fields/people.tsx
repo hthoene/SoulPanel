@@ -3,7 +3,7 @@ import { Combobox } from '@slop2gether/react/combobox';
 import { useRef } from 'react';
 import type { Value } from '../protocol.ts';
 import { items, nameOf, same, texts, withTexts } from '../values.ts';
-import { map, text, shapeOf } from '../read/parts.ts';
+import { shapeOf } from '../read/parts.ts';
 import { type ControlProps, fieldKind } from './kind.ts';
 import { useOptions } from './use-options.ts';
 
@@ -53,9 +53,8 @@ function PeopleControl({ field, place, value, names, set, id, describedBy }: Con
 /** Players and groups. Two people can add one each at the same time, so single entries are sent. */
 export const people = fieldKind({
   read: (raw, base) => {
-    const { is, shape } = shapeOf(raw);
-    const of = map(shape, 'of');
-    return is === 'list' && of && text(of, 'is') === 'player' ? base : null;
+    const { kind, shape } = shapeOf(raw);
+    return kind === 'list' && shapeOf(shape, 'of').kind === 'player' ? base : null;
   },
   show: (_, value, names) =>
     texts(value)

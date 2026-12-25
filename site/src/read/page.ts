@@ -1,12 +1,22 @@
 import { blockKinds } from '../blocks/register.ts';
-import { fieldKinds } from '../fields/register.ts';
+import { readField as readEditor } from '../fields/register.ts';
 import type { Block, Condition, Counts, Field, Item, Mark, Page } from '../protocol.ts';
 import type { Cbor } from '../wire/cbor.ts';
 import type { Fields } from '../wire/news.ts';
-import { at, given, isFields, isList, list, map, maps, text, texts } from './parts.ts';
+import {
+  at,
+  flag,
+  given,
+  isFields,
+  isList,
+  list,
+  map,
+  maps,
+  MOST_ELSE,
+  text,
+  texts,
+} from './parts.ts';
 
-/** How many simpler blocks one may name to be shown in its place. */
-const MOST_ELSE = 3;
 const MOST_ITEMS = 400;
 const MOST_LEVELS = 8;
 
@@ -21,17 +31,10 @@ export type ReadItems = (from: Fields, name: string) => readonly Item[];
 
 export function readPage(raw: Fields): Page {
   const read = reader();
-  const object = map(raw, 'object');
   return {
-    ...given({ title: text(raw, 'title') ?? '', help: text(raw, 'help') }),
-    items: read(raw, 'blocks'),
-    aside: read(raw, 'aside'),
-    ...(object && {
-      object: {
-        items: read(object, 'blocks'),
-        aside: read(object, 'aside'),
-        ...given({ removal: text(object, 'removal') }),
-      },
+    ...columns(read(raw, 'blocks')),
+    ...(isList(at(raw, 'object')) && {
+      object: { ...columns(read(raw, 'object')), ...given({ removal: text(raw, 'removal') }) },
     }),
     gone: new Map(
       Object.entries(map(raw, 'gone') ?? {}).map(([path, why]) => [
@@ -41,6 +44,12 @@ export function readPage(raw: Fields): Page {
     ),
   };
 }
+
+/** What stands beside the others on a wide screen says so itself. */
+const columns = (all: readonly Item[]) => ({
+  items: all.filter(({ raw }) => !flag(raw, 'aside')),
+  aside: all.filter(({ raw }) => flag(raw, 'aside')),
+});
 
 function reader(): ReadItems {
   let count = 0;
@@ -59,8 +68,9 @@ function reader(): ReadItems {
 }
 
 /**
- * Reads a field or block. If its kind, or the shape of its value, is not known here, then the one it
- * names in `else`, and otherwise as `unknown`: shown as text and never changed.
+ * Reads a field or block. If its kind is not known here, then the one it names in `else`, and without
+ * that a plain field or section if it says enough for one. Anything else is `unknown`: shown as text
+ * and never changed.
  */
 export function readItem(raw: Fields, read: ReadItems = reader()): Item {
   let present = raw;
@@ -68,11 +78,12 @@ export function readItem(raw: Fields, read: ReadItems = reader()): Item {
     const item = readKnown(present, read);
     if (item) return { ...item, raw };
     const { else: simpler, ...rest } = present;
+    if (!isFields(simpler)) break;
     // What the simpler one does not say itself is as here.
-    if (typeof simpler === 'string') present = { ...rest, kind: simpler };
-    else if (isFields(simpler)) present = { ...rest, ...simpler };
-    else break;
+    present = { ...rest, ...simpler };
   }
+  const plain = readPlain(present, read);
+  if (plain) return { ...plain, raw };
   return text(raw, 'path') === undefined
     ? { ...readBlock(raw), kind: 'unknown' }
     : { ...readField(raw), kind: 'unknown' };
@@ -81,9 +92,18 @@ export function readItem(raw: Fields, read: ReadItems = reader()): Item {
 function readKnown(raw: Fields, read: ReadItems): Item | null {
   const kind = text(raw, 'kind') ?? '';
   if (text(raw, 'path') !== undefined) {
-    return fieldKinds.get(kind)?.read(raw, readField(raw)) ?? null;
+    return readEditor(kind, raw, readField(raw));
   }
   return blockKinds.get(kind)?.read(raw, readBlock(raw), read) ?? null;
+}
+
+function readPlain(raw: Fields, read: ReadItems): Item | null {
+  if (text(raw, 'path') !== undefined) return readKnown({ ...raw, kind: 'field' }, read);
+  const kind = text(raw, 'kind') ?? '';
+  // The fields in a button are asked for when it is pressed, and those in a block that is known but
+  // cannot be drawn belong to its objects. Neither are values of the page.
+  if (kind === 'button' || blockKinds.has(kind) || !isList(at(raw, 'blocks'))) return null;
+  return readKnown({ ...raw, kind: 'section' }, read);
 }
 
 function readCommon(raw: Fields) {
@@ -114,6 +134,7 @@ export function readField(raw: Fields): Field {
       noneTitle: text(raw, 'none-title'),
       missing: text(raw, 'missing'),
     }),
+    optional: flag(raw, 'optional'),
     was: texts(raw, 'was'),
   };
 }

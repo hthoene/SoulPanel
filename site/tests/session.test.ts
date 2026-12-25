@@ -7,6 +7,8 @@ const settings = { plugin: 'souledit', page: 'settings' };
 const spawn = { plugin: 'soulguard', page: 'regions', object: 'world/spawn' };
 const items = { plugin: 'shop', page: 'items' };
 
+const CHANGED = 'Somebody else has changed the same value.';
+
 test('a_change_is_saved_and_shown_as_the_server_has_it', async () => {
   const { panel, type, state } = await talking();
   await panel.load(settings);
@@ -93,6 +95,44 @@ test('moved_new_and_removed_objects_go_out_together', async () => {
   assert.equal(state().drafts.size, 0);
   const now = panel.valueOf(items, 'order') as Record<string, string[]>;
   assert.deepEqual(now.ores?.slice(0, 2), [second, first]);
+});
+
+test('a_value_is_taken_away_and_stays_away', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(spawn);
+  type(spawn, 'greeting', null);
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'greeting')], [0, null]);
+  await panel.load(spawn);
+  assert.equal(panel.valueOf(spawn, 'greeting'), null);
+  await panel.load(settings);
+  type(settings, 'history.steps', null);
+  assert.equal(panel.entries()[0]?.issue, 'mistake');
+  assert.equal(server.isOver, false);
+});
+
+test('a_list_does_not_replace_the_values_of_its_objects', async () => {
+  const { panel, type } = await talking();
+  await panel.load(spawn);
+  type(spawn, 'owners', ['group:admin']);
+  type(spawn, 'priority', 11);
+  await panel.load({ plugin: 'soulguard', page: 'regions' });
+  assert.deepEqual(
+    panel.entries().map(({ issue, now }) => [issue, now]),
+    [
+      [undefined, 'take away Alex'],
+      [undefined, '11'],
+    ],
+  );
+});
+
+test('an_object_is_removed_only_as_it_was_seen', async () => {
+  const { panel } = await talking();
+  const other = { ...spawn, object: 'world/arena' };
+  await panel.load(other);
+  assert.equal(await panel.remove(other), undefined);
+  // Nobody has looked at this one.
+  assert.equal(await panel.remove({ ...spawn, object: 'world/shops' }), CHANGED);
 });
 
 test('an_ended_session_keeps_what_was_typed', async () => {

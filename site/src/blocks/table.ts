@@ -1,25 +1,26 @@
 import type { Block, Field, Noun } from '../protocol.ts';
 import { isField } from '../protocol.ts';
-import { flag, given, maps, readNoun, text } from '../read/parts.ts';
+import { readItem } from '../read/page.ts';
+import { flag, given, maps, readNoun, shapeOf, text } from '../read/parts.ts';
 import type { ChoiceField } from '../fields/choice.tsx';
 import { blockKind, heavy } from './kind.ts';
 
 export type Column = {
-  readonly path: string;
-  readonly title: string;
+  /** What its values are, to say them in words. */
+  readonly field: Field;
   readonly unit?: string;
   readonly numeric: boolean;
   readonly sort: boolean;
+  /** Whether the search looks into it. */
+  readonly search: boolean;
   /** Stays on a narrow screen. */
-  readonly phone: boolean;
+  readonly narrow: boolean;
 };
 
 export type TableBlock = Block & {
   readonly noun: Noun;
   readonly columns: readonly Column[];
   readonly filters: readonly ChoiceField[];
-  /** What the search looks at, such as "regions or owners". */
-  readonly searches?: string;
   /** What to do while there is nothing. */
   readonly empty?: string;
 };
@@ -32,22 +33,21 @@ export const table = blockKind<TableBlock>({
     ...base,
     noun: readNoun(raw, 'noun', { one: 'entry', many: 'entries' }),
     columns: maps(raw, 'columns').flatMap((column) => {
-      const path = text(column, 'path');
-      return path === undefined
-        ? []
-        : [
-            {
-              path,
-              title: text(column, 'title') ?? path,
-              numeric: flag(column, 'numeric'),
-              sort: flag(column, 'sort'),
-              phone: flag(column, 'phone'),
-              ...given({ unit: text(column, 'unit') }),
-            },
-          ];
+      const field = readItem({ ...column, kind: 'field' });
+      if (!isField(field)) return [];
+      return [
+        {
+          field,
+          numeric: ['whole', 'decimal'].includes(shapeOf(column).kind),
+          sort: flag(column, 'sort'),
+          search: flag(column, 'search'),
+          narrow: flag(column, 'narrow'),
+          ...given({ unit: text(column, 'unit') }),
+        },
+      ];
     }),
     filters: read(raw, 'filters').filter(isField).filter(isChoice),
-    ...given({ searches: text(raw, 'searches'), empty: text(raw, 'empty') }),
+    ...given({ empty: text(raw, 'empty') }),
   }),
   ...heavy(() => import('./table-view.tsx')),
 });

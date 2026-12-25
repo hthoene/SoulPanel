@@ -7,7 +7,7 @@ import { numbers, textOf } from '../values.ts';
 import { attributes, type ControlProps, fieldKind } from './kind.ts';
 
 export type TextField = Field & {
-  /** The word of its shape: `text`, or something the game or the owner knows by a text. */
+  /** The kind of its shape: `text`, or something the game or the owner knows by a text. */
   readonly shape: string;
   readonly least?: number;
   readonly most?: number;
@@ -18,11 +18,11 @@ export type TextField = Field & {
 const SHAPES = ['text', 'id', 'world', 'color', 'checked'];
 
 function read(raw: Fields, base: Field): TextField | null {
-  const { is, shape } = shapeOf(raw);
-  if (!SHAPES.includes(is)) return null;
+  const { kind, shape } = shapeOf(raw);
+  if (!SHAPES.includes(kind)) return null;
   return {
     ...base,
-    shape: is,
+    shape: kind,
     ...given({
       least: number(shape, 'least'),
       most: number(shape, 'most'),
@@ -49,7 +49,7 @@ function mistake({ shape, least = 0, most = Infinity, registry }: TextField, val
 
 function shared(props: ControlProps<TextField>) {
   const { field, value, set } = props;
-  const isOptional = field.default === undefined;
+  const isOptional = field.optional;
   return {
     ...attributes(props),
     value: textOf(value),

@@ -210,7 +210,12 @@ export class Session implements Connection {
     const place = readPlace(news);
     switch (news.news) {
       case 'changed':
-        this.#tell({ kind: 'changed', place, values: readValues(map(news, 'values')) });
+        this.#tell({
+          kind: 'changed',
+          place,
+          values: readValues(map(news, 'values')),
+          ...given({ version: text(news, 'version') }),
+        });
         break;
       case 'rows':
         this.#tell({ kind: 'rows', place, rows: readRows(news).rows, order: flag(news, 'order') });
@@ -328,18 +333,14 @@ export class Session implements Connection {
     }
     if (!page || !known) throw new NoAnswer('Your server did not say what is on this page.');
     this.#pages.set(name, known);
-    const head = map(answer, 'object');
+    const head = map(answer, 'object') ?? answer;
     return {
       page,
       values: readValues(map(answer, 'values')),
       can: readCan(answer),
       rows: readAllRows(map(answer, 'rows')),
-      ...(head && {
-        head: {
-          title: text(head, 'title') ?? place.object ?? '',
-          ...given({ help: text(head, 'help') }),
-        },
-      }),
+      head: given({ title: text(head, 'title'), help: text(head, 'help') }),
+      ...given({ version: text(answer, 'version') }),
     };
   }
 

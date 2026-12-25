@@ -62,17 +62,44 @@ export function given<T extends object>(
   ) as ReturnType<typeof given<T>>;
 }
 
-/** What a value may be, by its word. */
-export function shapeOf(raw: Fields): { readonly is: string; readonly shape: Fields } {
-  const shape = map(raw, 'shape') ?? {};
-  return { is: text(shape, 'is') ?? '', shape };
+/** How many simpler ones a block or a shape may name, one behind the other, to be used instead. */
+export const MOST_ELSE = 8;
+
+const SHAPES: ReadonlySet<string> = new Set([
+  'yes-no',
+  'whole',
+  'decimal',
+  'text',
+  'word',
+  'list',
+  'record',
+  'map',
+  'player',
+  'world',
+  'position',
+  'area',
+  'id',
+  'color',
+  'checked',
+]);
+
+export type ShapeOf = { readonly kind: string; readonly shape: Fields };
+
+/** What a value may be: the shape itself, or the first simpler one it names that is known here. */
+export function shapeOf(from: Fields, name = 'shape'): ShapeOf {
+  let shape = map(from, name);
+  for (let step = 0; shape && step <= MOST_ELSE; step++) {
+    const kind = text(shape, 'kind') ?? '';
+    if (SHAPES.has(kind)) return { kind, shape };
+    shape = map(shape, 'else');
+  }
+  return { kind: '', shape: {} };
 }
 
-/** Words with names. A word alone is its own name. */
+/** Words with names. One without a name is its own. */
 export function readOptions(from: Fields, name: string) {
   return list(from, name).flatMap((one) => {
-    if (typeof one === 'string') return [{ value: one, label: one }];
-    const value = isFields(one) ? text(one, 'word') : undefined;
+    const value = isFields(one) ? text(one, 'value') : undefined;
     if (!isFields(one) || value === undefined) return [];
     return [{ value, label: text(one, 'title') ?? value, ...given({ help: text(one, 'help') }) }];
   });

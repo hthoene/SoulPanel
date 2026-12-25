@@ -21,6 +21,11 @@ export type Counts = 'now' | 'reload' | 'restart' | 'unknown';
 /** What a change needs besides the right to edit. A word this site does not know is `power`. */
 export type Mark = 'normal' | 'careful' | 'private' | 'power' | 'locked';
 
+/** The version of a value that is not there. */
+export const NOT_THERE = 'none';
+/** Instead of a version nobody has told, such as that of a cell that only shows something. */
+export const UNKNOWN = '';
+
 /** A value as its owner has it now. */
 export type Stamped = {
   /** What counts, or will count after the restart or reload it waits for. */
@@ -74,6 +79,8 @@ export type Field = Common & {
   readonly noneTitle?: string;
   /** The right somebody lacks to change it. */
   readonly missing?: string;
+  /** Whether it may be missing. */
+  readonly optional: boolean;
   /** Paths it had in older versions of the plugin. */
   readonly was: readonly string[];
 };
@@ -93,12 +100,12 @@ export type Row = {
   readonly help?: string;
   /** A colour of the game's map, as `#rrggbb`. */
   readonly colour?: string;
+  /** Of the whole object, for its removal. */
+  readonly version?: string;
   readonly cells: Values;
 };
 
 export type Page = {
-  readonly title: string;
-  readonly help?: string;
   readonly items: readonly Item[];
   readonly aside: readonly Item[];
   /** How one object of this page looks. */
@@ -112,7 +119,7 @@ export type Page = {
   readonly gone: ReadonlyMap<string, string>;
 };
 
-export type Verb = 'edit' | 'make' | 'remove';
+export type Verb = 'change' | 'make' | 'remove';
 
 export type PageInfo = {
   readonly id: string;
@@ -157,8 +164,10 @@ export type Place = { readonly plugin: string; readonly page: string; readonly o
 
 export type PageAnswer = {
   readonly page: Page;
-  /** The name of the object, for the page of one. */
-  readonly head?: { readonly title: string; readonly help?: string };
+  /** The name of the page, or of the object on the page of one. */
+  readonly head: { readonly title?: string; readonly help?: string };
+  /** Of the whole object, for its removal. */
+  readonly version?: string;
   readonly values: Values;
   readonly can: ReadonlySet<Verb>;
   /** The first rows of tables, by the id of their block. */
@@ -232,7 +241,13 @@ export type Phase =
 export type News =
   | { readonly kind: 'phase'; readonly phase: Phase }
   | { readonly kind: 'online'; readonly online: boolean }
-  | { readonly kind: 'changed'; readonly place: Place; readonly values: Values }
+  | {
+      readonly kind: 'changed';
+      readonly place: Place;
+      readonly values: Values;
+      /** Of the whole object. */
+      readonly version?: string;
+    }
   /** Rows of a table are different, or, with `order`, which ones there are. */
   | {
       readonly kind: 'rows';
