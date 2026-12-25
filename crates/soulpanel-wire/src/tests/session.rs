@@ -4,7 +4,7 @@
 use crate::door::{At, Typed};
 use crate::exchange::BrowserKey;
 use crate::frame::Kind;
-use crate::limits::{MAX_BODY, MAX_BROWSERS, MAX_SEALED};
+use crate::limits::{MAX_BODY, MAX_BROWSERS, MAX_SEALED, Most};
 use crate::news::{Details, End, News, read};
 use crate::testing::{Browser, details};
 use crate::{Channel, Host, Invitation, Link, Message, Refused, Step};
@@ -416,10 +416,104 @@ fn random_bytes_are_refused_without_a_panic() {
             *first = 1;
         }
         host.came(1);
+        let could_be_one = bytes.len() == crate::exchange::HELLO;
         let steps = host.receive(1, bytes, stranger);
         assert!(
-            matches!(steps[..], [Step::Dismiss(1, Some(_))]),
+            matches!(steps[..], [Step::Dismiss(1, Some(_))]) == could_be_one,
             "round {round}: {steps:?}"
+        );
+        assert!(could_be_one || steps.is_empty() && host.is_silent(1));
+    }
+}
+
+/// The service gives the room to a new connection of the game server before the old one is known to
+/// be gone. What the browser had just sent then comes first.
+#[test]
+fn what_was_sealed_for_the_connection_before_is_passed_over() {
+    let (mut host, browser, mut channel) = opened();
+    let link = host.invitation().link();
+    let late = ask(&mut channel, 1);
+    host.cut();
+    host.came(1);
+    assert_eq!(host.receive(1, late, stranger), []);
+    let begun = browser.begin(&link).unwrap();
+    let steps = host.receive(1, begun.hello.clone(), stranger);
+    assert!(matches!(steps[..], [Step::Send(1, _)]));
+}
+
+/// A game server and a browser that take this much, with a session open between them.
+fn opened_with(server: Option<Most>, site: Option<Most>, passes: u32) -> (Host, Channel) {
+    let (mut host, browser) = (host(), Browser::new().unwrap());
+    if let Some(most) = server {
+        host.takes(most);
+    }
+    host.passes(passes);
+    host.came(1);
+    let begun = browser.begin(&host.invitation().link()).unwrap();
+    let answer = sent(&host.receive(1, begun.hello.clone(), stranger), 1).concat();
+    let more = Details {
+        // More than an older game server wants to know is no mistake.
+        can: (0..80).map(|number| format!("later-{number}")).collect(),
+        most: site,
+        ..details()
+    };
+    let (mut channel, greeting) = browser.greet(begun, &answer, &more).unwrap();
+    let steps = host.receive(1, greeting, |_| true);
+    let News::Open { most, .. } = news(&mut channel, &steps, 1) else {
+        panic!("{steps:?}")
+    };
+    assert_eq!(most, server);
+    let gives = most.unwrap_or_default();
+    channel.allow(
+        site.unwrap_or_default(),
+        Most {
+            message: gives.message.min(passes),
+            ..gives
+        },
+    );
+    (host, channel)
+}
+
+#[test]
+fn larger_messages_are_used_only_where_every_side_takes_them() {
+    let least = Most::default();
+    let more = Most {
+        message: 4 * least.message,
+        body: 2 * least.body,
+    };
+    // Server, site, service; how many messages 1 MiB takes to the server and to the browser.
+    let cases = [
+        (None, None, least.message, 5, 5),
+        (Some(more), None, more.message, 2, 5),
+        (None, Some(more), more.message, 5, 2),
+        (Some(more), Some(more), more.message, 2, 2),
+        (Some(more), Some(more), least.message, 5, 5),
+    ];
+    let mut seed = 9_u32;
+    let body: Vec<u8> = std::iter::repeat_with(|| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        seed.to_be_bytes()[0]
+    })
+    .take(MAX_BODY)
+    .collect();
+    for (server, site, passes, up, down) in cases {
+        let (mut host, mut channel) = opened_with(server, site, passes);
+        let asked = channel.seal(Kind::Question, 1, &body).unwrap();
+        assert_eq!(asked.len(), up);
+        let steps: Vec<_> = asked
+            .into_iter()
+            .flat_map(|piece| host.receive(1, piece, stranger))
+            .collect();
+        assert_eq!(steps, [Step::Asked(1, body.clone())]);
+        let told = sent(&host.answer(1, &body).unwrap(), 1);
+        assert_eq!(told.len(), down);
+        let last = told.into_iter().map(|p| channel.open(p).unwrap()).last();
+        assert_eq!(last.unwrap().unwrap().body, body);
+        let twice = [&body[..], &body].concat();
+        assert_eq!(host.answer(2, &twice).is_ok(), site.is_some());
+        assert_eq!(
+            channel.seal(Kind::Question, 2, &twice).is_ok(),
+            server.is_some()
         );
     }
 }

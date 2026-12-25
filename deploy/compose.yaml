@@ -1,0 +1,38 @@
+# SoulPanel's service with a certificate, for one's own domain: fill in DOMAIN, then
+# `docker compose up -d` in this folder. docs/hosting.md says more.
+services:
+  soulpanel:
+    image: ghcr.io/hthoene/soulpanel:1
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    environment:
+      # The network below: only Caddy is in it.
+      SOULPANEL_TRUSTED_PROXIES: 172.30.80.0/24
+      # SOULPANEL_ORDERS: /orders/orders.txt
+    # volumes: ["./orders:/orders:ro"]
+    networks: [panel]
+    logging: &logging
+      options: { max-size: 1m, max-file: "2" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: panel.example.org
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks: [panel]
+    logging: *logging
+
+networks:
+  panel:
+    ipam:
+      config: [{ subnet: 172.30.80.0/24 }]
+
+volumes:
+  caddy:

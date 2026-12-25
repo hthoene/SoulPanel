@@ -1,5 +1,6 @@
 import type { Bytes } from './bytes.ts';
 import { type Cbor, decode } from './cbor.ts';
+import { type Most, readMost } from './limits.ts';
 import { Refused } from './refused.ts';
 
 /** What the browser says about itself. It is shown in the game and never decides anything. */
@@ -11,6 +12,8 @@ export type Details = {
   readonly site: string;
   /** What the site can do beyond the first version. */
   readonly can: readonly string[];
+  /** What the site takes, if that is more than the least. */
+  readonly most?: Most;
 };
 
 const REASONS = [
@@ -34,7 +37,13 @@ export type End = (typeof REASONS)[number] | 'over';
 /** What the game server tells about the session itself. Other news belong to whoever knows them. */
 export type SessionNews =
   | { readonly news: 'code'; readonly code: string }
-  | { readonly news: 'open'; readonly plugin: string; readonly can: readonly string[] }
+  | {
+      readonly news: 'open';
+      readonly plugin: string;
+      readonly can: readonly string[];
+      /** What the plugin takes. */
+      readonly most: Most;
+    }
   | { readonly news: 'end'; readonly reason: End };
 
 export type Fields = Readonly<Record<string, Cbor>>;
@@ -50,14 +59,19 @@ export function readNews(body: Bytes): Fields & { readonly news: string } {
 
 /** The news about the session among them, or `null` for all others. */
 export function sessionNews(fields: Fields & { readonly news: string }): SessionNews | null {
-  const { news, code, plugin, can, reason } = fields;
+  const { news, code, plugin, can, most, reason } = fields;
   if (news === 'code') {
     if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) throw new Refused('body');
     return { news, code };
   }
   if (news === 'open') {
     if (typeof plugin !== 'string' || !Array.isArray(can)) throw new Refused('body');
-    return { news, plugin, can: can.filter((word) => typeof word === 'string') };
+    return {
+      news,
+      plugin,
+      can: can.filter((word) => typeof word === 'string'),
+      most: readMost(most),
+    };
   }
   if (news === 'end') return { news, reason: REASONS.find((known) => known === reason) ?? 'over' };
   return null;

@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::crypto::{derive, verify};
 use crate::exchange::{BrowserKey, Exchanged, answer, signed, transcript};
 use crate::news::{Details, read};
-use crate::relay::{FromBrowser, FromHost, ToBrowser, ToHost};
+use crate::relay::{About, FromBrowser, FromHost, ToBrowser, ToHost};
 use crate::{Channel, Invitation, Link, Refused, Room, Side, Token};
 
 fn vectors() -> Value {
@@ -149,6 +149,10 @@ fn sealed_messages_open_or_are_refused_alike() {
                 assert_eq!(opened.unwrap_err().word(), why, "{name:?}");
                 continue;
             }
+            if result.is_null() {
+                assert_eq!(opened, Ok(None), "{name:?}");
+                continue;
+            }
             let message = opened.unwrap().unwrap();
             assert_eq!(
                 format!("{:?}", message.kind).to_lowercase(),
@@ -190,30 +194,49 @@ fn what_we_seal_is_what_the_vectors_have() {
     }
 }
 
-/// Reads a message of the envelope, writes it again, and names it.
-fn relayed(to: &str, bytes: &[u8]) -> Result<(String, Vec<u8>), Refused> {
-    Ok(match to {
+fn about(
+    word: &str,
+    About {
+        can,
+        message,
+        browsers,
+    }: &About,
+) -> String {
+    format!("{word} [{}] {message} {browsers}", can.join(" "))
+}
+
+/// Reads a message of the envelope, writes it again, and names it. `None`: passed over.
+fn relayed(to: &str, bytes: &[u8]) -> Result<Option<(String, Vec<u8>)>, Refused> {
+    macro_rules! read {
+        ($kind:ident) => {
+            match $kind::read(bytes)? {
+                Some(read) => read,
+                None => return Ok(None),
+            }
+        };
+    }
+    Ok(Some(match to {
         "service-from-browser" => {
-            let read = FromBrowser::read(bytes)?;
-            let name = match read {
-                FromBrowser::Join(_) => "join",
-                FromBrowser::Pass(_) => "pass",
+            let read = read!(FromBrowser);
+            let name = match &read {
+                FromBrowser::Join(_, more) => about("join", more),
+                FromBrowser::Pass(_) => "pass".into(),
             };
-            (name.into(), read.write())
+            (name, read.write())
         }
         "browser" => {
-            let read = ToBrowser::read(bytes)?;
-            let name = match read {
-                ToBrowser::Here => "here",
-                ToBrowser::Away => "away",
-                ToBrowser::Pass(_) => "pass",
+            let read = read!(ToBrowser);
+            let name = match &read {
+                ToBrowser::Here(more) => about("here", more),
+                ToBrowser::Away => "away".into(),
+                ToBrowser::Pass(_) => "pass".into(),
             };
-            (name.into(), read.write())
+            (name, read.write())
         }
         "service-from-host" => {
-            let read = FromHost::read(bytes)?;
+            let read = read!(FromHost);
             let name = match &read {
-                FromHost::Open(_) => "open".into(),
+                FromHost::Open(_, more) => about("open", more),
                 FromHost::Pass(at, _) => format!("pass {at}"),
                 FromHost::Dismiss(at) => format!("dismiss {at}"),
                 FromHost::End => "end".into(),
@@ -221,16 +244,16 @@ fn relayed(to: &str, bytes: &[u8]) -> Result<(String, Vec<u8>), Refused> {
             (name, read.write())
         }
         _ => {
-            let read = ToHost::read(bytes)?;
-            let name = match read {
-                ToHost::Here => "here".into(),
+            let read = read!(ToHost);
+            let name = match &read {
+                ToHost::Here(more) => about("here", more),
                 ToHost::Came(at) => format!("came {at}"),
                 ToHost::Left(at) => format!("left {at}"),
                 ToHost::Pass(at, _) => format!("pass {at}"),
             };
             (name, read.write())
         }
-    })
+    }))
 }
 
 #[test]
@@ -238,8 +261,14 @@ fn the_envelope_is_read_and_written_alike() {
     let relay = &vectors()["relay"];
     for case in list(&relay["messages"]) {
         let bytes = unhex(&case["bytes"]);
-        let (name, again) = relayed(text(&case["to"]), &bytes).unwrap();
+        let (name, again) = relayed(text(&case["to"]), &bytes).unwrap().unwrap();
         assert_eq!((&*name, again), (text(&case["says"]), bytes));
+    }
+    // From a later version: with more than this side knows, or as a whole not for it.
+    for case in list(&relay["later"]) {
+        let read = relayed(text(&case["to"]), &unhex(&case["bytes"])).unwrap();
+        let name = read.map_or("nothing".into(), |(name, _)| name);
+        assert_eq!(name, text(&case["says"]), "{case}");
     }
     for case in list(&relay["refused"]) {
         let refused = relayed(text(&case["to"]), &unhex(&case["bytes"])).unwrap_err();

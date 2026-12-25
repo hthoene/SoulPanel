@@ -1,10 +1,14 @@
 import type { Bytes } from './bytes.ts';
-import { FRAME_HEAD, MAX_FRAME, PAD_TO, PIECE } from './limits.ts';
+import { FRAME_HEAD, MAX_SEALED, PAD_TO, PIECE, frameIn } from './limits.ts';
 import { Refused } from './refused.ts';
 
 const KINDS = ['question', 'answer', 'news', 'greeting'] as const;
 const PACKED = 1;
 const MORE = 2;
+/** The flags that have to be understood. The upper four change nothing for whoever knows none. */
+const NEEDED = 0x0f;
+/** Kinds from here on may be passed over. */
+const SKIPPED = 128;
 
 export type Kind = (typeof KINDS)[number];
 
@@ -20,9 +24,12 @@ export type Frame = {
   readonly body: Bytes;
 };
 
-export function writeFrame({ kind, number, packed, more, body }: Frame): Bytes {
+export function writeFrame(
+  { kind, number, packed, more, body }: Frame,
+  message = MAX_SEALED,
+): Bytes {
   const whole = Math.ceil((FRAME_HEAD + body.length) / PAD_TO) * PAD_TO;
-  if (whole > MAX_FRAME) throw new Refused('too-large');
+  if (whole > frameIn(message)) throw new Refused('too-large');
   const bytes = new Uint8Array(whole);
   const head = new DataView(bytes.buffer);
   head.setUint8(0, KINDS.indexOf(kind) + 1);
@@ -33,21 +40,23 @@ export function writeFrame({ kind, number, packed, more, body }: Frame): Bytes {
   return bytes;
 }
 
-export function readFrame(bytes: Bytes): Frame {
-  if (bytes.length > MAX_FRAME) throw new Refused('too-large');
+/** `null`: of a kind this site does not know and may pass over. */
+export function readFrame(bytes: Bytes): Frame | null {
   if (bytes.length < FRAME_HEAD) throw new Refused('frame');
   const head = new DataView(bytes.buffer, bytes.byteOffset, FRAME_HEAD);
-  const kind = KINDS[head.getUint8(0) - 1];
+  const word = head.getUint8(0);
+  if (word >= SKIPPED) return null;
+  const kind = KINDS[word - 1];
   const flags = head.getUint8(1);
   const number = head.getUint32(2);
   const end = FRAME_HEAD + head.getUint32(6);
   const more = (flags & MORE) !== 0;
   if (
     !kind ||
-    flags > (PACKED | MORE) ||
+    (flags & NEEDED) > (PACKED | MORE) ||
     (number !== 0 && (kind === 'news' || kind === 'greeting')) ||
     end > bytes.length ||
-    (more && end !== FRAME_HEAD + PIECE) ||
+    (more && end < FRAME_HEAD + PIECE) ||
     bytes.subarray(end).some((byte) => byte !== 0)
   ) {
     throw new Refused('frame');

@@ -98,5 +98,6 @@ pub fn details() -> Details {
         language: "en".into(),
         site: "0.1.0".into(),
         can: Vec::new(),
+        most: None,
     }
 }

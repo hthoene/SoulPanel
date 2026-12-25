@@ -204,4 +204,5 @@ similar_names = "allow"
 ## The protocol
 
 - **[protocol.md](protocol.md) decides.** A change there changes `crates/soulpanel-wire`, `site/src/wire` and `site/tests/make-vectors.ts` in the same commit. The last one is written from the page and uses nothing of the other two.
+- **Grows only by additions** that an older side can pass over, or that it has named before (protocol.md, section 7). A test shows what an older side makes of it.
 - **Cryptography only from `ring` and WebCrypto.** What they lack is a reason to change the protocol, not to add a library.

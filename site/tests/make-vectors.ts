@@ -69,7 +69,7 @@ const shared = diffieHellman({
 const info = Buffer.concat([Buffer.from('soulpanel 1 keys'), transcript]);
 const keys = Buffer.from(hkdfSync('sha256', shared, secret, info, 64));
 
-const KINDS = { question: 1, answer: 2, news: 3, greeting: 4 };
+const KINDS = { question: 1, answer: 2, news: 3, greeting: 4, later: 200 };
 type Kind = keyof typeof KINDS;
 function frame(kind: Kind, number: number, body: Buffer, flags = 0, padTo = 1): Buffer {
   const whole = Math.ceil((10 + body.length) / padTo) * padTo;
@@ -84,6 +84,7 @@ function seal(side: 'browser' | 'server', number: number, plain: Buffer): Buffer
   return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
 }
 
+const one = Buffer.from([1]);
 const text = (value: string) =>
   Buffer.concat([Buffer.from([0x60 + value.length]), Buffer.from(value)]);
 const map = (...entries: [string, Buffer][]) =>
@@ -159,6 +160,17 @@ const streams = [
     ['frame'],
   ),
   stream('unknown flag', 'browser', [s(0, frame('answer', 7, code, 4))], ['frame']),
+  stream(
+    'from a later version, to be passed over',
+    'browser',
+    [
+      s(0, frame('later', 5, code, 0xff)),
+      s(1, news),
+      s(2, Buffer.concat([Buffer.from([128]), reply.subarray(1)])),
+      s(3, frame('answer', 7, Buffer.from('f6', 'hex'), 0xf0)),
+    ],
+    [null, first, null, second],
+  ),
   stream('news with a number', 'browser', [s(0, frame('news', 1, code))], ['frame']),
   stream('longer than it is', 'browser', [s(0, longer(2))], ['frame']),
   stream('longer than anything', 'browser', [s(0, longer(0xffffffff))], ['frame']),
@@ -195,6 +207,13 @@ const streams = [
   ),
   stream('question to the browser', 'browser', [s(0, frame('question', 7, code))], ['frame']),
   stream('in order', 'server', [b(0, question), b(1, question)], [asked, asked]),
+  stream(
+    'from a later version, to be passed over',
+    'server',
+    [b(0, frame('later', 5, code)), b(1, question)],
+    [null, asked],
+  ),
+  stream('unknown kind', 'server', [b(0, Buffer.concat([one, question]))], ['frame']),
   stream('repeated', 'server', [b(0, question), b(0, question)], [asked, 'seal']),
   stream('swapped', 'server', [b(1, question), b(0, question)], ['seal', 'closed']),
   stream('own message sent back', 'server', [s(0, reply)], ['seal']),
@@ -205,9 +224,20 @@ const streams = [
 
 const relay = (to: string, says: string, message: Buffer) => ({ to, says, bytes: hex(message) });
 const word = (value: number, ...parts: Buffer[]) => Buffer.concat([Buffer.from([value]), ...parts]);
-const one = Buffer.from([1]);
 const some = Buffer.from('abcdef', 'hex');
 const at = u32(258);
+const field = (kind: number, value: Buffer) =>
+  Buffer.concat([Buffer.from([kind, value.length >> 8, value.length & 255]), value]);
+const usual = '[] 262144 8';
+const more = [
+  field(128, Buffer.from('pieces-1 b')),
+  field(129, u32(1 << 20)),
+  field(130, Buffer.from([1, 0])),
+];
+const said = '[pieces-1 b] 1048576 256';
+// Below 128 a field has to be understood.
+const optional = field(200, some);
+const needed = field(1, some);
 
 const vectors = {
   about: 'Made by site/tests/make-vectors.ts from docs/protocol.md. Bytes are hexadecimal.',
@@ -332,21 +362,54 @@ const vectors = {
   streams,
   relay: {
     messages: [
-      relay('service-from-browser', 'join', word(1, one, room)),
+      relay('service-from-browser', `join ${usual}`, word(1, one, room)),
+      relay('service-from-browser', `join ${said}`, word(1, one, room, ...more)),
       relay('service-from-browser', 'pass', word(3, some)),
-      relay('browser', 'here', word(4)),
+      relay('browser', `here ${usual}`, word(4)),
+      relay('browser', `here ${said}`, word(4, ...more)),
       relay('browser', 'away', word(5)),
       relay('browser', 'pass', word(3, some)),
-      relay('service-from-host', 'open', word(2, one, token)),
+      relay('service-from-host', `open ${usual}`, word(2, one, token)),
+      relay('service-from-host', `open ${said}`, word(2, one, token, ...more)),
       relay('service-from-host', 'pass 258', word(3, at, some)),
       relay('service-from-host', 'dismiss 258', word(8, at)),
       relay('service-from-host', 'end', word(9)),
-      relay('host', 'here', word(4)),
+      relay('host', `here ${usual}`, word(4)),
+      relay('host', `here ${said}`, word(4, ...more)),
       relay('host', 'came 258', word(6, at)),
       relay('host', 'left 258', word(7, at)),
       relay('host', 'pass 258', word(3, at, some)),
     ],
+    later: [
+      relay('service-from-browser', `join ${said}`, word(1, one, room, optional, ...more)),
+      relay('service-from-browser', 'nothing', word(128)),
+      relay('service-from-host', `open ${usual}`, word(2, one, token, optional)),
+      relay('service-from-host', 'dismiss 258', word(8, at, optional)),
+      relay('service-from-host', 'end', word(9, optional, optional)),
+      relay('service-from-host', 'nothing', word(255, some)),
+      relay('browser', `here ${said}`, word(4, ...more, optional)),
+      relay('browser', 'away', word(5, optional)),
+      relay('browser', 'nothing', word(128, some)),
+      // Less than every side takes counts as that.
+      relay('browser', `here ${usual}`, word(4, field(129, u32(1)), field(130, Buffer.alloc(2)))),
+      relay('host', `here ${usual}`, word(4, optional)),
+      relay('host', 'came 258', word(6, at, optional)),
+      relay('host', 'left 258', word(7, at, optional)),
+      relay('host', 'nothing', word(128)),
+    ],
     refused: [
+      relay('service-from-browser', 'order', word(1, one, room, needed)),
+      relay('service-from-browser', 'too-large', word(1, one, room, field(200, bytes(1024, 0)))),
+      relay('service-from-browser', 'length', word(1, one, room, optional.subarray(0, -1))),
+      relay('service-from-browser', 'length', word(1, one, room, field(129, some))),
+      relay('service-from-browser', 'body', word(1, one, room, field(128, Buffer.from([255])))),
+      relay('service-from-host', 'order', word(2, one, token, optional, needed)),
+      relay('service-from-host', 'order', word(9, needed)),
+      relay('browser', 'order', word(4, needed)),
+      relay('browser', 'order', word(5, needed)),
+      relay('browser', 'order', word(127)),
+      relay('browser', 'length', word(5, field(200, some).subarray(0, 4))),
+      relay('host', 'order', word(6, at, needed)),
       relay('service-from-browser', 'length', Buffer.alloc(0)),
       relay('service-from-browser', 'length', word(1)),
       relay('service-from-browser', 'length', word(1, one, room.subarray(1))),

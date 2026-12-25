@@ -1,21 +1,25 @@
-import { type Bytes, join } from './bytes.ts';
+import type { Bytes } from './bytes.ts';
 import type { Channel } from './channel.ts';
+import { joinRoom, passOn, readEnvelope } from './envelope.ts';
 import { type Begun, begin } from './exchange.ts';
-import { MAX_SEALED, VERSION } from './limits.ts';
+import { LEAST, MAX_SEALED } from './limits.ts';
 import type { Link } from './link.ts';
 import { type Details, type End, type Fields, readNews, sessionNews } from './news.ts';
 import { Refused } from './refused.ts';
 
-const JOIN = 1;
-const PASS = 3;
-const HERE = 4;
-const AWAY = 5;
-
-/** Why the service ends a connection. The others are tried again. */
+/** Why the service ends a connection. After the others the site tries again, except after those it
+ * does not know from 4100 to 4199. */
 const NO_ROOM = 4001;
 const FULL = 4002;
 const OVER = 4004;
 const PROTOCOL = 4005;
+const DISMISSED = 4008;
+const RESTART = 4009;
+const VERSION_OFF = 4010;
+const isFinal = (code: number) => code >= 4100 && code < 4200;
+
+/** How often a browser that was never in asks for a room that may be back soon. */
+const TRIES = 5;
 
 /** The way to the service. */
 export type Wire = { send(bytes: Bytes): void; close(): void };
@@ -43,6 +47,8 @@ export type Setup = {
   readonly hear: (heard: Heard) => void;
   /** Calls back after some time. Given by tests, which do not wait. */
   readonly later?: (call: () => void, ms: number) => void;
+  /** Between 0 and 1. Given by tests. */
+  readonly random?: () => number;
 };
 
 /** A connection to the service at this address, such as `wss://panel.example.org/ws`. */
@@ -61,7 +67,14 @@ export function webSocket(address: string): (ear: Ear) => Wire {
 }
 
 /** One connection. What belongs to an older one is recognised by it and thrown away. */
-type Line = { wire: Wire; begun: Begun | null; channel: Channel | null; open: boolean };
+type Line = {
+  wire: Wire;
+  begun: Begun | null;
+  channel: Channel | null;
+  open: boolean;
+  /** The largest message the service passes on. */
+  passes: number;
+};
 
 /**
  * The browser's side of a session: joins the room, exchanges keys, and after a lost connection comes
@@ -75,6 +88,8 @@ export class Client {
   #tries = 0;
   /** Whether this session was open once, so that a missing room may come back. */
   #wasOpen = false;
+  /** After a restart of the service the game server may need longer than we do. */
+  #restarted = false;
   #ended = false;
 
   constructor(setup: Setup) {
@@ -88,7 +103,7 @@ export class Client {
     if (!line?.open || !line.channel) throw new Refused('closed');
     const sealed = await line.channel.seal('question', number, body);
     if (line !== this.#line) throw new Refused('closed');
-    for (const piece of sealed) line.wire.send(join([PASS], piece));
+    for (const piece of sealed) line.wire.send(passOn(piece));
   }
 
   /** Ends the connection for good. */
@@ -100,7 +115,7 @@ export class Client {
   #connect(): void {
     if (this.#ended) return;
     const wire = this.#setup.connect({
-      open: () => wire.send(join([JOIN, VERSION], this.#setup.link.room)),
+      open: () => wire.send(joinRoom(this.#setup.link.room)),
       message: (bytes) => {
         this.#reading = this.#reading
           .then(() => (line === this.#line ? this.#read(line, bytes) : undefined))
@@ -111,7 +126,13 @@ export class Client {
         this.#reading = this.#reading.then(() => this.#closed(line, code));
       },
     });
-    const line: Line = { wire, begun: null, channel: null, open: false };
+    const line: Line = {
+      wire,
+      begun: null,
+      channel: null,
+      open: false,
+      passes: MAX_SEALED,
+    };
     this.#line = line;
   }
 
@@ -121,12 +142,15 @@ export class Client {
     line?.wire.close();
   }
 
-  #again(): void {
+  /** Never at once and never all browsers at the same moment: a service that comes back would have
+   * them all in its first second. */
+  #again(least = 0): void {
     this.#drop();
     if (this.#ended) return;
     this.#setup.hear({ kind: 'lost' });
-    const later = this.#setup.later ?? setTimeout;
-    later(() => this.#connect(), Math.min(1000 * 2 ** this.#tries++, 30_000));
+    const { later = setTimeout, random = Math.random } = this.#setup;
+    const most = Math.max(least, Math.min(1000 * 2 ** this.#tries++, 30_000));
+    later(() => this.#connect(), most * (0.5 + random() / 2));
   }
 
   #fail(line: Line, error: unknown): void {
@@ -144,37 +168,41 @@ export class Client {
 
   #closed(line: Line, code: number): void {
     if (line !== this.#line) return;
-    if (code === OVER) this.#end('over');
-    else if (code === PROTOCOL) this.#end('version');
+    const patient = this.#wasOpen || this.#tries < TRIES;
+    if (code === OVER || isFinal(code)) this.#end('over');
+    else if (code === PROTOCOL || code === VERSION_OFF) this.#end('version');
     else if (code === FULL && !this.#wasOpen) this.#end('full');
-    else if (code === NO_ROOM && !this.#wasOpen) this.#end('expired');
-    else this.#again();
+    else if (code === NO_ROOM && !(this.#wasOpen || (this.#restarted && patient))) {
+      this.#end('expired');
+    } else if (code === DISMISSED && !patient) this.#end('over');
+    else if (code === RESTART) {
+      this.#restarted = true;
+      this.#again(10_000);
+    } else this.#again();
   }
 
   async #read(line: Line, bytes: Bytes): Promise<void> {
-    const [word] = bytes;
-    const rest = bytes.subarray(1);
-    if (word === HERE || word === AWAY) {
-      if (rest.length > 0) throw new Refused('length');
+    const said = readEnvelope(bytes);
+    if (!said) return;
+    if (said.word !== 'pass') {
       if (line.open) this.#setup.hear({ kind: 'lost' });
       line.channel = null;
       line.open = false;
-      line.begun = word === HERE ? await begin(this.#setup.link) : null;
-      if (line.begun && line === this.#line) line.wire.send(join([PASS], line.begun.hello));
+      if (said.word === 'here') line.passes = said.about.message;
+      line.begun = said.word === 'here' ? await begin(this.#setup.link) : null;
+      if (line.begun && line === this.#line) line.wire.send(passOn(line.begun.hello));
       return;
     }
-    if (word !== PASS) throw new Refused('order');
-    if (rest.length > MAX_SEALED) throw new Refused('too-large');
     if (line.begun) {
       const { key, details } = this.#setup;
-      const { channel, greeting } = await line.begun.greet(rest.slice(), key, details);
+      const { channel, greeting } = await line.begun.greet(said.bytes.slice(), key, details);
       line.begun = null;
       line.channel = channel;
-      if (line === this.#line) line.wire.send(join([PASS], greeting));
+      if (line === this.#line) line.wire.send(passOn(greeting));
       return;
     }
     if (!line.channel) throw new Refused('order');
-    const message = await line.channel.open(rest);
+    const message = await line.channel.open(said.bytes);
     if (!message || line !== this.#line) return;
     const { kind, number, body } = message;
     if (kind === 'answer') this.#setup.hear({ kind, number, body });
@@ -192,6 +220,9 @@ export class Client {
     else if (news.news === 'code') this.#setup.hear({ kind: 'code', code: news.code });
     else {
       line.open = true;
+      const { message, body } = news.most;
+      const gives = { message: Math.min(message, line.passes), body };
+      line.channel?.allow(this.#setup.details.most ?? LEAST, gives);
       this.#wasOpen = true;
       this.#setup.hear({ kind: 'open', plugin: news.plugin, can: news.can });
     }

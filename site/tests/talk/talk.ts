@@ -11,7 +11,7 @@ const JOIN = 1;
 const PASS = 3;
 const HERE = 4;
 const AWAY = 5;
-const OVER = 4004;
+const DISMISSED = 4008;
 
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -63,7 +63,7 @@ class Service {
       if (word === 'to') ear?.message(unhex(`03${bytes ?? ''}`));
       else if (word === 'dismiss') {
         this.#browsers.delete(Number(at));
-        ear?.closed(bytes ? 1006 : OVER);
+        ear?.closed(DISMISSED);
         if (bytes) this.said.put(line);
       } else this.said.put(line);
     });

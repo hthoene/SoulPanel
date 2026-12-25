@@ -1,6 +1,6 @@
 import { type Bytes, join } from './bytes.ts';
 import { type Kind, readFrame, writeFrame } from './frame.ts';
-import { FRAME_HEAD, MAX_BODY, MAX_MESSAGES, MAX_SEALED, PIECE, TAG } from './limits.ts';
+import { FRAME_HEAD, LEAST, MAX_MESSAGES, type Most, TAG, frameIn } from './limits.ts';
 import { Refused } from './refused.ts';
 
 /** A whole message from the game server: put together, opened and unpacked. */
@@ -15,7 +15,7 @@ function nonce(number: number): { name: string; iv: Bytes } {
 }
 
 /** Unpacks raw deflate and stops as soon as it gets too large. */
-async function unpack(packed: Bytes): Promise<Bytes> {
+async function unpack(packed: Bytes, most: number): Promise<Bytes> {
   const parts: Uint8Array[] = [];
   let length = 0;
   try {
@@ -26,7 +26,7 @@ async function unpack(packed: Bytes): Promise<Bytes> {
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       parts.push(next.value);
       length += next.value.length;
-      if (length > MAX_BODY) {
+      if (length > most) {
         void reader.cancel().catch(() => undefined);
         break;
       }
@@ -34,7 +34,7 @@ async function unpack(packed: Bytes): Promise<Bytes> {
   } catch {
     throw new Refused('body');
   }
-  if (length > MAX_BODY) throw new Refused('too-large');
+  if (length > most) throw new Refused('too-large');
   return join(...parts);
 }
 
@@ -51,6 +51,8 @@ export class Channel {
   #begun: { kind: Kind; number: number; packed: boolean; parts: Bytes[]; length: number } | null =
     null;
   #closed = false;
+  #takes = LEAST;
+  #gives = LEAST;
 
   private constructor(out: CryptoKey, into: CryptoKey) {
     this.#out = out;
@@ -64,22 +66,26 @@ export class Channel {
     return new Channel(await load(0, 'encrypt'), await load(32, 'decrypt'));
   }
 
+  /** Other sizes than the least: what we have said that we take, and what the game server and the
+   * service between us have said. */
+  allow(takes: Most, gives: Most): void {
+    this.#takes = takes;
+    this.#gives = gives;
+  }
+
   /** Seals a message, in several pieces if it is large: to be sent in this order. */
   async seal(kind: 'question' | 'greeting', number: number, body: Bytes): Promise<Bytes[]> {
     if (this.#closed) throw new Refused('closed');
-    if (body.length > MAX_BODY) throw new Refused('too-large');
+    const { message, body: most } = this.#gives;
+    if (body.length > most) throw new Refused('too-large');
+    const whole = frameIn(message) - FRAME_HEAD;
     const sealed: Promise<ArrayBuffer>[] = [];
     let from = 0;
     do {
-      const piece = body.subarray(from, from + PIECE);
-      from += PIECE;
-      const frame = writeFrame({
-        kind,
-        number,
-        packed: false,
-        more: from < body.length,
-        body: piece,
-      });
+      const piece = body.subarray(from, from + whole);
+      from += whole;
+      const more = from < body.length;
+      const frame = writeFrame({ kind, number, packed: false, more, body: piece }, message);
       sealed.push(crypto.subtle.encrypt(nonce(this.#sent++), this.#out, frame));
     } while (from < body.length);
     const all = Promise.all([this.#sealing, ...sealed]);
@@ -87,7 +93,8 @@ export class Channel {
     return (await all).slice(1).map((bytes) => new Uint8Array(bytes as ArrayBuffer));
   }
 
-  /** Opens what the game server sent. `null`: a piece of a message whose rest is still to come. */
+  /** Opens what the game server sent. `null`: a piece of a message whose rest is still to come, or
+   * something newer that may be passed over. */
   open(sealed: Bytes): Promise<Message | null> {
     const plain = this.#decrypt(sealed);
     // Looked at in its turn; until then a failure is not unhandled.
@@ -107,7 +114,7 @@ export class Channel {
   }
 
   async #decrypt(sealed: Bytes): Promise<Bytes> {
-    if (sealed.length > MAX_SEALED) throw new Refused('too-large');
+    if (sealed.length > this.#takes.message) throw new Refused('too-large');
     if (sealed.length < TAG + FRAME_HEAD) throw new Refused('length');
     const algorithm = nonce(this.#received++);
     try {
@@ -118,7 +125,9 @@ export class Channel {
   }
 
   async #take(plain: Bytes): Promise<Message | null> {
-    const { kind, number, packed, more, body } = readFrame(plain);
+    const frame = readFrame(plain);
+    if (!frame) return null;
+    const { kind, number, packed, more, body } = frame;
     if (kind === 'question' || kind === 'greeting') throw new Refused('frame');
     const begun = this.#begun ?? { kind, number, packed, parts: [], length: 0 };
     if (begun.kind !== kind || begun.number !== number || begun.packed !== packed) {
@@ -126,10 +135,10 @@ export class Channel {
     }
     begun.parts.push(body);
     begun.length += body.length;
-    if (begun.length > MAX_BODY) throw new Refused('too-large');
+    if (begun.length > this.#takes.body) throw new Refused('too-large');
     this.#begun = more ? begun : null;
     if (more) return null;
     const whole = join(...begun.parts);
-    return { kind, number, body: packed ? await unpack(whole) : whole };
+    return { kind, number, body: packed ? await unpack(whole, this.#takes.body) : whole };
   }
 }
