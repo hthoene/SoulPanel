@@ -1,6 +1,6 @@
 # SoulPanel: architecture plan
 
-Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3).
+Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3) and the service (PA4, section 9.1).
 
 | Mark | Meaning |
 |---|---|
@@ -89,7 +89,7 @@ flowchart TD
 | `soulpanel` | plugin: commands, permissions, calls to other plugins | yes |
 | `soulpanel-service` | a program | no |
 
-Outside crates: `tungstenite` (WebSocket, MIT/Apache-2.0, without an async runtime), `rustls` with `ring` and `rustls-native-certs` as in SoulEdit; `ring` does the sealing as well, so there is no second cryptography. The service may use `tokio` and `hyper`: it is no plugin.
+Outside crates: `tungstenite` (WebSocket, MIT/Apache-2.0, without an async runtime), `rustls` with `ring` and `rustls-native-certs` as in SoulEdit; `ring` does the sealing as well, so there is no second cryptography. The service uses `tokio` and `hyper`: it is no plugin. Its side of the WebSocket is its own (`frames.rs`), because memory has to be counted while a message is still coming; `tungstenite` is the other side in its tests.
 
 SoulPanel is only native: a sandboxed plugin has no outgoing network [R]. WASM plugins take part through interop.
 
@@ -387,7 +387,11 @@ pub trait Objects: Send + Sync + 'static {
 
 ### 9.1 Service
 
-One program: files of the site from its own memory, `/ws` for rooms, `/healthz`, `/version.json`. Port, trusted proxies and limits by environment variables, all with defaults. Not root, no volume, a read-only file system is enough; amd64, arm64 if Soulshale's image rules allow it. TLS is the proxy's; as a single file it can also take a certificate of its own. Headers: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `Referrer-Policy: no-referrer`, `nosniff`. Whether the theme needs inline styles is T1; then `style-src` gets a checksum, not `unsafe-inline`. Logs: start, limits reached, counts; never rooms, never full addresses of pages.
+**Built (PA4); [hosting.md](hosting.md) describes how it is run.** One program with one thread: files of the site from its own memory, `/ws` for rooms, `/healthz`, `/version.json`. Everything is set by environment variables with defaults. Not root, no volume, a read-only file system is enough, the image holds nothing but the program; amd64 only so far. TLS is the proxy's. Headers: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `Referrer-Policy: no-referrer`, `nosniff`. The theme needs no inline styles (tried in Chromium). Logs: start and stop, once a minute the counts of limits reached; never rooms, never addresses of pages, addresses of visitors only if set.
+
+- **`rooms.rs` decides, and knows neither connections nor a clock;** `line.rs` holds what waits for one connection, `budget.rs` what waits for all. Whoever sends to a slow reader is read no further, so nothing piles up.
+- **The operator** has a file, read at the start and after a signal: block an address, end a room, switch a main version off. No port, no password.
+- **Trust:** the visitor's address comes from a header only if a listed proxy sends it; pages of other origins may not connect.
 
 Image `ghcr.io/hthoene/soulpanel`, tagged with version; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
 
@@ -461,7 +465,7 @@ flowchart LR
 | **PA1** Protocol | `soulpanel-wire`, frames, key exchange, test vectors, the page about protocol and limits for Soulshale to read | |
 | **PA2** SoulKit: shapes | `Rule::shape`, marks and `restart` in `settings!`, comparing file and live, reference; marks of SoulEdit's settings as the proof | |
 | **PA3** SoulKit: panel | `docs/panel.md` as draft, `Current::apply` with versions, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
-| **PA4** Service | rooms, limits, headers, container | PA1; **Soulshale has read the protocol** |
+| **PA4** Service: built | rooms, limits, headers, container | PA1; **Soulshale has read the protocol** |
 | **PA5** Plugin | repository, sessions, link, code, saves over several plugins, `open.jsonl`, commands | PA1, PA4 |
 | **PA6** Site: frame | connection, sealed store, menu, five fields, table, save bar, conflict | PA1 |
 | **PA7** Trial | section 11; report with yes or no | PA3, PA5, PA6 |
@@ -514,7 +518,7 @@ Neither can change the other's keys, rights or marks. An agent cannot open a ses
 | `soulpanel-wire` | test vectors in Rust and TypeScript; every byte changed once; repeated, left out and swapped messages; fuzzing |
 | `soulpanel-core` | table of the decision (verb × role × permission plugin × mark × kind of person); a session never gains a right, tried with random changes; what is not visible answers exactly like what does not exist |
 | `soulkit-api::panel` | test kit against a right and ten deliberately wrong plugins; `interface-lock`; recorded messages (6.7) |
-| Service | limits, foreign header of a proxy, slow clients, 5,000 rooms |
+| Service | every limit, foreign header of a proxy, slow clients, the memory for all; with Chromium behind Caddy and nginx (`scripts/check.sh`); 500 rooms under load (`examples/load.rs`) |
 | Site | each block in all states, keyboard, 360 px, axe; budgets G7 to G11 |
 | On a server | T4 as a script, in parts that run side by side; pairings of 6.2 with the releases kept |
 

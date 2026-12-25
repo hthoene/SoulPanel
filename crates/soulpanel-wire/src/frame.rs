@@ -7,6 +7,9 @@
 //! | 4 | number of the question, big-endian; 0 for news and greetings |
 //! | 4 | length of what follows, big-endian |
 //! | … | the body, then zeros |
+//!
+//! A kind from 128 on may be passed over by whoever does not know it, and so may the flags of bits 4
+//! to 7. All others have to be understood.
 
 use std::io::Read;
 
@@ -14,10 +17,14 @@ use flate2::Compression;
 use flate2::read::{DeflateDecoder, DeflateEncoder};
 
 use crate::Refused;
-use crate::limits::{FRAME_HEAD, MAX_BODY, MAX_FRAME, PIECE};
+use crate::limits::{FRAME_HEAD, Most, PIECE};
 
 const PACKED: u8 = 1;
 const MORE: u8 = 2;
+/// Flags that change nothing for somebody who does not know them.
+const HARMLESS: u8 = 0xf0;
+/// Kinds from here on may be passed over.
+const SKIPPED: u8 = 128;
 
 /// What a message is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,10 +57,10 @@ pub struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     /// The frame as bytes, filled up to a multiple of `pad_to`.
-    pub fn write(&self, pad_to: usize) -> Result<Vec<u8>, Refused> {
+    pub fn write(&self, pad_to: usize, most: &Most) -> Result<Vec<u8>, Refused> {
         let length = u32::try_from(self.body.len()).map_err(|_| Refused::TooLarge)?;
         let whole = (FRAME_HEAD + self.body.len()).next_multiple_of(pad_to);
-        if whole > MAX_FRAME {
+        if whole > most.frame() {
             return Err(Refused::TooLarge);
         }
         // Room for the tag, so that sealing does not move it.
@@ -67,11 +74,9 @@ impl<'a> Frame<'a> {
         Ok(bytes)
     }
 
-    /// Reads a frame. There is only one way to write each, apart from the amount of padding.
-    pub fn read(bytes: &'a [u8]) -> Result<Self, Refused> {
-        if bytes.len() > MAX_FRAME {
-            return Err(Refused::TooLarge);
-        }
+    /// Reads a frame. There is only one way to write each, apart from the amount of padding. `None`:
+    /// of a kind this side does not know and may pass over.
+    pub fn read(bytes: &'a [u8]) -> Result<Option<Self>, Refused> {
         let (&[kind, flags, n0, n1, n2, n3, l0, l1, l2, l3], rest) = bytes
             .split_first_chunk::<FRAME_HEAD>()
             .ok_or(Refused::Frame)?;
@@ -80,6 +85,7 @@ impl<'a> Frame<'a> {
             2 => Kind::Answer,
             3 => Kind::News,
             4 => Kind::Greeting,
+            SKIPPED.. => return Ok(None),
             _ => return Err(Refused::Frame),
         };
         let number = u32::from_be_bytes([n0, n1, n2, n3]);
@@ -87,21 +93,21 @@ impl<'a> Frame<'a> {
         let (body, padding) = rest.split_at_checked(length).ok_or(Refused::Frame)?;
         let (packed, more) = (flags & PACKED != 0, flags & MORE != 0);
         let numbered = matches!(kind, Kind::Question | Kind::Answer);
-        if flags & !(PACKED | MORE) != 0
+        if flags & !(PACKED | MORE | HARMLESS) != 0
             || !numbered && number != 0
-            // Only the last piece may be short, so a body has at most five of them.
-            || more && length != PIECE
+            // Only the last piece may be short, so a body has few of them.
+            || more && length < PIECE
             || padding.iter().any(|byte| *byte != 0)
         {
             return Err(Refused::Frame);
         }
-        Ok(Self {
+        Ok(Some(Self {
             kind,
             number,
             packed,
             more,
             body,
-        })
+        }))
     }
 }
 
@@ -115,16 +121,15 @@ pub(crate) fn pack(body: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Unpacks a body and stops as soon as it gets too large.
-pub(crate) fn unpack(packed: &[u8]) -> Result<Vec<u8>, Refused> {
+pub(crate) fn unpack(packed: &[u8], most: u32) -> Result<Vec<u8>, Refused> {
     let mut body = Vec::new();
-    let most = MAX_BODY as u64 + 1;
     let mut decoder = DeflateDecoder::new(packed);
     decoder
         .by_ref()
-        .take(most)
+        .take(u64::from(most) + 1)
         .read_to_end(&mut body)
         .map_err(|_| Refused::Body)?;
-    if body.len() > MAX_BODY {
+    if body.len() > most as usize {
         return Err(Refused::TooLarge);
     }
     if decoder.total_in() != packed.len() as u64 {

@@ -1,0 +1,137 @@
+//! The files of the website, all in memory: those put into the program when it was built, or those
+//! of a folder.
+
+use std::collections::{BTreeSet, HashMap};
+use std::io::{self, Read};
+use std::path::Path;
+
+use flate2::Compression;
+use flate2::read::GzEncoder;
+use hyper::body::Bytes;
+use ring::digest;
+
+/// Name with the main version in front, contents.
+type Files = [(&'static str, &'static [u8])];
+const OWN: &Files = &include!(concat!(env!("OUT_DIR"), "/site.rs"));
+
+/// The page of a main version.
+const PAGE: &str = "index.html";
+/// Files below this size are not worth packing.
+const PACK_FROM: usize = 512;
+/// All files of a folder together. More is no website of ours but the wrong folder.
+const MOST: u64 = 64 << 20;
+
+/// A file as it is delivered.
+#[derive(Debug, Clone)]
+pub struct File {
+    /// Its `Content-Type`.
+    pub kind: &'static str,
+    /// Its contents.
+    pub plain: Bytes,
+    /// The same, packed with gzip, if that is smaller.
+    pub packed: Option<Bytes>,
+    /// Changes with the contents.
+    pub tag: String,
+    /// Whether the name changes with the contents, so that it can be kept for ever.
+    pub is_lasting: bool,
+}
+
+/// All files, by their path without the first `/`.
+#[derive(Debug, Default)]
+pub struct Site {
+    files: HashMap<String, File>,
+    versions: BTreeSet<u8>,
+}
+
+fn kind(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or_default() {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+impl Site {
+    /// The files in the program.
+    pub fn own() -> io::Result<Self> {
+        let mut site = Self::default();
+        for (name, contents) in OWN {
+            site.add(name, Bytes::from_static(contents))?;
+        }
+        Ok(site)
+    }
+
+    /// The files of a folder. It has a folder for each main version.
+    pub fn folder(folder: &Path) -> io::Result<Self> {
+        let mut site = Self::default();
+        let mut folders = vec![folder.to_owned()];
+        let mut left = MOST;
+        while let Some(next) = folders.pop() {
+            for entry in std::fs::read_dir(next)? {
+                let entry = entry?;
+                let path = entry.path();
+                if entry.file_type()?.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let size = entry.metadata()?.len();
+                left = left
+                    .checked_sub(size)
+                    .ok_or_else(|| io::Error::other("more than 64 MB are no website"))?;
+                let name = path.strip_prefix(folder).map_err(io::Error::other)?;
+                let name = name.to_string_lossy().replace('\\', "/");
+                site.add(&name, std::fs::read(&path)?.into())?;
+            }
+        }
+        Ok(site)
+    }
+
+    /// Adds a file.
+    pub fn add(&mut self, name: &str, plain: Bytes) -> io::Result<()> {
+        let mut packed = Vec::new();
+        if plain.len() >= PACK_FROM {
+            GzEncoder::new(&plain[..], Compression::best()).read_to_end(&mut packed)?;
+        }
+        let is_smaller = !packed.is_empty() && packed.len() < plain.len() / 10 * 9;
+        let digest = digest::digest(&digest::SHA256, &plain);
+        let tag = digest.as_ref()[..8]
+            .iter()
+            .fold(String::new(), |tag, byte| tag + &format!("{byte:02x}"));
+        if let Some((version, PAGE)) = name.split_once('/')
+            && let Ok(version) = version.parse()
+        {
+            self.versions.insert(version);
+        }
+        let kind = kind(name);
+        let file = File {
+            kind,
+            plain,
+            packed: is_smaller.then(|| Bytes::from(packed)),
+            tag,
+            is_lasting: !kind.starts_with("text/html"),
+        };
+        self.files.insert(name.to_owned(), file);
+        Ok(())
+    }
+
+    /// The file at this path, such as `1/main.js`; `1/` is the page of the main version 1.
+    pub fn get(&self, path: &str) -> Option<&File> {
+        if path.ends_with('/') {
+            self.files.get(&format!("{path}{PAGE}"))
+        } else {
+            self.files.get(path)
+        }
+    }
+
+    /// The main versions there are.
+    pub fn versions(&self) -> &BTreeSet<u8> {
+        &self.versions
+    }
+}

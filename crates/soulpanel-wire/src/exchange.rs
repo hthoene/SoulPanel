@@ -123,7 +123,6 @@ impl Exchanged {
         let (proof, details) = rest.split_first_chunk::<SIGNATURE>().ok_or(Refused::Body)?;
         verify(key, &signed(Side::Browser, &transcript), proof)?;
         let details: Details = read(details)?;
-        details.check()?;
-        Ok((channel, BrowserKey(*key), details))
+        Ok((channel, BrowserKey(*key), details.checked()?))
     }
 }

@@ -1,0 +1,325 @@
+//! What the operator can set: environment variables, each with a default.
+
+use std::fmt;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+
+use crate::addresses::Network;
+
+/// What all names begin with.
+const PREFIX: &str = "SOULPANEL_";
+
+/// A setting that is a whole number.
+#[derive(Debug, Clone, Copy)]
+pub struct Number {
+    /// The variable, without its beginning.
+    pub name: &'static str,
+    /// What holds without it.
+    pub default: u64,
+    /// The smallest and the largest value.
+    pub range: (u64, u64),
+    /// What it does.
+    pub about: &'static str,
+}
+
+macro_rules! numbers {
+    ($($field:ident: $name:literal = $default:literal, $least:literal to $most:literal, $about:literal;)+) => {
+        /// All settings.
+        #[derive(Debug, Clone)]
+        pub struct Settings {
+            $(#[doc = $about] pub $field: u64,)+
+            /// Address and port to listen at.
+            pub listen: SocketAddr,
+            /// Proxies whose `X-Forwarded-For` is believed.
+            pub trusted_proxies: Vec<Network>,
+            /// Origins of pages that may connect, besides the page of the service itself.
+            pub origins: Vec<String>,
+            /// Addresses that get more.
+            pub more_for: Vec<Network>,
+            /// The file with the operator's orders.
+            pub orders: Option<PathBuf>,
+            /// A folder with another website than the one in the program.
+            pub site: Option<PathBuf>,
+            /// Whether messages about limits name addresses.
+            pub log_addresses: bool,
+        }
+
+        /// The settings that are numbers.
+        pub const NUMBERS: &[Number] = &[
+            $(Number { name: $name, default: $default, range: ($least, $most), about: $about },)+
+        ];
+
+        impl Default for Settings {
+            fn default() -> Self {
+                Self {
+                    $($field: $default,)+
+                    listen: (Ipv4Addr::UNSPECIFIED, 8080).into(),
+                    trusted_proxies: Vec::new(),
+                    origins: Vec::new(),
+                    more_for: Vec::new(),
+                    orders: None,
+                    site: None,
+                    log_addresses: false,
+                }
+            }
+        }
+
+        impl Settings {
+            fn number(&mut self, name: &str) -> Option<(&mut u64, u64, u64)> {
+                match name {
+                    $($name => Some((&mut self.$field, $least, $most)),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+numbers! {
+    rooms: "ROOMS" = 500, 1 to 100_000, "Rooms at the same time.";
+    room_mb: "ROOM_MB" = 100, 1 to 100_000, "What a room passes on in its whole life, in MB. Then it ends.";
+    room_kb_per_second: "ROOM_KB_PER_SECOND" = 256, 16 to 1_000_000, "How fast a room passes on after its burst, in KB a second. What is faster waits.";
+    room_burst_mb: "ROOM_BURST_MB" = 4, 1 to 1000, "What a room passes on at full speed after a rest, in MB.";
+    room_hours: "ROOM_HOURS" = 24, 1 to 720, "How long a room lives at most, in hours.";
+    empty_minutes: "EMPTY_MINUTES" = 15, 1 to 1440, "How long a room lives without a browser, in minutes.";
+    return_seconds: "RETURN_SECONDS" = 60, 5 to 3600, "How long a room waits for its game server to come back, in seconds.";
+    room_browsers: "ROOM_BROWSERS" = 8, 8 to 256, "Browsers in one room at the same time, if its game server takes more than 8.";
+    address_rooms: "ADDRESS_ROOMS" = 50, 1 to 100_000, "Rooms from one address at the same time.";
+    address_new_rooms: "ADDRESS_NEW_ROOMS" = 300, 1 to 1_000_000, "New rooms from one address in an hour.";
+    address_connections: "ADDRESS_CONNECTIONS" = 128, 1 to 100_000, "Connections from one address at the same time.";
+    address_mistakes: "ADDRESS_MISTAKES" = 60, 5 to 1_000_000, "Mistakes of one address in an hour: a wrong or missing first message, a room that does not exist, reading too slowly. Then it is not let in for a while.";
+    address_day_mb: "ADDRESS_DAY_MB" = 5000, 1 to 100_000_000, "What the rooms of one address pass on in 24 hours, in MB.";
+    more_times: "MORE_TIMES" = 10, 1 to 1000, "How many times the limits for one address hold for those in `SOULPANEL_MORE_FOR`.";
+    connections: "CONNECTIONS" = 5000, 10 to 1_000_000, "Connections at the same time.";
+    mb_per_second: "MB_PER_SECOND" = 8, 1 to 10_000, "How fast all rooms together pass on, in MB a second. What is faster waits.";
+    day_gb: "DAY_GB" = 50, 1 to 1_000_000, "What all rooms together pass on in 24 hours, in GB.";
+    waiting_kb: "WAITING_KB" = 512, 320 to 65_536, "What may wait to be sent over one connection, in KB.";
+    waiting_mb: "WAITING_MB" = 256, 8 to 1_000_000, "What may wait in all connections together, in MB. One address gets a quarter of it at most.";
+    slow_seconds: "SLOW_SECONDS" = 30, 2 to 600, "How long one message of at most 256 KB may take, in seconds. Then the connection ends.";
+    silent_seconds: "SILENT_SECONDS" = 90, 10 to 3600, "How long nothing may be heard, in seconds. Three times as often the service asks for a sign of life.";
+    first_seconds: "FIRST_SECONDS" = 10, 1 to 600, "How long a connection may take to say what it wants, in seconds.";
+}
+
+/// The settings that are no numbers: name, default, what it does.
+pub const OTHERS: &[(&str, &str, &str)] = &[
+    (
+        "LISTEN",
+        "0.0.0.0:8080",
+        "Address and port to listen at. `[::]:8080` takes IPv6 as well.",
+    ),
+    (
+        "TRUSTED_PROXIES",
+        "nobody",
+        "Addresses of proxies in front of the service, such as `127.0.0.1, 10.0.0.0/8`. Only from them is the visitor's address taken from `X-Forwarded-For`.",
+    ),
+    (
+        "ORIGINS",
+        "none",
+        "Origins of other pages that may connect, such as `https://panel.example.org`. The service's own page always may.",
+    ),
+    (
+        "MORE_FOR",
+        "nobody",
+        "Addresses that get more, such as those of hosting companies, where many game servers share one.",
+    ),
+    (
+        "ORDERS",
+        "none",
+        "The file with the operator's orders. It is read at the start and after the signal HUP.",
+    ),
+    (
+        "SITE",
+        "the one in the program",
+        "A folder with another website, with one folder for each main version.",
+    ),
+    (
+        "LOG_ADDRESSES",
+        "false",
+        "Whether messages about limits name addresses. If so, delete the log after 14 days.",
+    ),
+];
+
+/// A value that does not fit.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Wrong {
+    /// The whole name of the variable.
+    pub name: String,
+    /// What it says.
+    pub value: String,
+    /// What it could say.
+    pub expected: String,
+}
+
+impl fmt::Display for Wrong {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            name,
+            value,
+            expected,
+        } = self;
+        write!(f, "{name} is \"{value}\", but should be {expected}")
+    }
+}
+
+impl std::error::Error for Wrong {}
+
+/// A list, divided by commas or spaces.
+fn list<T>(value: &str, one: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
+    value
+        .split([',', ' '])
+        .filter(|part| !part.is_empty())
+        .map(one)
+        .collect()
+}
+
+fn origin(text: &str) -> Option<String> {
+    let host = text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))?;
+    (!host.is_empty() && !host.contains('/')).then(|| text.to_ascii_lowercase())
+}
+
+impl Settings {
+    /// Reads environment variables. Gives the settings and the names it does not know, which may
+    /// belong to something else.
+    pub fn read(
+        variables: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<(Self, Vec<String>), Wrong> {
+        let mut settings = Self::default();
+        let mut unknown = Vec::new();
+        for (whole, value) in variables {
+            let Some(name) = whole.strip_prefix(PREFIX) else {
+                continue;
+            };
+            let value = value.trim();
+            match settings.set(name, value) {
+                Ok(true) => {}
+                Ok(false) => unknown.push(whole),
+                Err(expected) => {
+                    return Err(Wrong {
+                        value: value.to_owned(),
+                        name: whole,
+                        expected,
+                    });
+                }
+            }
+        }
+        unknown.sort();
+        Ok((settings, unknown))
+    }
+
+    /// Whether there is such a setting; or what its value should be.
+    fn set(&mut self, name: &str, value: &str) -> Result<bool, String> {
+        if let Some((number, least, most)) = self.number(name) {
+            *number = value
+                .parse()
+                .ok()
+                .filter(|n| (least..=most).contains(n))
+                .ok_or_else(|| format!("a whole number from {least} to {most}"))?;
+            return Ok(true);
+        }
+        let networks = || {
+            list(value, |text| text.parse().ok())
+                .ok_or("a list of addresses such as 192.0.2.7, 10.0.0.0/8, 2001:db8::/32")
+        };
+        let path = || (!value.is_empty()).then(|| PathBuf::from(value));
+        match name {
+            "LISTEN" => {
+                self.listen = value
+                    .parse()
+                    .map_err(|_| "an address with a port, such as 0.0.0.0:8080 or [::]:8080")?;
+            }
+            "TRUSTED_PROXIES" => self.trusted_proxies = networks()?,
+            "MORE_FOR" => self.more_for = networks()?,
+            "ORIGINS" => {
+                self.origins = list(value, origin)
+                    .ok_or("a list such as https://panel.example.org, without a path")?;
+            }
+            "ORDERS" => self.orders = path(),
+            "SITE" => self.site = path(),
+            "LOG_ADDRESSES" => {
+                self.log_addresses = value.parse().map_err(|_| "true or false")?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// All settings as rows of a table, for `docs/hosting.md`.
+    pub fn table() -> String {
+        let numbers = NUMBERS
+            .iter()
+            .map(|number| (number.name, number.default.to_string(), number.about));
+        let others = OTHERS
+            .iter()
+            .map(|(name, default, about)| (*name, (*default).to_owned(), *about));
+        let rows: Vec<_> = others
+            .chain(numbers)
+            .map(|(name, default, about)| format!("| `{PREFIX}{name}` | {default} | {about} |\n"))
+            .collect();
+        format!("| Variable | Default | |\n|---|---|---|\n{}", rows.concat())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(name: &str, value: &str) -> Result<Settings, Wrong> {
+        Settings::read([(name.to_owned(), value.to_owned())]).map(|(settings, _)| settings)
+    }
+
+    #[test]
+    fn every_setting_can_be_set_and_refuses_nonsense() {
+        for number in NUMBERS {
+            let name = format!("{PREFIX}{}", number.name);
+            let (least, most) = number.range;
+            assert!((least..=most).contains(&number.default), "{name}");
+            let mut set = read(&name, &format!(" {least} ")).unwrap();
+            assert_eq!(set.number(number.name).map(|n| *n.0), Some(least));
+            for wrong in [
+                "",
+                "-1",
+                "many",
+                &(least - 1).to_string(),
+                &(most + 1).to_string(),
+            ] {
+                if wrong != "0" || least > 0 {
+                    assert_eq!(read(&name, wrong).unwrap_err().name, name);
+                }
+            }
+        }
+        for (name, ..) in OTHERS {
+            let set = Settings::default().set(name, "?/?");
+            assert!(
+                set.is_err() || matches!(*name, "ORDERS" | "SITE"),
+                "{name}: {set:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn lists_take_commas_and_spaces() {
+        let set = read("SOULPANEL_TRUSTED_PROXIES", "127.0.0.1, 10.0.0.0/8,::1").unwrap();
+        assert_eq!(set.trusted_proxies.len(), 3);
+        assert_eq!(read("SOULPANEL_MORE_FOR", "").unwrap().more_for, []);
+        let set = read("SOULPANEL_ORIGINS", "https://Panel.example.org").unwrap();
+        assert_eq!(set.origins, ["https://panel.example.org"]);
+    }
+
+    #[test]
+    fn foreign_variables_are_named_and_do_no_harm() {
+        let all = ["PATH", "SOULPANEL_PORT"].map(|name| (name.to_owned(), "tcp://x".to_owned()));
+        assert_eq!(Settings::read(all).unwrap().1, ["SOULPANEL_PORT"]);
+    }
+
+    #[test]
+    fn the_page_about_hosting_lists_every_setting() {
+        let page = include_str!("../../../docs/hosting.md");
+        let table = Settings::table();
+        assert!(
+            page.contains(&table),
+            "docs/hosting.md needs this table:\n{table}"
+        );
+    }
+}

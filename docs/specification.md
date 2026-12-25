@@ -719,7 +719,7 @@ Cancelled, not confirmed within an hour, or the server stopped: the plugin's hel
 | Danger | What stops it |
 |---|---|
 | Names with paths, hidden or reserved names | the name is a text to show. Under which name something is kept decides the plugin; SoulKit's helper offers a cleaned one or refuses |
-| Size | 32 MB for a file (setting), the page's own limit, one import at a time for each session, 500 MB a day; the service has a limit, too |
+| Size | 32 MB for a file (setting), the page's own limit, one import at a time for each session, 500 MB a day; the hosted service passes on 100 MB for a room (15.2) |
 | Archives that unpack to gigabytes | not unpacked by the panel; the helper reads them with a bound for bytes, entries and depth, nothing is written to paths from the archive |
 | Contents that do more than they seem: command blocks, minecarts with commands, signs with clicks | the plugin decides and names them in the preview; SoulEdit's rules for schematics from the web apply |
 | Pictures | go to the plugin like other files. The site shows only PNG and JPEG, checked by the first bytes, never SVG |
@@ -757,23 +757,23 @@ A line for each change, refusal, opened and ended session, question and its answ
 
 ### 15.1 On soulshale.org
 
-A subdomain, a small service of its own, our container, run by the people of Soulshale beside their website; they set the version. It delivers the page and passes on sealed messages. It has no accounts and keeps nothing. If it is ever taken offline, one changes `site.address`; plugins, files and commands do not notice.
+A subdomain, a small service of its own, our container, run by the people of Soulshale beside their website; they set the version. It delivers the page and passes on sealed messages. It has no accounts and stores nothing on a disk. If it is ever taken offline, one changes `site.address`; plugins, files and commands do not notice.
 
 ### 15.2 Limits of the service
 
-A room is opened only by a game server; a browser can only join one. Defaults, each an environment variable:
+A room is opened only by a game server; a browser can only join one. The defaults, each an environment variable ([all of them](hosting.md#settings)):
 
 | | Default |
 |---|---|
-| Rooms opened from one address | 10 at a time, 60 an hour |
-| Rooms altogether | 5,000 |
+| Rooms opened from one address | 50 at a time, 300 an hour; more for listed addresses |
+| Rooms altogether | 500 |
 | Browsers connected to a room | 8. The game server decides who of them waits (3) and who is in (1): the service cannot tell |
-| Life of a room | without a browser 15 minutes, with an invitation 24 hours, at most 24 hours |
+| Life of a room | without a browser 15 minutes, at most 24 hours. The game server opens it again for an invitation: the service cannot tell that either |
 | Silence | 90 seconds, then the connection ends |
-| Message, rate | 256 kB; 2 MB a second for a room, with bursts |
-| Amount of a room | 1 GB |
+| Message, speed | 256 kB; 256 kB a second for a room after 4 MB at once, 8 MB a second for all |
+| Amount | 100 MB for a room, 5 GB a day for an address, 50 GB a day for all |
 
-Behind a proxy it takes the visitor's address from a header, only from proxies it was told to trust. A server that calls itself a game server cannot be told from a real one without accounts; the limits make the service useless as a general tunnel.
+An address is one of IPv4 or a /64 of IPv6. Behind a proxy the service takes the visitor's address from a header, only from proxies it was told to trust. A server that calls itself a game server cannot be told from a real one without accounts; the limits make the service useless as a general tunnel. **More than 100 MB of files in one session** therefore need a new room or a service of one's own.
 
 ### 15.3 Hosting it oneself
 
@@ -795,10 +795,12 @@ What the service processes, as a base for the privacy page:
 
 | Data | Why | How long |
 |---|---|---|
-| IP address of browser and game server | the connection, limits | while connected; counters 1 hour; in logs at most 14 days |
-| Number of a room (random) | brings both together | while it exists; not in the log |
-| Time and amount of sealed messages | limits | while the room exists |
-| Contents: names, settings, regions | **not readable for the service** | passed on, not kept |
+| IP address of browser and game server | the connection, limits | while connected; counters 1 hour, that of the amount 24 hours. In the log only if the operator wants it, then at most 14 days |
+| Name of a room (random) | brings both together | while it exists; not in the log |
+| Time and amount of sealed messages | limits | while the room exists; for an address 24 hours |
+| Contents: names, settings, regions | **not readable for the service** | passed on; in memory until the other side has them, 30 seconds at most |
+
+[hosting.md](hosting.md#what-is-stored) has the same with the log and proxies.
 
 No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: language, light or dark, and the key by which it is recognised (30 days; a button removes everything). On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
 
@@ -914,7 +916,7 @@ Measured by the trial (T9), with **100 plugins** of 5 pages and 50 settings each
 | **G12** | Without a session | no thread, no connection, no timer; below 1 MB; nothing measurable in the tick |
 | **G13** | With a session | below 4 MB, one thread; **0 ms in the tick** for our own plugins while pages are opened and searched |
 | **G14** | 100 out of 50,000 regions, searched and sorted | below 50 ms at the owner, beside the tick |
-| **G15** | The service | below 64 kB a room; 5,000 rooms within 512 MB |
+| **G15** | The service | below 64 kB a room (measured: 14 kB); at most 512 MB with every limit reached (measured: 255 MB, without what the system keeps) |
 | **G16** | For authors | settings page below 10 lines besides the marks, a page with contents below 100 |
 | **G17** | Reach | every page works with the keyboard alone and at 360 px width |
 

@@ -5,7 +5,7 @@ use std::fmt;
 use crate::Refused;
 use crate::crypto::Direction;
 use crate::frame::{Frame, Kind, pack, unpack};
-use crate::limits::{FRAME_HEAD, MAX_BODY, MAX_SEALED, PACK_FROM, PAD_TO, PIECE, TAG};
+use crate::limits::{FRAME_HEAD, Most, PACK_FROM, PAD_TO, TAG};
 
 /// The two ends of a channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +43,9 @@ pub struct Channel {
     into: Direction,
     /// The beginning of a body whose rest has not come yet.
     begun: Option<(Message, bool)>,
+    /// What this side takes, and what the other one does.
+    takes: Most,
+    gives: Most,
     closed: bool,
 }
 
@@ -58,8 +61,17 @@ impl Channel {
             out: Direction::new(out)?,
             into: Direction::new(into)?,
             begun: None,
+            takes: Most::default(),
+            gives: Most::default(),
             closed: false,
         })
+    }
+
+    /// Other sizes than the least: what this side has said that it takes, and what the other side
+    /// and the service between them have said.
+    pub fn allow(&mut self, takes: Most, gives: Most) {
+        self.takes = takes.checked();
+        self.gives = gives.checked();
     }
 
     /// Seals a message, in several pieces if it is large. All of them have to be sent, in this order
@@ -71,7 +83,7 @@ impl Channel {
         if !self.side.sends(kind) {
             return Err(Refused::Order);
         }
-        if body.len() > MAX_BODY {
+        if body.len() > self.gives.body as usize {
             return Err(Refused::TooLarge);
         }
         let (packed, pad_to) = match self.side {
@@ -80,11 +92,12 @@ impl Channel {
             Side::Browser => (None, PAD_TO),
         };
         let bytes = packed.as_deref().unwrap_or(body);
-        let last = bytes.len().div_ceil(PIECE).max(1) - 1;
+        let whole = self.gives.piece();
+        let last = bytes.len().div_ceil(whole).max(1) - 1;
         (0..=last)
             .map(|piece| {
-                let from = piece * PIECE;
-                let to = bytes.len().min(from + PIECE);
+                let from = piece * whole;
+                let to = bytes.len().min(from + whole);
                 let frame = Frame {
                     kind,
                     number,
@@ -92,12 +105,13 @@ impl Channel {
                     more: piece < last,
                     body: &bytes[from..to],
                 };
-                self.out.seal(frame.write(pad_to)?)
+                self.out.seal(frame.write(pad_to, &self.gives)?)
             })
             .collect()
     }
 
-    /// Opens what the other side sent. `None`: a piece of a message whose rest is still to come.
+    /// Opens what the other side sent. `None`: a piece of a message whose rest is still to come, or
+    /// something newer that may be passed over.
     pub fn open(&mut self, sealed: Vec<u8>) -> Result<Option<Message>, Refused> {
         if self.closed {
             return Err(Refused::Closed);
@@ -111,13 +125,15 @@ impl Channel {
     }
 
     fn take(&mut self, mut sealed: Vec<u8>) -> Result<Option<Message>, Refused> {
-        if sealed.len() > MAX_SEALED {
+        if sealed.len() > self.takes.message as usize {
             return Err(Refused::TooLarge);
         }
         if sealed.len() < TAG + FRAME_HEAD {
             return Err(Refused::Length);
         }
-        let frame = Frame::read(self.into.open(&mut sealed)?)?;
+        let Some(frame) = Frame::read(self.into.open(&mut sealed)?)? else {
+            return Ok(None);
+        };
         let from_browser = self.side == Side::Server;
         if self.side.sends(frame.kind) || from_browser && frame.packed {
             return Err(Refused::Frame);
@@ -136,7 +152,7 @@ impl Channel {
             }
             Some(_) => return Err(Refused::Frame),
         };
-        if message.body.len() + frame.body.len() > MAX_BODY {
+        if message.body.len() + frame.body.len() > self.takes.body as usize {
             return Err(Refused::TooLarge);
         }
         message.body.extend(frame.body);
@@ -145,7 +161,7 @@ impl Channel {
             return Ok(None);
         }
         if frame.packed {
-            message.body = unpack(&message.body)?;
+            message.body = unpack(&message.body, self.takes.body)?;
         }
         Ok(Some(message))
     }

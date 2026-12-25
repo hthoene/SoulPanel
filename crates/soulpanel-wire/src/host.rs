@@ -4,9 +4,9 @@
 use ring::rand::{SecureRandom, SystemRandom};
 
 use crate::door::{At, Code, Come, Door, Typed};
-use crate::exchange::{BrowserKey, Exchanged, answer};
+use crate::exchange::{BrowserKey, Exchanged, HELLO, answer};
 use crate::frame::Kind;
-use crate::limits::MAX_BROWSERS;
+use crate::limits::{MAX_BROWSERS, Most};
 use crate::news::{Details, End, News, write};
 use crate::{Channel, Invitation, Refused};
 
@@ -40,6 +40,9 @@ pub struct Host {
     browsers: Vec<(At, State)>,
     /// The version of the plugin and what it can do.
     about: (String, Vec<String>),
+    /// What we take, and what the service passes on.
+    takes: Most,
+    passes: u32,
     random: SystemRandom,
 }
 
@@ -59,8 +62,21 @@ impl Host {
                 version.to_owned(),
                 can.iter().map(|&word| word.to_owned()).collect(),
             ),
+            takes: Most::default(),
+            passes: Most::default().message,
             random: SystemRandom::new(),
         }
+    }
+
+    /// Takes larger messages than the least from browsers that come from now on.
+    pub fn takes(&mut self, most: Most) {
+        self.takes = most.checked();
+    }
+
+    /// The largest message the service passes on, as it has said with
+    /// [`ToHost::Here`](crate::relay::ToHost::Here).
+    pub fn passes(&mut self, message: u32) {
+        self.passes = message;
     }
 
     /// The keys of the session.
@@ -186,6 +202,12 @@ impl Host {
         known: impl FnOnce(&BrowserKey) -> bool,
     ) -> Result<Vec<Step>, Refused> {
         match state {
+            // Sealed for the connection before: the service has not noticed at once that we are here
+            // again, and neither had the browser.
+            State::New if bytes.len() != HELLO => {
+                self.browsers.push((at, State::New));
+                Ok(Vec::new())
+            }
             State::New => {
                 let (answer, exchanged) = answer(&self.invitation, &bytes, &self.random)?;
                 self.browsers
@@ -257,7 +279,17 @@ impl Host {
         details: Details,
     ) -> Result<Vec<Step>, Refused> {
         let (plugin, can) = self.about.clone();
-        let mut steps = send(at, &mut channel, &News::Open { plugin, can })?;
+        let least = Most::default();
+        let most = (self.takes != least).then_some(self.takes);
+        let mut steps = send(at, &mut channel, &News::Open { plugin, can, most })?;
+        let gives = details.most.unwrap_or(least);
+        channel.allow(
+            self.takes,
+            Most {
+                message: gives.message.min(self.passes),
+                ..gives
+            },
+        );
         steps.push(Step::Opened(key, details));
         self.browsers.push((at, State::Inside(channel)));
         Ok(steps)

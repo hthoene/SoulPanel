@@ -5,6 +5,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::Refused;
+use crate::limits::Most;
 
 /// What a browser says about itself. It can be made up, so it is shown and never decides anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,19 +18,20 @@ pub struct Details {
     pub site: String,
     /// What the site can do beyond the first version.
     pub can: Vec<String>,
+    /// What the site takes, if that is more than the least.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most: Option<Most>,
 }
 
 impl Details {
     /// These texts stand in chat and log, so they are short and hold no line breaks.
-    pub(crate) fn check(&self) -> Result<(), Refused> {
+    pub(crate) fn checked(mut self) -> Result<Self, Refused> {
         let fits = |text: &str, most| text.len() <= most && !text.contains(char::is_control);
-        if fits(&self.browser, 64)
-            && fits(&self.language, 35)
-            && fits(&self.site, 32)
-            && self.can.len() <= 64
-            && self.can.iter().all(|word| fits(word, 32))
-        {
-            Ok(())
+        if fits(&self.browser, 64) && fits(&self.language, 35) && fits(&self.site, 32) {
+            // A later site may be able to do more than we want to keep.
+            self.can.retain(|word| fits(word, 32));
+            self.can.truncate(64);
+            Ok(self)
         } else {
             Err(Refused::Body)
         }
@@ -51,6 +53,9 @@ pub enum News {
         plugin: String,
         /// What the plugin can do beyond the first version.
         can: Vec<String>,
+        /// What the plugin takes, if that is more than the least.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<Most>,
     },
     /// The session is over for this browser. The connection ends after this message.
     End {

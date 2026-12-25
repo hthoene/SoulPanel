@@ -5,8 +5,10 @@ import { test } from 'node:test';
 import { type Bytes, sha256, utf8 } from '../src/wire/bytes.ts';
 import { type Cbor, decode, encode } from '../src/wire/cbor.ts';
 import { Channel } from '../src/wire/channel.ts';
+import { Client, type Ear, type Heard } from '../src/wire/client.ts';
+import { readEnvelope } from '../src/wire/envelope.ts';
 import { begin, makeBrowserKey } from '../src/wire/exchange.ts';
-import { MAX_BODY, MAX_SEALED } from '../src/wire/limits.ts';
+import { LEAST, MAX_BODY, MAX_SEALED } from '../src/wire/limits.ts';
 import { parseLink } from '../src/wire/link.ts';
 import { readNews, sessionNews } from '../src/wire/news.ts';
 import { Refused } from '../src/wire/refused.ts';
@@ -30,7 +32,8 @@ type Vectors = {
     answers: Case[];
   };
   greeting: { details: string };
-  streams: { name: string; to: string; sealed: string[]; results: (string | Opened)[] }[];
+  streams: { name: string; to: string; sealed: string[]; results: (string | Opened | null)[] }[];
+  relay: Record<'messages' | 'later' | 'refused', { to: string; says: string; bytes: string }[]>;
 };
 const vectors = JSON.parse(
   readFileSync(new URL('../../crates/soulpanel-wire/vectors.json', import.meta.url), 'utf8'),
@@ -98,7 +101,7 @@ test('what_we_seal_is_what_the_vectors_have', async () => {
   const channel = await Channel.from(unhex(vectors.exchange.keys));
   const all = await Promise.all(
     stream.results.map((result) => {
-      assert.ok(typeof result === 'object');
+      assert.ok(typeof result === 'object' && result);
       return channel.seal('question', result.number, unhex(result.body));
     }),
   );
@@ -200,9 +203,89 @@ test('unknown_news_and_reasons_are_no_mistake', () => {
     news: 'open',
     plugin: '1.0.0',
     can: ['a'],
+    most: LEAST,
   });
   const none: Cbor[] = [[], 'code', { other: 1 }, { news: 1 }, { news: 'code', code: '12' }];
   for (const bad of none) {
     assert.throws(() => news(bad), refused('body'));
   }
+});
+
+test('the_envelope_is_read_alike', () => {
+  const says = (bytes: string) => {
+    const said = readEnvelope(unhex(bytes));
+    if (!said) return 'nothing';
+    if (said.word !== 'here') return said.word;
+    const { can, message, browsers } = said.about;
+    return `here [${can.join(' ')}] ${String(message)} ${String(browsers)}`;
+  };
+  const { messages, later, refused: bad } = vectors.relay;
+  const ours = ({ to }: { to: string }) => to === 'browser';
+  for (const { says: said, bytes } of [...messages, ...later].filter(ours)) {
+    assert.equal(says(bytes), said);
+  }
+  for (const { says: why, bytes } of bad.filter(ours)) {
+    assert.throws(() => says(bytes), refused(why), bytes);
+  }
+});
+
+test('larger_messages_are_used_only_where_every_side_takes_them', async () => {
+  const more = { message: 4 * MAX_SEALED, body: 2 * MAX_BODY };
+  const pieces = async (gives: typeof more) => {
+    const channel = await Channel.from(new Uint8Array(64));
+    channel.allow(LEAST, gives);
+    return channel.seal('question', 1, new Uint8Array(MAX_BODY));
+  };
+  assert.equal((await pieces(LEAST)).length, 5);
+  assert.equal((await pieces(more)).length, 2);
+  assert.equal((await pieces({ ...more, message: MAX_SEALED })).length, 5);
+  const news = sessionNews(
+    readNews(encode({ news: 'open', plugin: '2', can: [], most: { message: 1, body: 3e6 } })),
+  );
+  assert.deepEqual(news?.news === 'open' && news.most, { message: MAX_SEALED, body: 3e6 });
+});
+
+/** What a browser does when the service ends its connections with these codes, one after another. */
+async function after(...codes: number[]) {
+  const [heard, waits]: [string[], number[]] = [[], []];
+  const client = new Client({
+    link: parseLink(vectors.link.text),
+    key: await makeBrowserKey(),
+    details,
+    connect: (ear: Ear) => {
+      const code = codes.shift();
+      if (code !== undefined) queueMicrotask(() => ear.closed(code));
+      return { send: () => undefined, close: () => undefined };
+    },
+    hear: (said: Heard) => heard.push(said.kind === 'end' ? said.reason : said.kind),
+    later: (call, ms) => {
+      waits.push(ms);
+      queueMicrotask(call);
+    },
+    random: () => 0,
+  });
+  await new Promise((done) => setTimeout(done, 5));
+  client.close();
+  return { heard: heard.filter((word) => word !== 'lost'), waits };
+}
+
+test('a_browser_comes_back_only_where_that_can_help', async () => {
+  for (const [code, end] of [
+    [4001, 'expired'],
+    [4002, 'full'],
+    [4004, 'over'],
+    [4005, 'version'],
+    [4010, 'version'],
+    // Not known yet: final from 4100 on, everything else is tried again.
+    [4100, 'over'],
+  ] as const) {
+    assert.deepEqual(await after(code), { heard: [end], waits: [] });
+  }
+  assert.deepEqual(await after(1006, 4003, 4099, 4200), {
+    heard: [],
+    waits: [500, 1000, 2000, 4000],
+  });
+  // The service was gone: its game servers may need longer to come back than we do.
+  assert.deepEqual(await after(4009, 4001, 4004), { heard: ['over'], waits: [5000, 1000] });
+  assert.deepEqual((await after(4008, 4008, 4008, 4008, 4008, 4008)).heard, ['over']);
 });

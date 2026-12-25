@@ -1,7 +1,7 @@
 import { type Bytes, join, same, sha256, utf8 } from './bytes.ts';
 import { encode } from './cbor.ts';
 import { Channel } from './channel.ts';
-import { VERSION } from './limits.ts';
+import { LEAST, VERSION } from './limits.ts';
 import type { Link } from './link.ts';
 import type { Details } from './news.ts';
 import { Refused } from './refused.ts';
@@ -87,6 +87,7 @@ export async function begin(link: Link, own?: CryptoKeyPair): Promise<Begun> {
         join(utf8('soulpanel 1 browser'), transcript),
       );
       const body = join(await raw(browser.publicKey), new Uint8Array(proof), encode(details));
+      if (details.most) channel.allow(details.most, LEAST);
       return { channel, greeting: join(...(await channel.seal('greeting', 0, body))) };
     },
   };
