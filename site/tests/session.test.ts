@@ -143,3 +143,20 @@ test('an_ended_session_keeps_what_was_typed', async () => {
   await until('the end', () => state().phase.phase === 'ended');
   assert.equal(panel.entries().length, 1);
 });
+
+test('what_is_not_on_the_disk_yet_is_not_called_saved', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  server.setNextSave('disk-full');
+  await panel.save();
+  assert.deepEqual(state().outcome?.saved, []);
+  assert.match(state().outcome?.waiting[0]?.title ?? '', /not on the disk yet/);
+  await panel.load(spawn);
+  server.setNextSave('disk-full');
+  assert.equal(await panel.remove(spawn), undefined);
+  assert.match(state().outcome?.waiting[0]?.title ?? '', /SoulGuard.*not on the disk yet/);
+  await server.host.end('stopping');
+  await until('the end', () => panel.connection.phase.phase === 'ended');
+  assert.equal(state().outcome?.waiting.length, 1);
+});

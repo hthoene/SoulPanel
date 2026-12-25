@@ -36,6 +36,10 @@ const reasons: Readonly<Record<Reason, { readonly title: string; readonly text: 
     text: `Somebody ended it with a command. ${NEW_LINK}`,
   },
   idle: { title: 'Session ended', text: `Nothing was done here for a while. ${NEW_LINK}` },
+  stopping: {
+    title: 'Your server has ended the session',
+    text: 'It stops, restarts, or loads SoulPanel anew. When it is back, type this in the game and open the new link:',
+  },
   over: { title: 'Session ended', text: NEW_LINK },
   version: {
     title: 'This page does not fit your server',
@@ -49,17 +53,25 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
   const { title, text } = reasons[reason];
   // Only a session that was open can have saved something.
   const wasOpen = usePart((state) => state.start !== undefined);
+  const outcome = usePart((state) => state.outcome);
+  // The last save may have had no answer any more, or be in force and not on the disk.
+  const open = [...(outcome?.problems ?? []), ...(outcome?.waiting ?? [])];
   const them = entries.length === 1 ? 'it' : 'them';
   return (
     <Door>
       <h1>{title}</h1>
       <p>{text}</p>
       <Command text="/soulpanel" />
+      {open.map(({ title, text: why }) => (
+        <Notice key={title} variant="warning" label={title}>
+          <p>{why}</p>
+        </Notice>
+      ))}
       {entries.length > 0 ? (
         <section className="sp-left-over">
           <Notice
             variant="warning"
-            label={`${count(entries.length, { one: 'change was', many: 'changes were' })} not saved`}
+            label={`${count(entries.length, { one: 'change is', many: 'changes are' })} still open here`}
           >
             <p>
               {kept
@@ -71,7 +83,8 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
           <ChangeList entries={entries} />
         </section>
       ) : (
-        wasOpen && (
+        wasOpen &&
+        !open.length && (
           <p className="sp-help">Everything you changed was saved. You can close this page.</p>
         )
       )}

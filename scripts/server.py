@@ -78,7 +78,9 @@ def server_program():
 
 class Server:
     """A running server; its console output is kept in console.log and in `lines`, and what did not
-    go as it should in `failed`."""
+    go as it should in `failed`. `env` is what it gets besides our own environment."""
+
+    env = {}
 
     def start(self, name, files, console=False, wait=START_SECONDS):
         """In a folder with this name; `files` says what is copied into which folder below it."""
@@ -109,6 +111,7 @@ class Server:
         self.process = subprocess.Popen(
             [server_program()],
             cwd=self.folder,
+            env=os.environ | self.env,
             stdin=None if console else subprocess.PIPE,
             stdout=None if console else subprocess.PIPE,
             stderr=None if console else subprocess.STDOUT,

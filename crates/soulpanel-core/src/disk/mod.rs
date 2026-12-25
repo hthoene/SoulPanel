@@ -12,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use ring::rand::{SecureRandom as _, SystemRandom};
 
 pub use journal::Journal;
-pub use open::{Open, Opens};
+pub use open::{Care, Open, Opens};
 
 /// It is there while nobody may open anything.
 const STOPPED: &str = "stopped";

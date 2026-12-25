@@ -27,6 +27,9 @@ pub struct Stream {
     tls: Option<Box<ClientConnection>>,
     /// Come, decrypted and not read yet.
     come: VecDeque<u8>,
+    /// The other side has said that nothing more comes. A proxy may leave it at that and keep the
+    /// connection below open.
+    is_over: bool,
     /// Whether reading waits, as it does until the connection stands.
     waits: bool,
 }
@@ -48,6 +51,7 @@ impl Stream {
             tcp,
             tls,
             come: VecDeque::new(),
+            is_over: false,
             waits: true,
         })
     }
@@ -65,14 +69,21 @@ impl Stream {
             self.come.extend(bytes);
             return Ok(());
         };
-        while !bytes.is_empty() {
+        // What comes after the end counts no more, and TLS does not take it.
+        while !bytes.is_empty() && !self.is_over {
             tls.read_tls(&mut bytes)?;
             let state = tls.process_new_packets().map_err(io::Error::other)?;
             let mut plain = vec![0; state.plaintext_bytes_to_read()];
             tls.reader().read_exact(&mut plain)?;
             self.come.extend(plain);
+            self.is_over = state.peer_has_closed();
         }
         self.push()
+    }
+
+    /// Whether nothing more comes, besides what was taken in already.
+    pub const fn is_over(&self) -> bool {
+        self.is_over
     }
 
     /// Sends what is encrypted and waits.
@@ -91,6 +102,9 @@ impl Read for Stream {
         while self.come.is_empty() {
             if !self.waits {
                 return Err(ErrorKind::WouldBlock.into());
+            }
+            if self.is_over {
+                return Ok(0);
             }
             self.push()?;
             let mut piece = [0; 4096];

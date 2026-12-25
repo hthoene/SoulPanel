@@ -13,7 +13,7 @@ use soulkit_api::sdk::{self, Error};
 use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
 
 use super::{Part, at};
-use crate::data::{Answer, Place, hidden, no_answer, nothing, plain, shown};
+use crate::data::{Answer, Place, asked, hidden, no_answer, nothing, plain, shown};
 use crate::desk::Desk;
 use crate::pages::{Described, View};
 use crate::rights::For;
@@ -179,6 +179,7 @@ impl Desk {
                 None => &none,
             };
             let mut found = refusals(&view, index, change);
+            found.append(&mut hardly_shown(&view, index, change));
             if found.is_empty()
                 && let Err(why) = Reader::verify(change, &view.said.values(), now)
             {
@@ -292,6 +293,20 @@ fn refusals(view: &View, index: usize, change: &Change) -> Vec<At> {
     wrong
 }
 
+/// What gives power and is so long that nobody could see in the game what they agree to.
+fn hardly_shown(view: &View, index: usize, change: &Change) -> Vec<At> {
+    let is_so = |path: &str, new: Option<&Data>| {
+        let field = view.fields.get(path);
+        field.is_some_and(|field| field.has_power() && !field.is_secret()) && asked(new).is_none()
+    };
+    let text = "This gives power over the server, and is too long to be shown in the game, where you \
+                would have to agree to it. Change it in the file of its plugin.";
+    touched(change)
+        .filter(|(path, new)| is_so(path, new.as_ref()))
+        .map(|(path, _)| at(index, Some(path), text))
+        .collect()
+}
+
 impl Judged {
     /// Puts a change into words, made from what is really sent and not from what the browser says.
     fn add(
@@ -337,29 +352,34 @@ impl Judged {
             let is_part = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
                 lists.as_ref().is_some_and(|lists| lists.contains_key(path))
             };
-            let what = if field.is_secret() {
-                format!("{title}: a new secret")
-            } else if is_part(&change.add) || is_part(&change.take) {
-                let list = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
-                    let list = lists.as_ref().and_then(|lists| lists.get(path));
-                    list.map(|list| shown(Some(&Data::List(list.clone()))))
-                };
-                let added = list(&change.add)
-                    .map(|list| format!(" + {list}"))
-                    .unwrap_or_default();
-                let taken = list(&change.take)
-                    .map(|list| format!(" − {list}"))
-                    .unwrap_or_default();
-                format!("{title}:{added}{taken}")
-            } else if change.make.is_some() {
-                format!("{title}: {}", shown(new.as_ref()))
-            } else {
-                let old = now.get(path).and_then(|now| now.value.as_ref());
-                format!("{title}: {} → {}", shown(old), shown(new.as_ref()))
+            let in_words = |shown_new: &dyn Fn(Option<&Data>) -> String| {
+                if field.is_secret() {
+                    format!("{title}: a new secret")
+                } else if is_part(&change.add) || is_part(&change.take) {
+                    let list = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
+                        let list = lists.as_ref().and_then(|lists| lists.get(path));
+                        list.map(|list| shown_new(Some(&Data::List(list.clone()))))
+                    };
+                    let added = list(&change.add)
+                        .map(|list| format!(" + {list}"))
+                        .unwrap_or_default();
+                    let taken = list(&change.take)
+                        .map(|list| format!(" − {list}"))
+                        .unwrap_or_default();
+                    format!("{title}:{added}{taken}")
+                } else if change.make.is_some() {
+                    format!("{title}: {}", shown_new(new.as_ref()))
+                } else {
+                    let old = now.get(path).and_then(|now| now.value.as_ref());
+                    format!("{title}: {} → {}", shown(old), shown_new(new.as_ref()))
+                }
             };
             if field.has_power() {
-                self.asks.push(ask("ask.value", what.clone()));
+                // All of it: whoever agrees has to see the end, too.
+                let whole = |new: Option<&Data>| asked(new).unwrap_or_else(|| shown(new));
+                self.asks.push(ask("ask.value", in_words(&whole)));
             }
+            let what = in_words(&shown);
             if change.make.is_none() && !self.lines.contains(&what) {
                 self.lines.push(what);
             }

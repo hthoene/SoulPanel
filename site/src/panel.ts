@@ -41,6 +41,7 @@ export type Loaded =
   | { readonly state: 'gone' }
   | { readonly state: 'error'; readonly text: string };
 
+/** `title` says what is so, `text` why. */
 export type Outcome = {
   readonly saved: readonly string[];
   readonly problems: readonly { readonly title: string; readonly text: string }[];
@@ -758,6 +759,11 @@ export class Panel {
     const prefix = `${keyOf(place)}\n`;
     const drafts = [...this.#state.drafts].filter(([key]) => !key.startsWith(prefix));
     this.#set({ drafts: new Map(drafts) });
+    if (result.result === 'in-force') {
+      const title = `${this.title(plugin)}: in force, but not on the disk yet.`;
+      const waiting = [{ title, text: result.text ?? '' }];
+      this.#set({ outcome: { saved: [], problems: [], waiting } });
+    }
     void this.#start();
     return undefined;
   }
@@ -769,7 +775,9 @@ export class Panel {
       return await this.connection.save(changes, (saving) => this.#set({ saving }));
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
-      const problems = [{ title: 'Not saved', text: error.message }];
+      // Whether it was saved is not known if the session has ended before the answer.
+      const title = this.connection.phase.phase === 'ended' ? 'Not certain.' : 'Not saved.';
+      const problems = [{ title, text: error.message }];
       this.#set({ outcome: { saved: [], waiting: [], problems } });
       return undefined;
     } finally {
@@ -792,14 +800,16 @@ export class Panel {
     for (const { plugin, result, text = '', at } of results) {
       const title = this.title(plugin);
       if (result === 'saved') outcome.saved.push(title);
-      else if (result === 'in-force') outcome.waiting.push({ title, text });
-      else {
+      else if (result === 'in-force') {
+        outcome.waiting.push({ title: `${title}: in force, but not on the disk yet.`, text });
+      } else {
         const known = {
           conflict: 'Somebody else has changed the same value.',
           unknown: 'It is not certain whether this was saved. Look at the values again.',
           refused: 'The plugin did not take it.',
         }[result];
-        outcome.problems.push({ title, text: text || known });
+        const word = result === 'unknown' ? 'not certain' : 'not saved';
+        outcome.problems.push({ title: `${title}: ${word}.`, text: text || known });
       }
       if (result === 'saved' || result === 'in-force') done.add(plugin);
       for (const { change, path, text: reason, now } of at) {

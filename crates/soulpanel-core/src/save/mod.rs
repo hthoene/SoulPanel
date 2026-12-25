@@ -6,7 +6,7 @@ mod apply;
 mod judge;
 mod settle;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -22,7 +22,7 @@ use soulkit_api::{Reason, Refused, Unknown, Value as _, Version};
 use crate::ask::Said;
 use crate::data::{Answer, Place, fields, list, plain, random_name, sent, text};
 use crate::desk::Desk;
-use crate::disk::Open;
+use crate::disk::{Care, Open};
 
 pub use settle::Settled;
 
@@ -36,8 +36,9 @@ const MOST_ID: usize = 64;
 const MOST_RUNNING: usize = 3;
 /// Saves whose answers are kept, for whoever has lost the connection.
 const MOST_KEPT: usize = 64;
-/// Changes a question in the game shows one by one.
-const MOST_SHOWN: usize = 8;
+/// Changes a question in the game names. All of them are shown there, so that nothing hides behind
+/// others.
+const MOST_ASKED: usize = 20;
 
 /// Takes the answer to a question of the browser.
 pub type Reply = Box<dyn FnOnce(Data) + Send>;
@@ -126,6 +127,14 @@ impl Part {
             page: change.page.clone(),
             object: change.object.clone(),
         }
+    }
+
+    /// Which pages it touches.
+    fn pages(&self) -> BTreeSet<&str> {
+        self.changes
+            .iter()
+            .map(|(_, change)| &*change.page)
+            .collect()
     }
 
     fn all(&self) -> Vec<Change> {
@@ -323,6 +332,14 @@ impl Desk {
                 }
             }
         }
+        if asks.len() > MOST_ASKED {
+            let text = format!(
+                "{} of these changes give power over the server, and the game asks about {MOST_ASKED} \
+                 at once. Save them in several steps.",
+                asks.len()
+            );
+            return Err(Refused::new(Reason::Limit, text));
+        }
         if refusals.is_empty() {
             for (at, checked) in self.check(&parts, &seen, until).into_iter().enumerate() {
                 match checked {
@@ -362,10 +379,7 @@ impl Desk {
             .questions
             .ask(whom, self.number, until, |number| {
                 let mut lines = vec![Message::new("ask.title").arg(plain(&self.browser()))];
-                lines.extend(asks.iter().take(MOST_SHOWN).cloned());
-                if asks.len() > MOST_SHOWN {
-                    lines.push(Message::new("ask.more").arg((asks.len() - MOST_SHOWN).to_string()));
-                }
+                lines.extend(asks.iter().cloned());
                 let button = |key: &'static str, word: &str| {
                     let command = format!("/soulpanel {word} {number}");
                     Message::new(key)
@@ -385,6 +399,9 @@ impl Desk {
             Said::Nothing => {
                 format!("Nobody agreed in the game within {minutes} minutes. Nothing was changed.")
             }
+            Said::Over if self.is_open().is_ok() => {
+                "You left the game before you said yes. Nothing was changed.".to_owned()
+            }
             Said::Over => "The session is over. Nothing was changed.".to_owned(),
         };
         Err(Refused::new("not-agreed".into(), text))
@@ -396,7 +413,8 @@ impl Desk {
         for (part, seen) in parts.iter().zip(seen) {
             let line = json!({
                 "what": "not-agreed", "id": id, "person": self.owner.name,
-                "browser": self.browser(), "plugin": part.plugin, "result": "refused",
+                "browser": self.browser(), "plugin": part.plugin, "pages": part.pages(),
+                "result": "refused",
                 "text": format!("{}: not changed, nobody agreed in the game", part.plugin),
                 "detail": settle::in_words(&settle::wanted(part, seen)), "why": refused.text,
             });
@@ -433,11 +451,14 @@ impl Desk {
                 plugin: part.plugin.clone(),
                 at: now,
                 wanted: settle::wanted(part, seen),
-                is_old: false,
+                care: Care::Runs,
             })
             .collect();
         let disk = &self.shared.disk;
+        // First what the next start looks at: so every line of the log that wants something gets its
+        // end, wherever the server is killed.
         let write = || {
+            disk.opens.add(&opens)?;
             let settings = self.shared.settings.get();
             for open in &opens {
                 let line = json!({
@@ -446,9 +467,12 @@ impl Desk {
                 });
                 disk.journal.write(line, now, &settings.log)?;
             }
-            disk.opens.add(&opens)
+            Ok(())
         };
-        write().map_err(|error| {
+        write().map_err(|error: std::io::Error| {
+            // Nobody has heard of it. If this fails as well, the next start finds nothing changed.
+            let orders: Vec<_> = orders.iter().map(String::as_str).collect();
+            let _ = disk.opens.close(&orders);
             self.shared
                 .server
                 .warn(&format!("the log cannot be written: {error}"));

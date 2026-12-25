@@ -34,24 +34,48 @@ struct ShopPlugin {
     writer: Option<JoinHandle<()>>,
 }
 
-fn write(path: &Path, shop: &Shop) -> io::Result<()> {
+/// How long it waits before it tries again what could not be written.
+const AGAIN: Duration = Duration::from_secs(2);
+
+/// What is in a file, nothing if there is none.
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    match fs::read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        read => read,
+    }
+}
+
+/// Writes the file, unless somebody else has changed it since it was `known`.
+fn write(path: &Path, shop: &Shop, known: &mut Vec<u8>) -> io::Result<()> {
+    if read(path)? != *known {
+        return Err(io::Error::other(
+            "the file was changed by hand. Undo that, or let the server load this plugin anew, which \
+             takes the file and forgets what was changed since",
+        ));
+    }
     let (bytes, count) = shop.to_file();
     let part = path.with_extension("part");
-    fs::write(&part, bytes)?;
+    fs::write(&part, &bytes)?;
     fs::File::open(&part)?.sync_all()?;
     fs::rename(&part, path)?;
+    *known = bytes;
     shop.is_written(count);
     Ok(())
 }
 
-/// Writes after each change, once the time in the settings is over.
-fn keep_writing(path: &Path, shop: &Shop, changed: &Receiver<()>) {
+/// Writes after each change, once the time in the settings is over, and until it works.
+fn keep_writing(path: &Path, shop: &Shop, changed: &Receiver<()>, mut known: Vec<u8>) {
     let mut goes_on = true;
-    while goes_on && changed.recv().is_ok() {
+    let mut has_failed = false;
+    while goes_on && (has_failed || changed.recv().is_ok()) {
         // The end of the plugin does not wait for it.
         let since = Instant::now();
         loop {
-            let pause = Duration::from_secs(shop.writing_seconds());
+            let pause = if has_failed {
+                AGAIN
+            } else {
+                Duration::from_secs(shop.writing_seconds())
+            };
             match changed.recv_timeout(pause.saturating_sub(since.elapsed())) {
                 Ok(()) => {}
                 Err(RecvTimeoutError::Timeout) => break,
@@ -61,9 +85,15 @@ fn keep_writing(path: &Path, shop: &Shop, changed: &Receiver<()>) {
                 }
             }
         }
-        if let Err(error) = write(path, shop) {
-            warn!("{} could not be written: {error}", path.display());
+        let written = write(path, shop, &mut known);
+        if let Err(error) = &written {
+            shop.is_not_written(error);
+            // Once, and what is lost at the end.
+            if !has_failed || !goes_on {
+                warn!("{} cannot be written: {error}", path.display());
+            }
         }
+        has_failed = written.is_err();
     }
 }
 
@@ -96,10 +126,11 @@ impl ConcurrentPlugin for ShopPlugin {
             .to_string_lossy()
             .into_owned();
         let path: PathBuf = folder.join("shop.cbor");
-        let shop = match fs::read(&path) {
-            Ok(bytes) => Shop::from_file(&Data::decode(&bytes)?)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Shop::new(),
-            Err(error) => return Err(failed(&error)),
+        let bytes = read(&path).map_err(|error| failed(&error))?;
+        let shop = if bytes.is_empty() {
+            Shop::new()
+        } else {
+            Shop::from_file(&Data::decode(&bytes)?)?
         };
         fs::create_dir_all(&folder).map_err(|error| failed(&error))?;
         let shop = Arc::new(shop);
@@ -138,7 +169,7 @@ impl ConcurrentPlugin for ShopPlugin {
             let _ = wake.send(());
         });
         let writer = thread::Builder::new().name(format!("{id}-writer"));
-        let writer = writer.spawn(move || keep_writing(&path, &kept, &wakes));
+        let writer = writer.spawn(move || keep_writing(&path, &kept, &wakes, bytes));
         let writer = writer.map_err(|error| failed(&error))?;
         Ok(Self {
             id,
@@ -160,3 +191,25 @@ impl Drop for ShopPlugin {
 }
 
 sdk::export_plugin!(concurrent ShopPlugin);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_changed_by_hand_is_never_written_over() {
+        let folder = std::env::temp_dir().join(format!("shop-by-hand-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("shop.cbor");
+        let (shop, mut known) = (Shop::new(), Vec::new());
+        write(&path, &shop, &mut known).unwrap();
+        assert!(shop.set_by_hand("price", "33"));
+        fs::write(&path, b"by hand").unwrap();
+        assert!(write(&path, &shop, &mut known).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"by hand");
+        fs::write(&path, &known).unwrap();
+        write(&path, &shop, &mut known).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), shop.to_file().0);
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

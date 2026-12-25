@@ -277,7 +277,8 @@ SoulPanel » Your browser wants to change something that gives power:
 ```
 
 - **The text is made on the server from the checked request,** never taken from the browser. A malicious page cannot change something and show something else here.
-- The yes counts for exactly these values, once, for 5 minutes. Several such changes of one save are one question with a line for each; more than ten say so, and the rest opens with a click.
+- The yes counts for exactly these values, once, for 5 minutes. Several such changes of one save are one question with a line for each, 20 at most, and every line shows the whole new value. What is too much or too long to be read there is refused: nobody can agree to what they have not seen.
+- Whoever leaves the game while it asks has not agreed.
 - `confirm.power = "self"` is the default. `"other"` asks somebody else with the same right (two pairs of eyes); `"console"` only the console. There is no "never".
 - For a guest the inviter is asked, or anybody with `approve` and `power` for it. If nobody is there, the change waits as a proposal.
 
@@ -411,7 +412,7 @@ A plugin takes part by offering the functions of `<plugin id>:panel` over Soulsh
 | **busy**, **stopping** | "Try again" | the same |
 | **unknown** | "It is not certain whether this was saved. SoulPanel looks as soon as the plugin is back" | the plugin was stopped in the middle |
 
-"In force" and "saved" come separately when the owner writes later: first "In force · being saved", then "Saved". An owner that cannot save says so and goes on trying; the page keeps the warning.
+"In force" and "saved" come separately when the owner writes later: first "In force · being saved", then "Saved". An owner that cannot save says so and goes on trying; the page keeps the warning. SoulPanel goes on asking, too, and writes the end into its log when it is known.
 
 ### 8.5 Several changes together
 

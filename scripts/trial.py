@@ -130,16 +130,16 @@ class Player(Program):
     def opens(self, command="soulpanel"):
         """The link the game shows."""
         start = self.say(command)
-        found = self.wait_for(lambda line: re.search(r'http://localhost[^"\\ ]*#[^"\\ ]+', line), start)
+        found = self.wait_for(lambda line: re.search(r'https?://localhost[^"\\ ]*#[^"\\ ]+', line), start)
         return found.group() if found else sys.exit(f"no link: {self.lines[start:]}")
 
 
 class Browser(Program):
-    """A page in Chromium."""
+    """A page in Chromium, or in one of the browsers of Playwright by its name there."""
 
-    def __init__(self):
+    def __init__(self, kind=None):
         chromium = os.environ.get("CHROMIUM") or shutil.which("chromium") or shutil.which("google-chrome")
-        super().__init__("node", ROOT / "scripts/browser.ts", chromium or sys.exit("no Chromium"))
+        super().__init__("node", ROOT / "scripts/browser.ts", kind or chromium or sys.exit("no Chromium"))
         self.complaints = []
         if not self.wait_for(lambda line: "ready" in line):
             sys.exit(f"no browser: {self.lines}")
@@ -200,25 +200,31 @@ class Browser(Program):
         return self.shows(f"Saved {', '.join(places)}", "document.querySelector('.sp-bar-place')")
 
 
-def service(port):
+def service(port, **settings):
     site = TARGET / "trial/site"
     shutil.rmtree(site, ignore_errors=True)
     shutil.copytree(SITE / "dist", site / "1")
-    env = os.environ | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}", "SOULPANEL_SITE": str(site)}
+    env = os.environ | settings | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}", "SOULPANEL_SITE": str(site)}
     started = Program(SERVICE, env=env)
     if not started.wait_for(lambda line: "SoulPanel service" in line):
         sys.exit(f"no service: {started.lines}")
     return started
 
 
+def free_port():
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        return free.getsockname()[1]
+
+
 class Trial:
-    def __init__(self, package, shop, folder):
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            self.port = free.getsockname()[1]
+    def __init__(self, package, shop, folder, *more, **env):
+        """`more` are other plugins, `env` is for the server."""
+        self.port = free_port()
         self.service = service(self.port)
         self.server = Server()
-        self.server.start(folder, {"plugins": [package, shop, copy_of(shop, "zoo")]})
+        self.server.env = env
+        self.server.start(folder, {"plugins": [package, shop, copy_of(shop, "zoo"), *more]})
         self.browser = Browser()
         self.mia = Player(self.server, "Mia")
 
@@ -228,9 +234,13 @@ class Trial:
     def hears(self, what, said, pattern):
         self.check(what, re.search(pattern, said) and not said.startswith("NOTHING"), said)
 
-    def enter(self, command="soulpanel"):
-        """Opens a session and lets the browser in."""
-        self.browser.order(open=self.mia.opens(command))
+    def enter(self, command="soulpanel", again=False):
+        """Opens a session and lets the browser in: a new one, or `again` the one there is."""
+        link = self.mia.opens(command)
+        if again:
+            self.browser.order(see=f"location.href = {json.dumps(link)}")
+        else:
+            self.browser.order(open=link)
         self.browser.shows("Type this in the game")
         code = re.search(r"yes (\d{6})", self.browser.text()).group(1)
         self.mia.say(f"soulpanel yes {code}")
@@ -349,7 +359,7 @@ class Trial:
         server.kill()
         server.run()
         server.expect("the log says how it ended", "soulpanel log", "shop: The server stopped meanwhile. It was saved. · settings: price = 77")
-        server.expect("and that zoo has lost it", "soulpanel log zoo", "zoo: The server stopped before this was changed. · settings: price = 77")
+        server.expect("and that zoo has lost it", "soulpanel log zoo", "zoo: The server stopped before this was on the disk. It was not changed. · settings: price = 77")
         said = [line for file in (server.folder / "plugins/soulpanel/log").iterdir() for line in file.read_text().splitlines()]
         looked = [line for line in said if "looked-up" in line]
         self.check("each is looked up once", len(looked) == 2, looked)
@@ -390,8 +400,23 @@ class Trial:
         self.check("no thread is left of a session", not names, names)
         self.enter()
 
-    def run(self):
-        parts = [self.beginning, self.door, self.saving, self.power, self.table, self.breaks, self.crash, self.ends]
+    def restart(self):
+        browser, server = self.browser, self.server
+        browser.change("shop", "settings", price=88)
+        server.stop()
+        self.check("the page says that the server has stopped", browser.shows("Your server has ended the session"))
+        self.check("what was typed is there", browser.shows("88"), browser.text())
+        server.run()
+        self.mia = Player(server, "Mia")
+        self.enter(again=True)
+        self.check("and comes back with a new link", browser.value("shop", "settings", "price") == "88")
+        self.check("and is saved", browser.saves("shop"))
+
+    def run(self, *parts):
+        parts = parts or [
+            self.beginning, self.door, self.saving, self.power, self.table, self.breaks, self.crash,
+            self.restart, self.ends,
+        ]  # fmt: skip
         try:
             for part in parts:
                 begin = time.monotonic()

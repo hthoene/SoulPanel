@@ -12,15 +12,27 @@ advisories() {
         echo "warning: see the advisories above"
 }
 
-pids=()
-CHECK_ALL=1 scripts/quick-check.sh & pids+=($!)
-advisories & pids+=($!)
-scripts/package.sh & pids+=($!)
-all "${pids[@]}" || exit 1
+# Everything the trials need. The packages share a target directory, so they take turns; the player
+# has its own.
+packages() {
+    scripts/package.sh && PLUGIN=examples/shop scripts/package.sh --native
+}
+player() {
+    cargo build --quiet --locked --manifest-path scripts/player/Cargo.toml --target-dir "$TARGET/player"
+}
 # The program as it is delivered needs longer to build; the code is the same.
 service() {
     cargo build --locked -p soulpanel-service && cargo build --locked -p soulpanel-service --example game
 }
+
+pids=()
+CHECK_ALL=1 scripts/quick-check.sh & pids+=($!)
+advisories & pids+=($!)
+packages & pids+=($!)
+step "player for the trial" player & pids+=($!)
+step "service for the talk" service & pids+=($!)
+all "${pids[@]}" || exit 1
+
 # Behind the proxies that are installed. CADDY names one that is not in the path.
 through() {
     local chromium
@@ -28,7 +40,8 @@ through() {
     mapfile -t proxies < <(command -v "${CADDY:-caddy}" nginx)
     node site/tests/talk/service.ts "$TARGET/debug" "$chromium" "${proxies[@]}"
 }
-step "service for the talk" service || exit 1
-step "talk through the service" through || exit 1
-step "trial on a server" scripts/trial.py || exit 1
-step "contents of the package" python3 scripts/bundle.py verify
+pids=()
+step "talk through the service" through & pids+=($!)
+SKIP_BUILD=1 step "trial on a server" scripts/trial.py & pids+=($!)
+step "contents of the package" python3 scripts/bundle.py verify & pids+=($!)
+all "${pids[@]}"

@@ -1,6 +1,7 @@
 //! What a browser asks and what it is answered. One desk for each session; several questions may be at
 //! work at the same time, each on a thread of its caller.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +18,7 @@ use crate::Shared;
 use crate::data::{Answer, Place, count, digest_of, hidden, no_answer, nothing, sent, sum, text};
 use crate::limit::Bucket;
 use crate::pages::Described;
-use crate::rights::{For, Known, Rights};
+use crate::rights::{For, Known, Rights, Verb};
 use crate::save::Saves;
 use crate::server::Ask;
 use crate::settings::{Operators, fits};
@@ -305,10 +306,34 @@ impl Desk {
         Ok(Data::bytes(ring::hmac::sign(&key, &said).as_ref()))
     }
 
-    /// What was changed last, by this person.
+    /// What was changed last by this person, as far as they still see those pages here.
     fn log(&self, most: usize) -> Data {
+        let known = RefCell::new(BTreeMap::<Place, bool>::new());
+        let may_see = |plugin: &str, page: &str| {
+            let place = Place {
+                plugin: plugin.to_owned(),
+                page: page.to_owned(),
+                object: None,
+            };
+            if let Some(may) = known.borrow().get(&place) {
+                return *may;
+            }
+            let node = Verb::See.node(plugin, page, None);
+            let nodes = [node.clone()].into();
+            let rights = || self.rights(&nodes, For::Showing, |rights| rights.may(&node));
+            let may = self.within(&place).is_ok() && rights().unwrap_or(false);
+            known.borrow_mut().insert(place, may);
+            may
+        };
         let lines = self.shared.disk.journal.last(most.min(MOST_LINES), |line| {
-            line["person"] == self.owner.name.as_str() && line["text"].is_string()
+            let plugin = line["plugin"].as_str().unwrap_or_default();
+            let pages = line["pages"].as_array().map(Vec::as_slice);
+            line["person"] == self.owner.name.as_str()
+                && line["text"].is_string()
+                && pages.is_some_and(|pages| {
+                    let mut pages = pages.iter().filter_map(|page| page.as_str());
+                    pages.all(|page| may_see(plugin, page))
+                })
         });
         let line = |line: serde_json::Value| {
             let part = |name: &str| line[name].as_str().unwrap_or_default().to_owned();
@@ -344,7 +369,8 @@ impl Desk {
         !self.state().open.is_empty()
     }
 
-    /// Reads everything again that somebody looks at: a plugin need not tell of its changes. Does
+    /// Reads everything again that somebody looks at: a plugin need not tell of its changes. Looks
+    /// also what became of saves that were not on the disk when they ended. Does
     /// nothing while an earlier look still waits.
     pub fn refresh(&self) {
         if self.is_looking.swap(true, Ordering::AcqRel) {
@@ -354,6 +380,7 @@ impl Desk {
         for place in open {
             self.look_at(&place);
         }
+        self.shared.settle();
         self.is_looking.store(false, Ordering::Release);
     }
 

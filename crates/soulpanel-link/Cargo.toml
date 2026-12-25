@@ -13,5 +13,9 @@ rustls.workspace = true
 soulkit-web.workspace = true
 tungstenite.workspace = true
 
+[dev-dependencies]
+rcgen.workspace = true
+soulkit = { workspace = true, features = ["testing"] }
+
 [lints]
 workspace = true

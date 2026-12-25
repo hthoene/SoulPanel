@@ -56,6 +56,10 @@ impl Verb {
     }
 }
 
+/// Whoever may not use the panel at all has lost their session, like somebody who is no operator any
+/// more.
+pub const USE: &str = "soulpanel.use";
+
 /// The node itself and everything above it, from `soulpanel.edit` on.
 fn way(node: &str) -> impl Iterator<Item = &str> {
     let dots = node.match_indices('.').skip(1).map(|(at, _)| &node[..at]);
@@ -102,6 +106,7 @@ impl Known {
     /// The nodes to ask the server about for these.
     pub fn asked<'n>(nodes: impl IntoIterator<Item = &'n String>) -> Vec<&'n str> {
         let mut all: Vec<_> = nodes.into_iter().flat_map(|node| way(node)).collect();
+        all.push(USE);
         all.sort_unstable();
         all.dedup();
         all
@@ -127,7 +132,7 @@ impl Known {
             }
             return Ok(Rights(Some(self)));
         };
-        self.has_lost |= standing.level < level;
+        self.has_lost |= standing.level < level || standing.denied.iter().any(|node| node == USE);
         for node in asked {
             let is_denied = standing.denied.iter().any(|denied| denied == node);
             *self.denied.entry((*node).to_owned()).or_default() |= is_denied;

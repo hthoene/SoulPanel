@@ -1,49 +1,122 @@
-// A browser for scripts/trial.py: usage: node browser.ts <chromium>. Each line of stdin is one order
-// as JSON, answered by one line with `is` or `failed`.
+// A browser for scripts/trial.py: usage: node browser.ts <chromium> | firefox | webkit. The last two
+// are those of Playwright; PLAYWRIGHT names the folder of its package playwright-core. Each line of
+// stdin is one order as JSON, answered by one line with `is` or `failed`.
 //   {open: address}            a page in a browser of its own; the later orders are about it
 //   {see: expression}          its value in the page
 //   {until: expression}        waits until it is something, and gives it
 //   {type: text, into: selector}   replaces what is in a field, as a person does
 import { createInterface } from 'node:readline';
-import { Chromium, type Page, until } from '../site/tests/talk/chromium.ts';
+import { Chromium, until } from '../site/tests/talk/chromium.ts';
 
 type Order = Partial<Record<'open' | 'see' | 'until' | 'type' | 'into', string>>;
+type Tab = {
+  see<T>(expression: string): Promise<T>;
+  type(text: string, into: string): Promise<unknown>;
+};
+type Browser = {
+  complaints: string[];
+  page(address: string): Promise<Tab>;
+  stop(): Promise<void>;
+};
 
-const chromium = await Chromium.start(process.argv[2] ?? '');
-let page: Page | undefined;
+async function chromium(program: string): Promise<Browser> {
+  const browser = await Chromium.start(program);
+  return {
+    complaints: browser.complaints,
+    stop: () => browser.stop(),
+    async page(address) {
+      const page = await browser.page(address);
+      return {
+        see: (expression) => page.see(expression),
+        async type(text, into) {
+          const field = `document.querySelector(${JSON.stringify(into)})`;
+          await page.see(`${field}.focus(); ${field}.select()`);
+          return page.call(text ? 'Input.insertText' : 'Input.dispatchKeyEvent', {
+            ...(text
+              ? { text }
+              : {
+                  type: 'keyDown',
+                  key: 'Delete',
+                  windowsVirtualKeyCode: 46,
+                }),
+          });
+        },
+      };
+    },
+  };
+}
+
+async function playwright(name: string): Promise<Browser> {
+  const all = await import(`${process.env['PLAYWRIGHT'] ?? 'no PLAYWRIGHT'}/index.mjs`);
+  const browser = await all[name].launch();
+  const complaints: string[] = [];
+  const complain = (text: string) => {
+    // A service that is restarting is not there for a moment, as it should be; then the proxy has a
+    // page of its own. The rest is advice Firefox and WebKit give.
+    const isKnown =
+      /websocket|failed to load|connection|networkerror|quirks mode|microtasks|cross-origin isolated/i;
+    if (!isKnown.test(text) || /content.security/i.test(text)) complaints.push(text);
+  };
+  return {
+    complaints,
+    stop: () => browser.close(),
+    async page(address) {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true });
+      const page = await context.newPage();
+      page.on('pageerror', (error: unknown) => complain(String(error)));
+      page.on('console', (said: { type(): string; text(): string }) => {
+        if (['error', 'warning'].includes(said.type())) complain(said.text());
+      });
+      await page.goto(address);
+      return {
+        see: (expression) => page.evaluate(expression),
+        async type(text, into) {
+          const field = page.locator(into).first();
+          await field.fill(text);
+          // Seen in WebKit once in some fifty times: the field keeps what it had.
+          await new Promise((done) => setTimeout(done, 50));
+          if ((await field.inputValue()) === text) return;
+          console.log(`typed again: ${text} into ${into}`);
+          await field.fill(text);
+        },
+      };
+    },
+  };
+}
+
+const kind = process.argv[2] ?? '';
+const browser = await (['firefox', 'webkit'].includes(kind) ? playwright(kind) : chromium(kind));
+let page: Tab | undefined;
 
 async function follow({ open, see, until: wanted, type, into }: Order): Promise<unknown> {
   if (open !== undefined) {
-    page = await chromium.page(open);
+    page = await browser.page(open);
     return null;
   }
   const here = page;
   if (!here) throw new Error('no page is open');
   if (wanted !== undefined) {
     // While a page is being loaded there is nothing to see.
-    const look = () => here.see<unknown>(wanted).then((is) => is || undefined, () => undefined);
+    const look = () =>
+      here.see<unknown>(wanted).then(
+        (is) => is || undefined,
+        () => undefined,
+      );
     try {
-      return await until(wanted, look);
+      return await until(wanted, look, 35);
     } catch (error) {
       throw new Error(`${String(error)}\n${await here.see<string>('document.body.innerText')}`);
     }
   }
-  if (type !== undefined) {
-    const field = `document.querySelector(${JSON.stringify(into)})`;
-    await here.see(`${field}.focus(); ${field}.select()`);
-    return here.call(type ? 'Input.insertText' : 'Input.dispatchKeyEvent', {
-      ...(type ? { text: type } : { type: 'keyDown', key: 'Delete', windowsVirtualKeyCode: 46 }),
-    });
-  }
-  return here.see(see ?? '');
+  return type === undefined ? here.see(see ?? '') : here.type(type, into ?? '');
 }
 
 console.log(JSON.stringify({ is: 'ready' }));
 for await (const line of createInterface({ input: process.stdin })) {
   const answer = await follow(JSON.parse(line) as Order).then(
-    (is) => ({ is, complaints: chromium.complaints.splice(0) }),
+    (is) => ({ is, complaints: browser.complaints.splice(0) }),
     (error: unknown) => ({ failed: String(error) }),
   );
   console.log(JSON.stringify(answer));
 }
-await chromium.stop();
+await browser.stop();

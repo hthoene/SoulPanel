@@ -29,6 +29,8 @@ const REASONS = [
   'here',
   'game',
   'idle',
+  /** The game server stops, or loads the plugin anew. */
+  'stopping',
 ] as const;
 
 /** Why the session is over. `over`: a reason this site does not know. */

@@ -3,7 +3,7 @@
 import './style/door.css';
 import type { ComponentType } from 'react';
 import { details } from './browser.ts';
-import { dropLink, isBack, takeLink, watchLinks } from './link.ts';
+import { dropLink, isBack, nowOpened, takeLink, wasOpened, watchLinks } from './link.ts';
 import { Session } from './session.ts';
 import { browserKey } from './wire/browser-key.ts';
 import { webSocket } from './wire/client.ts';
@@ -21,6 +21,8 @@ const session = new Session({
   details: details(),
   connect: webSocket(service.href),
   over: dropLink,
+  opened: nowOpened,
+  wasOpen: wasOpened(),
 });
 watchLinks();
 

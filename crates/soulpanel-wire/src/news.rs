@@ -84,6 +84,8 @@ pub enum End {
     Game,
     /// Nobody used it for too long.
     Idle,
+    /// The game server stops, or loads the plugin anew.
+    Stopping,
 }
 
 /// Writes a body.

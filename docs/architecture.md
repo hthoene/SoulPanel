@@ -416,7 +416,7 @@ sequenceDiagram
 
 A question that was not answered with yes is kept in the log as well: perhaps somebody else wanted the change.
 
-Open saves stand in `open.jsonl` until their end is known. At the start SoulPanel reads what they wanted, compares through `read`, and closes them in the log.
+Open saves stand in `open.jsonl` before anything else is written, and until their end is known. At the start, when a plugin comes back, and every `sessions.look-seconds` while a page is open, SoulPanel asks the plugin for the `order`, or compares through `read` if it does not know it any more, and closes them in the log. "Saved" is written only for what the plugin says is on its disk.
 
 ### 7.3 Rights
 
@@ -528,6 +528,17 @@ Thrown away or kept, but small: SoulPanel with one session, no roles but operato
 | **T9** | Speed | goals G1 to G13 with 100 made-up plugins and 10,000 rows, on a throttled phone profile |
 
 T1, T2 and T4 come first: if one of them fails, the plan changes.
+
+**Answers so far,** from `scripts/safety.py` with the real plugin, service, server (beta 39), player and browsers. It repeats all of it; a name such as `kills` runs one part.
+
+| | Answer | Tried |
+|---|---|---|
+| **T1** | **yes**, but for a restart of the game server | Chromium, Firefox 162 and WebKit 27 (Playwright's, on Linux), each behind Caddy 2.11 and nginx 1.22 with TLS: code, save, reload, service killed and back, also during a reload. No complaint of the policy, and another server is refused. In the memory of the service and in all logs are neither values nor code nor the secret of a link, only the room. A stop of the game server ends the session, and the page says so; after a crash it says that the connection is lost and what to do. What was typed is there with the new link |
+| **T2** | **yes** | the same link in a second browser before, during and after the use; three waiting and a fourth; three wrong codes; the code typed by another player; questions before the code, bytes nobody sealed, 25 strangers in a row. They heard `code` and `end`, never more |
+| **T4** | **yes** | killed before, in the middle of and after every write, sync, rename and removal of two saves over two plugins (114 points) and at 10 random moments; full disk for a plugin and for SoulPanel's log; file changed by hand; 20 times two saves at once and 20 times a command meanwhile; plugin and SoulPanel switched off during a save; objects made and removed. The full disk is a library that refuses writes, since a container may not mount one |
+| **T5** | **yes** | a client without rules: other fields, pages, plugins, versions, kinds and messages, the secret by reading, sorting and filtering, the same save twice, power beside harmless changes, too long to be seen, or with a yes of its own; a permission plugin that forbids a value, page, plugin, power or the whole panel, before and during a session and while the game asks, with and without telling the server; a session for one page; the player leaves |
+
+Not covered: Safari on a real Apple device, a real full file system, and power failures, where a disk may lose what it has confirmed.
 
 **T9, the website: yes** (Chromium, the real build with the strict policy, the made-up game server with 100 plugins and 10,000 rows; `scripts/speed.sh`). Times are the middle of three rounds on a busy machine, with 45 to 80 programs waiting for 16 threads. Waits (G6) are the longest task in time of the processor, four times as much for the phone, since on the clock they show the load of the machine.
 

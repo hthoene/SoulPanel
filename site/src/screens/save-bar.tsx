@@ -161,7 +161,7 @@ function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome:
           <p key={title}>
             <span className="sp-dot" aria-hidden="true" />
             <span>
-              <strong>{title}: in force, but not on the disk yet.</strong> {text}
+              <strong>{title}</strong> {text}
             </span>
           </p>
         ))}
@@ -169,7 +169,7 @@ function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome:
           <p key={title}>
             <span className="sp-dot" aria-hidden="true" />
             <span>
-              <strong>{title}: not saved.</strong> {text}
+              <strong>{title}</strong> {text}
             </span>
           </p>
         ))}

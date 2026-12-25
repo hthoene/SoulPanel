@@ -8,7 +8,6 @@
   "soulpanel.ask.allow": "allow",
   "soulpanel.ask.hint": "Only agree if you have done this yourself just now.",
   "soulpanel.ask.make": "%s · new: %s",
-  "soulpanel.ask.more": "and %s more",
   "soulpanel.ask.own": "%s asks: %s",
   "soulpanel.ask.refuse": "refuse",
   "soulpanel.ask.remove": "%s · remove: %s",

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/*"]
+members = ["crates/*", "examples/*", "scripts/warden"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,6 +30,8 @@ flate2 = { version = "1.1.11", default-features = false, features = ["rust_backe
 # The outgoing WebSocket of the plugin. Without an async runtime, and with the TLS of SoulKit.
 tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+# Certificates for its tests.
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
 # For the service only, which is a program and no plugin: thousands of connections on one thread, and
 # HTTP read by a library that has met every odd client already.
 tokio = { version = "1.55.0", default-features = false, features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
@@ -80,6 +82,12 @@ strip = "debuginfo"
 [profile.checks]
 inherits = "release"
 lto = "thin"
+
+# Ours are the large ones; with one unit each keeps a single processor busy for most of the build.
+[profile.checks.package.soulpanel]
+codegen-units = 16
+[profile.checks.package.soulpanel-core]
+codegen-units = 16
 
 # For trying a package out: after an edit it is ready in a fraction of the time.
 [profile.trial]

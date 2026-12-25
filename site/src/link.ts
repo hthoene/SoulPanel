@@ -1,6 +1,7 @@
 import { type Link, parseLink } from './wire/link.ts';
 
 const KEPT = 'soulpanel.link';
+const OPENED = 'soulpanel.opened';
 
 /** Addresses of pages begin with `#/`, links of sessions with their version. */
 const isLink = (hash: string) => /^#[^/]/.test(hash);
@@ -16,6 +17,7 @@ export const isBack = (): boolean =>
 export function takeLink(): Link | null | 'damaged' {
   if (isLink(location.hash)) {
     sessionStorage.setItem(KEPT, location.hash.slice(1));
+    sessionStorage.removeItem(OPENED);
     history.replaceState(null, '', '#/');
   }
   const text = sessionStorage.getItem(KEPT);
@@ -28,6 +30,10 @@ export function takeLink(): Link | null | 'damaged' {
 }
 
 export const dropLink = (): void => sessionStorage.removeItem(KEPT);
+
+/** Whether the session of this link was open in this tab, before it was loaded again. */
+export const wasOpened = (): boolean => sessionStorage.getItem(OPENED) !== null;
+export const nowOpened = (): void => sessionStorage.setItem(OPENED, 'yes');
 
 /** A new link opened in the same tab begins a new session. */
 export function watchLinks(): void {

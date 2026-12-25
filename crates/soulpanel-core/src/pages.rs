@@ -791,9 +791,16 @@ impl Desk {
         let mut wanted = List::new(&place.page);
         wanted.count = Some(most);
         wanted.search = text(question, "search").map(str::to_owned);
-        let column = |path: &str| view.columns.iter().any(|column| column.path == path);
+        // Rows that fit a secret, or stand in its order, would tell what it is.
+        let is_open = |path: &str| {
+            view.fields
+                .get(path)
+                .is_some_and(|field| !field.is_secret())
+        };
+        let column =
+            |path: &str| view.columns.iter().any(|column| column.path == path) && is_open(path);
         for (path, value) in map(question, "where").into_iter().flatten() {
-            if !column(path) && !view.fields.contains_key(path) {
+            if !is_open(path) {
                 return Err(hidden());
             }
             wanted.r#where.push(Where::is(path, value.clone()));

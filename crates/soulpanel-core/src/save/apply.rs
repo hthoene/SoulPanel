@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use soulkit::message::{Message, Tone};
-use soulkit_api::panel::{Apply, Changed, Description, End, Order, Outcome, Progress};
+use soulkit_api::panel::{Apply, Changed, Description, End, Outcome, Progress};
 use soulkit_api::sdk;
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
+use soulkit_api::{Fault, Reason, Refused, Value as _};
 
 use super::judge::{Seen, asked_by};
 use super::settle::{Found, wanted};
@@ -29,8 +29,9 @@ const PAUSES: (Duration, Duration) = (Duration::from_millis(50), Duration::from_
 enum Stand {
     /// In force and on the disk.
     Saved,
-    /// In force and not on the disk yet; this one is asked for.
-    InForce(String),
+    /// In force and not on the disk yet; this one is asked for. Why it takes so long, if its plugin
+    /// says so.
+    InForce(String, String),
     /// In force; nobody tries to write it any more, or nobody can say.
     NotSaved(String),
     /// It is at work on it.
@@ -54,11 +55,13 @@ impl Desk {
         self.work(id, "saving", None);
         let mut stands = Vec::new();
         for ((part, seen), order) in parts.iter().zip(seen).zip(orders) {
-            let stand = match self.is_open() {
-                Ok(()) => self.apply(id, part, seen, order),
-                Err(over) => Stand::Refused(over),
+            // The plugins before may have taken their time, and rights can be gone since.
+            let may = self.is_open().and_then(|()| self.judge(part, seen));
+            let stand = match may {
+                Ok(_) => self.apply(id, part, seen, order),
+                Err(no) => Stand::Refused(no),
             };
-            if matches!(stand, Stand::InForce(_)) {
+            if matches!(stand, Stand::InForce(..)) {
                 self.work(id, "in-force", Some(&part.plugin));
             }
             stands.push(stand);
@@ -76,9 +79,13 @@ impl Desk {
             results.push(match stand {
                 Stand::Saved => fields(result(&part.plugin, "saved", "")),
                 Stand::NotSaved(why) => fields(result(&part.plugin, "in-force", why)),
-                Stand::InForce(_) => {
+                Stand::InForce(_, why) => {
                     let text = "It counts, but is not on the disk yet. The plugin goes on trying.";
-                    fields(result(&part.plugin, "in-force", text))
+                    fields(result(
+                        &part.plugin,
+                        "in-force",
+                        format!("{text} {why}").trim_end(),
+                    ))
                 }
                 Stand::Refused(no) => refused(part, &no),
                 Stand::Works(_) | Stand::Unknown => {
@@ -107,7 +114,7 @@ impl Desk {
             );
             let text = match Outcome::<Vec<Changed>>::read(answer) {
                 Ok(Outcome::Done { saved: true, .. }) => return Stand::Saved,
-                Ok(Outcome::Done { .. }) => return Stand::InForce(apply.id),
+                Ok(Outcome::Done { .. }) => return Stand::InForce(apply.id, String::new()),
                 Ok(Outcome::Order(order)) => return Stand::Works(order),
                 Ok(Outcome::Ask(text)) => text,
                 Err(Fault::Refused(no)) => return Stand::Refused(no),
@@ -155,7 +162,7 @@ impl Desk {
     /// Nobody knows what became of it: asks the plugin, or compares. Nothing is sent again.
     fn look_up(&self, part: &Part, seen: &Seen, order: &str) -> Stand {
         if seen.has("order")
-            && let Some(progress) = self.progress(&part.plugin, order)
+            && let Some(progress) = self.shared.progress(&part.plugin, &self.asked(), order)
         {
             return stand(order, progress);
         }
@@ -169,18 +176,8 @@ impl Desk {
                 "It counts. The plugin has not said whether it is on the disk.".to_owned(),
             ),
             // It may still be at work on it.
-            Found::Nothing | Found::Unclear => Stand::Unknown,
+            Found::Nothing | Found::Unclear | Found::Works => Stand::Unknown,
         }
-    }
-
-    /// How far a request is. `None`: its plugin does not know it, or does not answer.
-    fn progress(&self, plugin: &str, order: &str) -> Option<Progress> {
-        let request = self.asked().sign(Order::new(order));
-        let answer = self.ask_once(plugin, "order", request, READING).ok()?;
-        if answer.field("refused").is_some() {
-            return None;
-        }
-        Progress::read(&answer, Unknown::Skipped).ok()
     }
 
     /// Waits until everything is on the disk, or for as long as somebody waits for an answer.
@@ -190,22 +187,23 @@ impl Desk {
         loop {
             let mut is_open = false;
             for ((part, seen), now) in parts.iter().zip(seen).zip(&mut *stands) {
-                let (Stand::InForce(order) | Stand::Works(order)) = &*now else {
+                let (Stand::InForce(order, _) | Stand::Works(order)) = &*now else {
                     continue;
                 };
                 if !seen.has("order") {
                     continue;
                 }
                 let order = order.clone();
-                if let Some(progress) = self.progress(&part.plugin, &order) {
+                let progress = self.shared.progress(&part.plugin, &self.asked(), &order);
+                if let Some(progress) = progress {
                     let next = stand(&order, progress);
                     // What counts already does not become less certain by a question.
-                    let was_in_force = matches!(now, Stand::InForce(_));
+                    let was_in_force = matches!(now, Stand::InForce(..));
                     if !(was_in_force && matches!(next, Stand::Works(_))) {
                         *now = next;
                     }
                 }
-                is_open |= matches!(now, Stand::InForce(_) | Stand::Works(_));
+                is_open |= matches!(now, Stand::InForce(..) | Stand::Works(_));
             }
             if !is_open || Instant::now() >= until || self.shared.is_stopping() {
                 return;
@@ -227,7 +225,9 @@ impl Desk {
         let count = lines.len();
         let (word, says) = match stand {
             Stand::Saved => ("saved", "saved"),
-            Stand::InForce(_) | Stand::NotSaved(_) => ("in-force", "in force, not on the disk yet"),
+            Stand::InForce(..) | Stand::NotSaved(_) => {
+                ("in-force", "in force, not on the disk yet")
+            }
             Stand::Refused(no) if no.reason == Reason::Conflict => {
                 ("conflict", "not changed, somebody else was faster")
             }
@@ -240,24 +240,24 @@ impl Desk {
         };
         let why = match stand {
             Stand::Refused(no) => no.text.clone(),
-            Stand::NotSaved(why) => why.clone(),
+            Stand::InForce(_, why) | Stand::NotSaved(why) => why.clone(),
             _ => String::new(),
         };
         let line = json!({
             "what": "done", "id": id, "order": order, "person": self.owner.name,
-            "browser": self.browser(), "plugin": part.plugin, "result": word,
+            "browser": self.browser(), "plugin": part.plugin, "pages": part.pages(), "result": word,
             "text": format!("{title}: {says}"), "detail": what, "why": why,
         });
         let disk = &self.shared.disk;
         let settings = self.shared.settings.get();
         let written = disk.journal.write(line, crate::now(), &settings.log);
-        // What is not certain is looked up at the next start.
+        // What is not certain is looked up from now on.
         let is_over = matches!(stand, Stand::Saved | Stand::Refused(_));
         let closed = written.and_then(|()| {
             if is_over {
                 disk.opens.close(&[order])
             } else {
-                Ok(())
+                disk.opens.leave(order)
             }
         });
         if let Err(error) = closed {
@@ -266,7 +266,10 @@ impl Desk {
                 .warn(&format!("the log cannot be written: {error}"));
         }
         if settings.messages.saves
-            && matches!(stand, Stand::Saved | Stand::InForce(_) | Stand::NotSaved(_))
+            && matches!(
+                stand,
+                Stand::Saved | Stand::InForce(..) | Stand::NotSaved(_)
+            )
         {
             let key = if matches!(stand, Stand::Saved) {
                 "saves.saved"
@@ -308,7 +311,7 @@ fn stand(order: &str, progress: Progress) -> Stand {
             .answer
             .map(|answer| Outcome::<Data>::read(Ok(answer)))
         {
-            Some(Ok(Outcome::Done { .. })) => Stand::InForce(order.to_owned()),
+            Some(Ok(Outcome::Done { .. })) => Stand::InForce(order.to_owned(), why),
             _ => Stand::Works(order.to_owned()),
         },
         Some(End::Done) => Stand::Saved,

@@ -191,6 +191,47 @@ fn after_a_crash_the_end_of_a_save_is_found_out() {
 }
 
 #[test]
+fn what_is_not_on_the_disk_is_not_called_saved_after_a_reload() {
+    let scene = Scene::new("reload", &[("shop", Way::SavesAfter(3))]);
+    // SoulPanel is switched off and waits no longer, its neighbour goes on.
+    scene.shared.stop();
+    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["in-force"]);
+    let next = Scene::of(&scene.folder, Arc::clone(&scene.town), |_| {});
+    let saved = || next.answer_of(|desk, reply| desk.saved(&data!({ "id": "a" }), reply));
+    assert_eq!(results(&saved()), ["in-force"]);
+    assert_eq!(next.shared.disk.opens.all().unwrap().len(), 1);
+    assert_eq!(results(&saved()), ["saved"]);
+    assert_eq!(next.shared.disk.opens.all().unwrap().len(), 0);
+}
+
+#[test]
+fn a_save_that_comes_to_the_disk_later_is_closed_in_the_log() {
+    let scene = Scene::new("later", &[("shop", Way::SavesAfter(3))]);
+    scene.shared.stop();
+    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["in-force"]);
+    // One look finds it still open.
+    for left in [1, 0] {
+        scene.desk.refresh();
+        assert_eq!(scene.shared.disk.opens.all().unwrap().len(), left);
+    }
+}
+
+#[test]
+fn a_right_taken_away_while_one_plugin_saves_counts_for_the_next() {
+    let scene = Scene::new("right-between", &[("shop", Way::Fine), ("tent", Way::Fine)]);
+    let right = "soulpanel.edit.tent".to_owned();
+    *scene.town.denied_then.lock().unwrap() = Some(right);
+    let answer = scene.save(&save(
+        "a",
+        vec![set("shop", "price", 20, "1"), set("tent", "price", 20, "1")],
+    ));
+    assert_eq!(results(&answer), ["saved", "refused"]);
+    assert_eq!(applied(&scene, "tent"), 0);
+}
+
+#[test]
 fn out_of_the_game_nothing_is_changed_and_the_reason_is_said() {
     let scene = Scene::new("save-away", &[("shop", Way::Fine)]);
     scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
@@ -266,6 +307,15 @@ fn what_gives_power_needs_a_yes_in_the_game() {
     let answering = reply(&scene, Said::Yes, || {});
     assert_eq!(results(&scene.save(&wanted("b", "op mia", "1"))), ["saved"]);
     answering.join().unwrap();
+    // They leave the game.
+    let answering = reply(&scene, Said::Over, || {});
+    let left = scene.save(&wanted("left", "op tom", "5"));
+    assert_eq!(at(&left, "refused"), &Data::from("not-agreed"));
+    assert!(
+        format!("{left:?}").contains("You left the game"),
+        "{left:?}"
+    );
+    answering.join().unwrap();
     // Gone while the question waited.
     let town = Arc::clone(&scene.town);
     let answering = reply(&scene, Said::Yes, move || {
@@ -277,6 +327,24 @@ fn what_gives_power_needs_a_yes_in_the_game() {
     );
     answering.join().unwrap();
     assert_eq!(applied(&scene, "shop"), 1);
+}
+
+#[test]
+fn nothing_hides_in_the_question() {
+    let scene = Scene::new("whole-question", &[("shop", Way::Fine)]);
+    let long = format!("say hi{}; op mia", " ".repeat(300));
+    let answering = reply(&scene, Said::No, || {});
+    scene.save(&save("a", vec![set("shop", "command", long, "1")]));
+    answering.join().unwrap();
+    assert!(format!("{:?}", scene.town.told.lock().unwrap()).contains("op mia"));
+    // What nobody could read there is not asked.
+    let longer = format!("say hi{}; op mia", " ".repeat(1000));
+    let answer = scene.save(&save("b", vec![set("shop", "command", longer, "1")]));
+    assert_eq!(results(&answer), ["refused"]);
+    let many = (0..21).map(|_| set("shop", "command", "op mia", "1"));
+    let answer = scene.save(&save("c", many.collect()));
+    assert_eq!(at(&answer, "refused"), &Data::from("limit"));
+    assert_eq!(applied(&scene, "shop"), 0);
 }
 
 #[test]
