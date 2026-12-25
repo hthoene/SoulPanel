@@ -1,0 +1,70 @@
+//! What is needed from the game server.
+
+use std::fmt;
+use std::time::Instant;
+
+use soulkit::command::Sender;
+use soulkit::message::Message;
+use soulkit_api::sdk;
+use soulkit_api::sdk::calls::Data;
+
+/// A plugin that offers `<its id>:panel`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    /// Its id.
+    pub plugin: String,
+    /// Its own version.
+    pub version: String,
+    /// The version of the interface.
+    pub api: (u32, u32),
+    /// The functions it has.
+    pub functions: Vec<String>,
+}
+
+/// A question to a plugin.
+#[derive(Clone, Debug)]
+pub struct Ask {
+    /// Its id.
+    pub plugin: String,
+    /// The function of `<plugin>:panel`.
+    pub function: &'static str,
+    /// What it gets.
+    pub request: Data,
+}
+
+/// What the server says of a player who is in the game now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    /// The level as an operator, 0 for none.
+    pub level: u8,
+    /// Of the nodes that were asked for, those that are denied, or of which nobody can say.
+    pub denied: Vec<String>,
+}
+
+/// The game server. Nothing here waits for a tick.
+pub trait Server: fmt::Debug + Send + Sync {
+    /// The plugins that offer pages now, in the order of their ids.
+    fn offers(&self) -> Vec<Offers>;
+
+    /// Asks side by side and waits until this moment at most. What has no answer by then is
+    /// [`Unclear`](sdk::ErrorCode::Unclear). The answers are in the order of the questions.
+    fn call(&self, asks: Vec<Ask>, until: Instant) -> Vec<sdk::Result<Data>>;
+
+    /// What a player may do. `None`: they are not in the game, so nobody can say.
+    fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing>;
+
+    /// Whether a player is an operator and not banned, also while they are not in the game.
+    fn is_operator(&self, player: u128) -> bool;
+
+    /// The name of a player, if the server knows it.
+    fn player_name(&self, player: u128) -> Option<String>;
+
+    /// The name of this server, for the title of the page.
+    fn name(&self) -> String;
+
+    /// Tells somebody something in the game.
+    fn tell(&self, whom: Sender, lines: Vec<Message>);
+
+    /// Writes a line for the operator.
+    fn warn(&self, line: &str);
+}

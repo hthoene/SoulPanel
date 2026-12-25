@@ -1,0 +1,368 @@
+use std::sync::Arc;
+
+use soulkit::command::Sender;
+use soulkit::message::Content;
+use soulkit_api::sdk::calls::Data;
+use soulkit_api::sdk::data;
+
+use super::shop::{SECRET, Way};
+use super::{MIA, Scene, at};
+use crate::ask::Said;
+
+/// A change of one value that had this version.
+fn set(plugin: &str, path: &str, value: impl Into<Data>, version: &str) -> Data {
+    let mut values = std::collections::BTreeMap::new();
+    let value: Data = value.into();
+    values.insert(
+        path.to_owned(),
+        data!({ "value": value, "version": version }),
+    );
+    data!({ "plugin": plugin, "page": "prices", "set": Data::Fields(values) })
+}
+
+fn save(id: &str, changes: Vec<Data>) -> Data {
+    data!({ "ask": "save", "id": id, "changes": changes })
+}
+
+fn results(answer: &Data) -> Vec<String> {
+    let Data::List(all) = at(answer, "plugins") else {
+        panic!("{answer:?}")
+    };
+    let word = |one: &Data| match at(one, "result") {
+        Data::Text(word) => word.clone(),
+        other => panic!("{other:?}"),
+    };
+    all.iter().map(word).collect()
+}
+
+fn price(scene: &Scene, plugin: &str) -> Data {
+    scene.town.shops()[plugin]
+        .value("prices", "", "price")
+        .unwrap()
+}
+
+fn applied(scene: &Scene, plugin: &str) -> usize {
+    scene.town.shops()[plugin].applied.len()
+}
+
+#[test]
+fn two_plugins_are_changed_once_and_the_log_knows_it() {
+    let scene = Scene::new("two", &[("shop", Way::Fine), ("tent", Way::SavesAfter(3))]);
+    scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
+    let wanted = save(
+        "a1",
+        vec![set("shop", "price", 20, "1"), set("tent", "price", 30, "1")],
+    );
+    let answer = scene.save(&wanted);
+    assert_eq!(results(&answer), ["saved", "saved"]);
+    assert_eq!(
+        (price(&scene, "shop"), price(&scene, "tent")),
+        (20.into(), 30.into())
+    );
+    // The same again, by a browser that has lost its connection.
+    assert_eq!(scene.save(&wanted), answer);
+    let saved = scene.answer_of(|desk, reply| desk.saved(&data!({ "id": "a1" }), reply));
+    assert_eq!(saved, answer);
+    assert_eq!((applied(&scene, "shop"), applied(&scene, "tent")), (1, 1));
+    let news = scene.news.lock().unwrap().clone();
+    let steps: Vec<_> = news
+        .iter()
+        .map(|news| (at(news, "news"), at(news, "step")))
+        .collect();
+    let work = Data::from("work");
+    let step = |step: &'static str| Data::from(step);
+    assert_eq!(
+        steps[..3],
+        [
+            (&work, &step("checking")),
+            (&work, &step("saving")),
+            (&work, &step("in-force"))
+        ]
+    );
+    assert_eq!(at(&news[3], "values/price/value"), &Data::from(20));
+    assert!(scene.shared.disk.opens.all().unwrap().is_empty());
+    let log = scene.ask(&data!({ "ask": "log", "count": 8 }));
+    assert_eq!(at(&log, "log/1/detail"), &Data::from("Price: 10 → 20"));
+    let never = scene.answer_of(|desk, reply| desk.saved(&data!({ "id": "b" }), reply));
+    assert_eq!(at(&never, "refused"), &Data::from("not-found"));
+}
+
+#[test]
+fn if_one_refuses_before_nobody_is_changed() {
+    let scene = Scene::new("refused", &[("shop", Way::Fine), ("tent", Way::Fine)]);
+    // 13 is what only the plugin itself can judge.
+    let answer = scene.save(&save(
+        "a",
+        vec![set("shop", "price", 20, "1"), set("tent", "price", 13, "1")],
+    ));
+    assert_eq!(results(&answer), ["refused", "refused"]);
+    assert_eq!(at(&answer, "plugins/1/at/0/change"), &Data::from(1));
+    assert_eq!(
+        at(&answer, "plugins/1/at/0/text"),
+        &Data::from("Thirteen brings bad luck.")
+    );
+    assert_eq!(price(&scene, "shop"), 10.into());
+    // By its description.
+    let answer = scene.save(&save("b", vec![set("shop", "price", 1000, "1")]));
+    assert_eq!(at(&answer, "plugins/0/at/0/path"), &Data::from("price"));
+    // A value there is not.
+    let answer = scene.save(&save("c", vec![set("shop", "cellar", 1, "none")]));
+    assert_eq!(results(&answer), ["refused"]);
+    // Nothing nobody understands goes out.
+    let mut strange = set("shop", "price", 20, "1");
+    let Data::Fields(all) = &mut strange else {
+        unreachable!()
+    };
+    all.insert("dream".into(), 1.into());
+    let answer = scene.save(&save("d", vec![strange]));
+    assert_eq!(at(&answer, "refused"), &Data::from("not-understood"));
+    assert_eq!((applied(&scene, "shop"), applied(&scene, "tent")), (0, 0));
+}
+
+#[test]
+fn a_conflict_brings_what_is_there_now() {
+    let scene = Scene::new("conflict", &[("shop", Way::Fine)]);
+    scene
+        .town
+        .shops()
+        .get_mut("shop")
+        .unwrap()
+        .put("prices", "", &[("price", 33.into())]);
+    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["conflict"]);
+    let place = at(&answer, "plugins/0/at/0");
+    assert_eq!(
+        (at(place, "now/value"), at(place, "path")),
+        (&33.into(), &"price".into())
+    );
+    // Whatever version a page without one names for a removal.
+    let remove = data!({ "plugin": "shop", "page": "animals", "object": "leo", "remove": "none" });
+    assert_eq!(results(&scene.save(&save("b", vec![remove]))), ["conflict"]);
+}
+
+#[test]
+fn a_late_refusal_leaves_the_others_as_they_are() {
+    let scene = Scene::new("late", &[("shop", Way::Fine), ("tent", Way::RefusesLate)]);
+    let answer = scene.save(&save(
+        "a",
+        vec![set("tent", "price", 20, "1"), set("shop", "price", 20, "1")],
+    ));
+    assert_eq!(results(&answer), ["refused", "saved"]);
+    assert_eq!(
+        at(&answer, "plugins/0/text"),
+        &Data::from("the lion sleeps")
+    );
+}
+
+#[test]
+fn what_nobody_answers_is_looked_up_and_never_sent_again() {
+    for (way, result, after) in [
+        (Way::LosesAnswer, "in-force", 20),
+        (Way::Newer, "saved", 20),
+        (Way::HearsNothing, "unknown", 10),
+        (Way::Older, "saved", 20),
+    ] {
+        let scene = Scene::new("unclear", &[("shop", way)]);
+        let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+        assert_eq!(results(&answer), [result], "{way:?}");
+        assert_eq!(
+            (price(&scene, "shop"), applied(&scene, "shop")),
+            (after.into(), 1),
+            "{way:?}"
+        );
+    }
+}
+
+#[test]
+fn after_a_crash_the_end_of_a_save_is_found_out() {
+    for (way, result) in [(Way::LosesAnswer, "saved"), (Way::HearsNothing, "refused")] {
+        let scene = Scene::new("crash", &[("shop", way), ("tent", Way::Fine)]);
+        scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+        assert_eq!(scene.shared.disk.opens.all().unwrap().len(), 1);
+        // The next start knows nothing but its files.
+        let next = Scene::of(&scene.folder, Arc::clone(&scene.town), |_| {});
+        let saved = next.answer_of(|desk, reply| desk.saved(&data!({ "id": "a" }), reply));
+        assert_eq!(results(&saved), [result]);
+        assert!(next.shared.disk.opens.all().unwrap().is_empty());
+        let log = next.ask(&data!({ "ask": "log", "count": 1 }));
+        assert!(format!("{log:?}").contains("The server stopped"), "{log:?}");
+        assert_eq!(applied(&next, "shop"), 1);
+    }
+}
+
+#[test]
+fn out_of_the_game_nothing_is_changed_and_the_reason_is_said() {
+    let scene = Scene::new("save-away", &[("shop", Way::Fine)]);
+    scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
+    *scene.town.is_away.lock().unwrap() = true;
+    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(at(&answer, "refused"), &Data::from("offline"));
+    assert!(format!("{answer:?}").contains("not in the game"));
+    assert_eq!(applied(&scene, "shop"), 0);
+    *scene.town.is_away.lock().unwrap() = false;
+    assert_eq!(
+        results(&scene.save(&save("b", vec![set("shop", "price", 20, "1")]))),
+        ["saved"]
+    );
+}
+
+#[test]
+fn a_right_taken_away_counts_at_the_next_save() {
+    let scene = Scene::new("save-right", &[("shop", Way::Fine)]);
+    scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
+    scene
+        .town
+        .denied
+        .lock()
+        .unwrap()
+        .insert("soulpanel.edit.shop.prices".into());
+    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+    let text = at(&answer, "plugins/0/at/0/text");
+    assert_eq!(
+        text,
+        &Data::from("You may not change this: soulpanel.edit.shop.prices is missing.")
+    );
+    assert_eq!(applied(&scene, "shop"), 0);
+}
+
+/// Answers the question in the game as soon as it is there, after doing something.
+fn reply(
+    scene: &Scene,
+    said: Said,
+    before: impl FnOnce() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    let shared = Arc::clone(&scene.shared);
+    std::thread::spawn(move || {
+        loop {
+            if let [number] = shared.questions.of(MIA)[..] {
+                before();
+                assert!(!shared.questions.say(Sender::Player(8), number, Said::Yes));
+                assert!(shared.questions.say(MIA, number, said));
+                return;
+            }
+            std::thread::yield_now();
+        }
+    })
+}
+
+#[test]
+fn what_gives_power_needs_a_yes_in_the_game() {
+    let scene = Scene::new("power", &[("shop", Way::Fine)]);
+    let wanted = |id: &str, value: &'static str, version| {
+        save(id, vec![set("shop", "command", value, version)])
+    };
+    let answering = reply(&scene, Said::No, || {});
+    assert_eq!(
+        at(&scene.save(&wanted("a", "op mia", "1")), "refused"),
+        &Data::from("not-agreed")
+    );
+    answering.join().unwrap();
+    assert_eq!(applied(&scene, "shop"), 0);
+    let asked = format!("{:?}", scene.town.told.lock().unwrap());
+    assert!(
+        asked.contains("op mia") && asked.contains("say hi"),
+        "{asked}"
+    );
+    let answering = reply(&scene, Said::Yes, || {});
+    assert_eq!(results(&scene.save(&wanted("b", "op mia", "1"))), ["saved"]);
+    answering.join().unwrap();
+    // Gone while the question waited.
+    let town = Arc::clone(&scene.town);
+    let answering = reply(&scene, Said::Yes, move || {
+        *town.is_operator.lock().unwrap() = false
+    });
+    assert!(at(&scene.save(&wanted("c", "op tom", "5")), "refused") != &Data::Null);
+    answering.join().unwrap();
+    assert_eq!(applied(&scene, "shop"), 1);
+}
+
+#[test]
+fn a_plugin_can_want_a_yes_of_its_own() {
+    let scene = Scene::new("own-ask", &[("shop", Way::Asks)]);
+    let answering = reply(&scene, Said::Yes, || {});
+    assert_eq!(
+        results(&scene.save(&save("a", vec![set("shop", "price", 20, "1")]))),
+        ["saved"]
+    );
+    answering.join().unwrap();
+    let ids = scene.town.shops()["shop"].applied.clone();
+    assert!(ids.len() == 2 && ids[0] != ids[1], "{ids:?}");
+}
+
+#[test]
+fn a_secret_is_nowhere_but_in_its_plugin() {
+    let scene = Scene::new("save-secret", &[("shop", Way::Fine)]);
+    let answering = reply(&scene, Said::Yes, || {});
+    let new = "new-password-of-mia";
+    let answer = scene.save(&save("a", vec![set("shop", "password", new, "1")]));
+    answering.join().unwrap();
+    assert_eq!(results(&answer), ["saved"]);
+    let told = scene.town.told.lock().unwrap();
+    let all = format!(
+        "{} {answer:?} {told:?} {:?}",
+        scene.files(),
+        scene.news.lock().unwrap()
+    );
+    assert!(
+        !all.contains(new) && !all.contains(SECRET) && all.contains("\"secrets\":[\"password\"]"),
+        "{all}"
+    );
+}
+
+#[test]
+fn objects_are_made_and_removed() {
+    let scene = Scene::new("objects", &[("shop", Way::Fine)]);
+    let make = data!({ "plugin": "shop", "page": "animals", "object": "ida", "make": data!({ "weight": 5 }) });
+    assert_eq!(results(&scene.save(&save("a", vec![make]))), ["saved"]);
+    let page =
+        scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "animals", "object": "ida" }));
+    assert_eq!(
+        (at(&page, "values/weight/value"), at(&page, "object/title")),
+        (&5.into(), &"ida".into())
+    );
+    let version = at(&page, "version").clone();
+    let remove = data!({ "plugin": "shop", "page": "animals", "object": "ida", "remove": version });
+    assert_eq!(results(&scene.save(&save("b", vec![remove]))), ["saved"]);
+    let news = scene.news.lock().unwrap().clone();
+    assert!(
+        news.iter()
+            .any(|news| at(news, "news") == &Data::from("gone")),
+        "{news:?}"
+    );
+}
+
+#[test]
+fn without_a_log_nothing_is_changed() {
+    let scene = Scene::new("no-log", &[("shop", Way::Fine)]);
+    std::fs::write(scene.folder.join("log"), b"in the way").unwrap();
+    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(at(&answer, "refused"), &Data::from("not-saved"));
+    assert_eq!(applied(&scene, "shop"), 0);
+}
+
+#[test]
+fn settings_can_only_make_a_value_stricter() {
+    let town = Arc::new(super::Town::new(&[("shop", Way::Fine)]));
+    let scene = Scene::of(&soulkit::testing::folder("marks"), town, |settings| {
+        settings.marks.locked = vec!["shop.prices.price".into()];
+        settings.marks.power = vec!["shop.prices.o*".into()];
+    });
+    let page = scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
+    assert_eq!(at(&page, "description/blocks/0/mark"), &Data::from("power"));
+    assert_eq!(
+        at(&page, "description/blocks/1/mark"),
+        &Data::from("locked")
+    );
+    assert_eq!(
+        results(&scene.save(&save("a", vec![set("shop", "price", 20, "1")]))),
+        ["refused"]
+    );
+    let answering = reply(&scene, Said::Yes, || {});
+    assert_eq!(
+        results(&scene.save(&save("b", vec![set("shop", "open", false, "1")]))),
+        ["saved"]
+    );
+    answering.join().unwrap();
+    let told = scene.town.told.lock().unwrap();
+    assert!(matches!(&told[0].content, Content::Key(key, _) if key == "ask.title"));
+}

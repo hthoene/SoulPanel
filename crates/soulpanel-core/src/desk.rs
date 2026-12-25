@@ -1,0 +1,393 @@
+//! What a browser asks and what it is answered. One desk for each session; several questions may be at
+//! work at the same time, each on a thread of its caller.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use soulkit::command::Sender;
+use soulkit_api::panel::{Asked, Asks, Person};
+use soulkit_api::sdk::calls::Data;
+use soulkit_api::sdk::{self, Uuid, data};
+use soulkit_api::{Reason, Refused, Value as _};
+
+use crate::Shared;
+use crate::data::{Answer, Place, count, digest_of, hidden, no_answer, nothing, sent, text};
+use crate::limit::Bucket;
+use crate::pages::Described;
+use crate::rights::{For, Known, Rights};
+use crate::save::Saves;
+use crate::server::Ask;
+use crate::settings::{Operators, fits};
+
+/// How long the plugins have to say which pages they have, all together.
+const DESCRIBING: Duration = Duration::from_secs(1);
+/// How long a plugin has for a page, its values or rows.
+pub const READING: Duration = Duration::from_secs(5);
+/// Lines of the log for the page.
+const MOST_LINES: usize = 100;
+
+/// Who a session belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owner {
+    /// The player, or the console.
+    pub who: Sender,
+    /// Their name.
+    pub name: String,
+}
+
+/// What a session reaches at most.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Scope {
+    /// Only this plugin.
+    pub plugin: Option<String>,
+    /// Only this page of it.
+    pub page: Option<String>,
+}
+
+impl Scope {
+    pub(crate) fn has_plugin(&self, plugin: &str) -> bool {
+        self.plugin.as_deref().is_none_or(|only| only == plugin)
+    }
+
+    pub(crate) fn has(&self, plugin: &str, page: &str) -> bool {
+        self.has_plugin(plugin) && self.page.as_deref().is_none_or(|only| only == page)
+    }
+}
+
+/// Tells the browser something it has not asked for. Does not wait.
+pub type Way = Box<dyn Fn(Data) + Send + Sync>;
+
+/// Answers the questions of one session.
+pub struct Desk {
+    pub(crate) shared: Arc<Shared>,
+    /// The number of the session.
+    pub(crate) number: u32,
+    pub(crate) owner: Owner,
+    pub(crate) scope: Scope,
+    way: Way,
+    state: Mutex<State>,
+    pub(crate) saves: Saves,
+    is_closed: AtomicBool,
+}
+
+/// What a desk remembers.
+#[derive(Debug)]
+pub(crate) struct State {
+    known: Known,
+    /// The public key of the browser and how it calls itself.
+    browser: (Vec<u8>, String),
+    language: Option<String>,
+    /// What somebody looks at.
+    pub open: BTreeSet<Place>,
+    /// What the plugins have said last of their pages.
+    pub plugins: BTreeMap<String, Arc<Described>>,
+    /// Pages as their plugins describe them.
+    pub pages: BTreeMap<(String, String), Data>,
+    /// Values that count after a restart, with what they are called.
+    pub waiting: BTreeMap<(Place, String), String>,
+    pub saves_left: Bucket,
+}
+
+impl fmt::Debug for Desk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Desk({} of {})", self.number, self.owner.name)
+    }
+}
+
+impl Desk {
+    /// A desk nobody sits at yet.
+    pub fn new(shared: Arc<Shared>, number: u32, owner: Owner, scope: Scope, way: Way) -> Self {
+        let saves = f64::from(shared.settings.get().limits.saves_a_minute);
+        Self {
+            shared,
+            number,
+            owner,
+            scope,
+            way,
+            state: Mutex::new(State {
+                known: Known::default(),
+                browser: Default::default(),
+                language: None,
+                open: BTreeSet::new(),
+                plugins: BTreeMap::new(),
+                pages: BTreeMap::new(),
+                waiting: BTreeMap::new(),
+                saves_left: Bucket::new(saves.min(10.0), saves / 60.0, Instant::now()),
+            }),
+            saves: Saves::default(),
+            is_closed: AtomicBool::new(false),
+        }
+    }
+
+    /// Who it belongs to.
+    pub const fn owner(&self) -> &Owner {
+        &self.owner
+    }
+
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A browser sits down at it. Nothing is open there yet.
+    pub fn opened(&self, key: &[u8], browser: &str, language: &str) {
+        let mut state = self.state();
+        state.browser = (key.to_vec(), browser.to_owned());
+        state.language = Some(language.to_owned()).filter(|language| !language.is_empty());
+        state.open.clear();
+    }
+
+    /// Nobody sits at it any more, and with that nobody may do anything. A plugin that is at work on a
+    /// change is not stopped.
+    pub fn close(&self) {
+        self.is_closed.store(true, Ordering::Release);
+    }
+
+    /// Refuses whatever comes after the end of the session.
+    pub(crate) fn is_open(&self) -> Answer<()> {
+        if self.is_closed.load(Ordering::Acquire) {
+            Err(Refused::new(
+                "over".into(),
+                "The session is over. Nothing was changed.",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// How the browser calls itself.
+    pub(crate) fn browser(&self) -> String {
+        self.state().browser.1.clone()
+    }
+
+    pub(crate) fn tell(&self, news: Data) {
+        (self.way)(news);
+    }
+
+    /// Whether its person may do nothing any more, so that it has to end. Asks the server.
+    pub fn has_lost(&self) -> bool {
+        let see = ["soulpanel.see".to_owned()].into();
+        let lost = self.rights(&see, For::Showing, |rights| !rights.may("soulpanel.see"));
+        // Of whoever is not in the game nothing new is known.
+        lost.unwrap_or(false) || self.state().known.has_lost()
+    }
+
+    /// Finds out what the person may do of this and hands it to `then`.
+    pub(crate) fn rights<T>(
+        &self,
+        nodes: &BTreeSet<String>,
+        is_for: For,
+        then: impl FnOnce(&Rights<'_>) -> T,
+    ) -> Answer<T> {
+        self.is_open()?;
+        let Sender::Player(player) = self.owner.who else {
+            return Ok(then(&Rights::all()));
+        };
+        let settings = self.shared.settings.get();
+        let level = match settings.rights.operators {
+            Operators::Admin => settings.rights.operator_level,
+            // Nobody has this one.
+            Operators::None => u8::MAX,
+        };
+        let asked = Known::asked(nodes);
+        let server = &self.shared.server;
+        let standing = server.standing(player, &asked);
+        let is_operator = standing.is_some() || server.is_operator(player);
+        let mut state = self.state();
+        let rights = state
+            .known
+            .take(&asked, standing, level, is_for, || is_operator)?;
+        Ok(then(&rights))
+    }
+
+    /// Who asks, as the plugins are told.
+    pub(crate) fn asked(&self) -> Asked {
+        let by = match self.owner.who {
+            Sender::Player(player) => Person::player(Uuid::from_u128(player), &self.owner.name),
+            _ => Person::new(Asks::Console),
+        };
+        let mut asked = Asked::by(by);
+        asked.language.clone_from(&self.state().language);
+        asked
+    }
+
+    /// Asks one plugin after the other, or several at once.
+    pub(crate) fn call(&self, asks: Vec<Ask>, until: Instant) -> Vec<sdk::Result<Data>> {
+        self.shared.server.call(asks, until)
+    }
+
+    /// Asks a plugin something that changes nothing.
+    pub(crate) fn read(&self, ask: Ask, until: Instant) -> Answer {
+        let plugin = ask.plugin.clone();
+        let answer = self.call(vec![ask], until).pop();
+        self.given(&plugin, answer.unwrap_or_else(|| Err(nothing())))
+    }
+
+    /// What a plugin has answered to something that changes nothing.
+    pub(crate) fn given(&self, plugin: &str, answer: sdk::Result<Data>) -> Answer {
+        match answer {
+            Ok(answer) if answer.field("refused").is_none() => Ok(answer),
+            Ok(refused) => Err(crate::save::refusal(&refused)),
+            Err(error) => match error.code() {
+                sdk::ErrorCode::NotFound | sdk::ErrorCode::Disabled => Err(Refused::new(
+                    Reason::Off,
+                    format!("{plugin} is switched off or does not offer this."),
+                )),
+                sdk::ErrorCode::Unclear | sdk::ErrorCode::Busy => Err(no_answer(plugin)),
+                _ => {
+                    self.shared
+                        .server
+                        .warn(&format!("{plugin} cannot answer the panel: {error}"));
+                    let text = format!("{plugin} has made a mistake. The console says more.");
+                    Err(Refused::new("failed".into(), text))
+                }
+            },
+        }
+    }
+
+    /// Whether a plugin is offered here at all.
+    pub(crate) fn is_offered(&self, plugin: &str) -> bool {
+        self.scope.has_plugin(plugin) && !fits(&self.shared.settings.get().plugins.off, plugin)
+    }
+
+    /// Answers a question, except for `save`, `saved`, `leave`, `drop` and `end`, which the session
+    /// takes. Waits for plugins.
+    pub fn answer(&self, question: &Data) -> Data {
+        let until = Instant::now() + READING;
+        sent(match text(question, "ask").unwrap_or_default() {
+            "start" => self.start(Instant::now() + DESCRIBING),
+            "page" => Place::read(question).and_then(|place| self.page(&place, question, until)),
+            "list" => Place::read(question).and_then(|place| self.list(&place, question, until)),
+            "options" => {
+                Place::read(question).and_then(|place| self.options(&place, question, until))
+            }
+            "find" => Ok(self.find(text(question, "text").unwrap_or_default(), until)),
+            "log" => Ok(self.log(count(question, "count").unwrap_or(8))),
+            // A newer site has asked although we have not named the ability.
+            _ => Err(Refused::new(
+                Reason::NotUnderstood,
+                "SoulPanel on this server is older than this page and does not know this.",
+            )),
+        })
+    }
+
+    /// Nobody looks at this any more.
+    pub fn leave(&self, question: &Data) {
+        if let Ok(place) = Place::read(question) {
+            self.state().open.remove(&place);
+        }
+    }
+
+    /// The key for what the browser keeps: the same for the same person and browser, and of no use to
+    /// anybody who has only the browser.
+    pub(crate) fn keep(&self) -> Answer {
+        let secret = self.shared.disk.secret().map_err(|error| {
+            self.shared
+                .server
+                .warn(&format!("secret.key cannot be used: {error}"));
+            Refused::new("failed".into(), "The console says more.")
+        })?;
+        let who = match self.owner.who {
+            Sender::Player(player) => player.to_be_bytes().to_vec(),
+            _ => Vec::new(),
+        };
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
+        let said = [&digest_of(&self.state().browser.0)[..], &who].concat();
+        Ok(Data::bytes(ring::hmac::sign(&key, &said).as_ref()))
+    }
+
+    /// What was changed last, by this person.
+    fn log(&self, most: usize) -> Data {
+        let lines = self.shared.disk.journal.last(most.min(MOST_LINES), |line| {
+            line["person"] == self.owner.name.as_str() && line["text"].is_string()
+        });
+        let line = |line: serde_json::Value| {
+            let part = |name: &str| line[name].as_str().unwrap_or_default().to_owned();
+            let at = line["at"].as_i64().unwrap_or_default();
+            data!({ "id": part("id"), "at": at, "text": part("text"), "detail": part("detail") })
+        };
+        data!({ "log": lines.into_iter().map(line).collect::<Vec<_>>() })
+    }
+
+    /// Something has changed in a plugin: a page or an object of it, by its event.
+    pub fn changed(&self, plugin: &str, news: &Data) {
+        let Some(page) = text(news, "page") else {
+            return;
+        };
+        let page = Place {
+            plugin: plugin.to_owned(),
+            page: page.to_owned(),
+            object: None,
+        };
+        let object = text(news, "object").map(str::to_owned);
+        let place = Place {
+            object,
+            ..page.clone()
+        };
+        let open = self.state().open.clone();
+        if place.object.is_some() && open.contains(&page) {
+            self.tell(page.with([
+                ("news", "rows".into()),
+                ("paths", Data::List(Vec::new())),
+                ("rows", Data::List(Vec::new())),
+                ("order", true.into()),
+            ]));
+        }
+        if !open.contains(&place) {
+            return;
+        }
+        match self.values(&place, Instant::now() + READING) {
+            Ok(mut values) => {
+                values.push(("news", "changed".into()));
+                self.tell(place.with(values));
+            }
+            Err(refused) if refused.reason == Reason::NotFound && place.object.is_some() => {
+                self.tell(place.with([("news", "gone".into())]));
+            }
+            // The next question gets the truth.
+            Err(_) => {}
+        }
+    }
+
+    /// Plugins have come or gone.
+    pub fn plugins_changed(&self) {
+        let mut state = self.state();
+        state.plugins.clear();
+        state.pages.clear();
+        drop(state);
+        self.tell(data!({ "news": "pages" }));
+    }
+
+    pub(crate) fn ask_of(
+        &self,
+        place: &Place,
+        function: &'static str,
+        request: impl soulkit_api::Value,
+    ) -> Ask {
+        Ask {
+            plugin: place.plugin.clone(),
+            function,
+            request: self.asked().sign(request),
+        }
+    }
+
+    pub(crate) fn known_plugin(&self, plugin: &str) -> Option<Arc<Described>> {
+        self.state().plugins.get(plugin).cloned()
+    }
+
+    /// What is refused if somebody asks for a page outside of what this session reaches.
+    pub(crate) fn within(&self, place: &Place) -> Answer<()> {
+        if self.is_offered(&place.plugin) && self.scope.has(&place.plugin, &place.page) {
+            Ok(())
+        } else {
+            Err(hidden())
+        }
+    }
+}
+
+/// Text as an answer has it.
+pub(crate) fn texts(all: impl IntoIterator<Item = impl Into<String>>) -> Data {
+    Data::List(all.into_iter().map(|one| one.into().into_data()).collect())
+}

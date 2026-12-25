@@ -1,0 +1,124 @@
+//! The only place that touches files, all of them in the plugin's own folder. No function here takes a
+//! path or a name of a file from anybody.
+
+mod journal;
+mod open;
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use ring::rand::{SecureRandom as _, SystemRandom};
+
+pub use journal::Journal;
+pub use open::{Open, Opens};
+
+/// Our files.
+#[derive(Debug)]
+pub struct Disk {
+    folder: PathBuf,
+    /// What was changed: `log/<day>.jsonl`.
+    pub journal: Journal,
+    /// Saves whose end is not known: `open.jsonl`.
+    pub opens: Opens,
+    secret: Mutex<Option<[u8; 32]>>,
+}
+
+impl Disk {
+    /// The files in the folder of the plugin. Nothing is made before it is needed.
+    pub fn new(folder: &Path) -> Self {
+        Self {
+            folder: folder.to_owned(),
+            journal: Journal::new(folder.join("log")),
+            opens: Opens::new(folder.join("open.jsonl")),
+            secret: Mutex::default(),
+        }
+    }
+
+    /// Of `secret.key`: makes the keys for what browsers keep. Without it they lose what was typed
+    /// and not saved, and nothing else.
+    pub fn secret(&self) -> io::Result<[u8; 32]> {
+        let mut known = self.secret.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(secret) = *known {
+            return Ok(secret);
+        }
+        let path = self.folder.join("secret.key");
+        let secret = match fs::read(&path) {
+            Ok(held) => <[u8; 32]>::try_from(held).map_err(|_| {
+                let text = "it has not 32 bytes. Delete it to get a new one";
+                io::Error::new(io::ErrorKind::InvalidData, text)
+            })?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let mut secret = [0; 32];
+                let failed = |_| io::Error::other("the system gives no random numbers");
+                SystemRandom::new().fill(&mut secret).map_err(failed)?;
+                replace(&path, &secret)?;
+                secret
+            }
+            Err(error) => return Err(error),
+        };
+        *known = Some(secret);
+        Ok(secret)
+    }
+}
+
+/// Options for a file that only the user of the server can read, from its first byte on.
+fn private() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+/// Writes a file whole. Whenever the server stops meanwhile, the old one is there or the new one.
+fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(folder)?;
+    let part = path.with_extension("part");
+    match fs::remove_file(&part) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let mut file = private().write(true).create_new(true).open(&part)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&part, path)?;
+    sync_folder(folder)
+}
+
+/// Makes a new name in a folder last. Not every system can.
+fn sync_folder(folder: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        File::open(folder)?.sync_all()
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use soulkit::testing::folder;
+
+    use super::*;
+
+    #[test]
+    fn the_secret_is_made_once_and_a_broken_one_is_kept() {
+        let folder = folder("secret");
+        let first = Disk::new(&folder).secret().unwrap();
+        assert_eq!(Disk::new(&folder).secret().unwrap(), first);
+        let path = folder.join("secret.key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        fs::write(&path, b"short").unwrap();
+        assert!(Disk::new(&folder).secret().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"short");
+    }
+}

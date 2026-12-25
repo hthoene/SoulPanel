@@ -89,6 +89,12 @@ impl Host {
         self.door.inside()
     }
 
+    /// The connection of the browser that is in, while it is there.
+    pub fn at(&self) -> Option<At> {
+        let inside = |(_, state): &&(At, State)| matches!(state, State::Inside(_));
+        self.browsers.iter().find(inside).map(|(at, _)| *at)
+    }
+
     /// The service says that a browser has come.
     pub fn came(&mut self, at: At) -> Vec<Step> {
         // A number that comes twice is a mistake of the service: the old keys must not go on.
