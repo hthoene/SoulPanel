@@ -1,0 +1,9 @@
+# The package description of the native build. `scripts/package.sh` fills in the version.
+id = "shop-visitor"
+name = "Shop-Visitor"
+version = "@version@"
+api = "1.0"
+library = "shop_visitor"
+threading = "concurrent"
+description = "Tries the pages of a plugin on a real server."
+website = "https://github.com/hthoene/SoulPanel"
