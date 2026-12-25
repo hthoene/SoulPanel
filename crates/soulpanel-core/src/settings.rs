@@ -43,7 +43,7 @@ settings! {
     }
 }
 
-/// Who may use SoulPanel because they are an operator.
+/// Who may use the panel because they are an operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operators {
     /// They may do everything, unless a permission plugin says no.

@@ -1,4 +1,4 @@
-//! What decides in SoulPanel, without a server, a connection or a thread of its own.
+//! What decides in the panel, without a server, a connection or a thread of its own.
 //!
 //! - [`Session`]: one link and the browser behind it, from the code to the end,
 //! - [`Desk`]: answers what that browser asks, as far as its person may,

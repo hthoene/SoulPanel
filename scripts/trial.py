@@ -22,6 +22,7 @@ import time
 import zipfile
 
 from project import ROOT, TARGET
+from bundle import DIST
 from server import Server, build, report
 
 PLAYER = TARGET / "player/debug/player"
@@ -146,7 +147,8 @@ class Browser(Program):
     def order(self, **order):
         start = self.say(json.dumps(order))
         answer = json.loads(self.wait_for(lambda line: line.startswith("{") and line, start, 40) or '{"failed": "no answer"}')
-        self.complaints += answer.get("complaints", [])
+        # Chromium also gives advice, such as to put a field for a password into a form.
+        self.complaints += [one for one in answer.get("complaints", []) if '"level":"verbose"' not in one]
         if "failed" in answer:
             raise RuntimeError(answer["failed"])
         return answer.get("is")
@@ -364,6 +366,13 @@ class Trial:
         server.expect("an operator again", "op Mia", "Mia a server op|Nothing changed")
         self.enter("soulpanel shop")
         self.check("a session for one plugin", "zoo" not in browser.text(), browser.text())
+        mia.say("soulpanel end")
+        browser.shows("type this in the game")
+        self.enter()
+        server.expect("a plugin goes", "soulshale plugins disable zoo", "is disabled|disabled")
+        self.check("and its pages with it", browser.shows("1 plugin of"))
+        server.expect("and comes back", "soulshale plugins enable zoo", "is enabled|enabled")
+        self.check("with its pages", browser.shows("2 plugins of"))
         server.expect("the emergency stop", "soulpanel stop", "Everything is ended")
         self.check("ends the page", browser.shows("type this in the game"), browser.text())
         self.hears("nobody gets in", mia.types("soulpanel", "stopped"), "Only the console")
@@ -405,4 +414,4 @@ if __name__ == "__main__":
     if sys.argv[1:]:
         sys.exit(__doc__)
     prepare()
-    Trial(ROOT / "dist/soulpanel.soul", ROOT / "dist/shop.soul", "trial").run()
+    Trial(DIST / "soulpanel.soul", DIST / "shop.soul", "trial").run()

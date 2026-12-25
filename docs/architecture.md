@@ -414,6 +414,8 @@ sequenceDiagram
     P-->>B: SoulGuard: saved, log
 ```
 
+A question that was not answered with yes is kept in the log as well: perhaps somebody else wanted the change.
+
 Open saves stand in `open.jsonl` until their end is known. At the start SoulPanel reads what they wanted, compares through `read`, and closes them in the log.
 
 ### 7.3 Rights
@@ -421,8 +423,9 @@ Open saves stand in `open.jsonl` until their end is known. At the start SoulPane
 - For each session a table: the nodes of all pages, asked with `permission_states` (up to 4,096 nodes in one call [R]) from the plugin down to the pages; those of single fields when a page is opened. Nodes are made from the *description*, not from what the browser says.
 - The event for changed permissions (an empty node means "any" [R]) makes the table anew; a save asks the nodes it needs directly.
 - **Ceiling:** the table at the start is kept as bits; every later one is joined with it by "and".
-- Guests: their role, joined with a table of the inviter. If the inviter is offline: the table from when they left, by the rule of the specification 6.9.
-- Operators: level from `Player::state` in the world of the player [R], taken at the command and renewed with the event for a changed level; for somebody who has left, the remembered level and `OfflinePlayer::is_op` [R].
+- Guests: their role, joined with a table of the inviter. If the inviter is not in the game: nothing can be changed (specification 6.9).
+- Operators: level from `Player::state` in the world of the player [R], taken at the command and renewed with the event for a changed level.
+- **Somebody who is not in the game changes nothing.** What the server said last, joined with `OfflinePlayer::is_op` [R], only decides what the page shows. A save needs an answer of now, and nobody gives one: "not set" and "player unknown" are the same answer (SL2), so both are a no with this reason.
 - Reasons ("who says no") are kept beside the answer, for `/soulpanel test` and the hint in the page.
 
 ### 7.4 Files
@@ -525,6 +528,8 @@ Thrown away or kept, but small: SoulPanel with one session, no roles but operato
 
 T1, T2 and T4 come first: if one of them fails, the plan changes.
 
+**As built (PA5):** a restart of the **game server** ends the session, since `sessions.toml` comes with the session list for several people; a restart of the service does not. Open pages are read again every `sessions.look-seconds`: an event of another plugin can only be subscribed to in `load` by its whole name, so those of plugins that are loaded later are not heard.
+
 ## 12. Work packages
 
 ```mermaid
@@ -569,7 +574,7 @@ None stops the work.
 | | Missing | Needed for | Weight |
 |---|---|---|---|
 | **SL1** | settings and schedule of the server as data | a page for the server. Best as `soulshale:panel` in the same form | middle |
-| **SL2** | whether a permission provider answers for a player who is offline, or cannot tell. Today both are "not set" (`UNDEFINED`) [R] | rights of somebody who has just left the game; Soul2Web has the same problem | low; we remember the last answers |
+| **SL2** | whether a permission provider answers for a player who is offline, or cannot tell. Today both are "not set" (`UNDEFINED`) [R] | rights of somebody who has just left the game; Soul2Web has the same problem | medium: until then nobody can change anything after leaving the game. The last answers only decide what is shown |
 | **SL3** | a call that is given up after a time of our choice; today 30 s | slow plugins (specification 18.4) | low; helpers wait instead |
 
 **SL2, proposal:** `permission_states` with a flag `known`, which adds the answer `UNKNOWN` if the provider does not know the player; providers that do not say anything count as today.

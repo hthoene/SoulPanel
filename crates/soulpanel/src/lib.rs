@@ -1,4 +1,4 @@
-//! SoulPanel: connects what decides (`soulpanel-core`) and the way to the service (`soulpanel-link`)
+//! The panel: connects what decides (`soulpanel-core`) and the way to the service (`soulpanel-link`)
 //! to a Soulshale server.
 //!
 //! One file per command below `commands`; `state` is what they share, `work` the thread of a session,

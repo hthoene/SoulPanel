@@ -1,5 +1,5 @@
-//! The example of SoulPanel: a plugin with a page of settings and one with a table. It knows nothing
-//! of SoulPanel and runs without it. It takes its id from its package, so that a copy with another
+//! The example of a plugin with pages for the panel: a plugin with a page of settings and one with a table. It knows nothing
+//! of the panel and runs without it. It takes its id from its package, so that a copy with another
 //! id is another plugin.
 //!
 //! `shop.rs` holds the values and answers; here is what connects it to the server and the disk.
