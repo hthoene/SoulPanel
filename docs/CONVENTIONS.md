@@ -200,3 +200,8 @@ similar_names = "allow"
 - **Keyboard and touch are equal to the mouse:** targets of 44 px on touch, focus always visible and never lost, every drag has buttons. Pages work at 360 px and in light and dark.
 - **Small first load:** the build fails above the budget in `site/build.mjs`. Heavy blocks are files of their own.
 - `scripts/quick-check.sh` covers the site: formatting, ESLint, types, tests, build and its size.
+
+## The protocol
+
+- **[protocol.md](protocol.md) decides.** A change there changes `crates/soulpanel-wire`, `site/src/wire` and `site/tests/make-vectors.ts` in the same commit. The last one is written from the page and uses nothing of the other two.
+- **Cryptography only from `ring` and WebCrypto.** What they lack is a reason to change the protocol, not to add a library.

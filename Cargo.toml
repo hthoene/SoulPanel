@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+repository = "https://github.com/hthoene/SoulPanel"
+publish = false
+
+[workspace.dependencies]
+soulpanel-wire = { path = "crates/soulpanel-wire" }
+# What all plugins share. It brings the SDK of Soulshale along.
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "70a8f453e060c242d3da16cf5b482237ef7a71fb" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# The bodies of messages. The same encoding, by the same crate, as between plugins.
+ciborium = "0.2.2"
+# All cryptography. The TLS of the outgoing connection uses it as well, so there is only one.
+ring = "0.17.14"
+# Packs what goes to the browser; browsers unpack it by themselves. The implementation in Rust.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+allow_attributes_without_reason = "warn"
+# Pure functions are obvious here; the attribute on each would be clutter.
+must_use_candidate = "allow"
+# Errors are described where they matter, not on every function.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# `shape::ShapeBounds` reads better than `shape::Bounds` at the place of use.
+module_name_repetitions = "allow"
+# Coordinates.
+many_single_char_names = "allow"
+similar_names = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+# The server catches a panic in a callback; aborting would take it down.
+panic = "unwind"
+strip = "debuginfo"
+
+# The packages of scripts/check.sh, never for a release: a fat LTO takes several times as long.
+[profile.checks]
+inherits = "release"
+lto = "thin"
+
+# For trying a package out: after an edit it is ready in a fraction of the time.
+[profile.trial]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

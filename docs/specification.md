@@ -767,7 +767,7 @@ A room is opened only by a game server; a browser can only join one. Defaults, e
 |---|---|
 | Rooms opened from one address | 10 at a time, 60 an hour |
 | Rooms altogether | 5,000 |
-| Browsers in a room | 3 waiting, 1 confirmed |
+| Browsers connected to a room | 8. The game server decides who of them waits (3) and who is in (1): the service cannot tell |
 | Life of a room | without a browser 15 minutes, with an invitation 24 hours, at most 24 hours |
 | Silence | 90 seconds, then the connection ends |
 | Message, rate | 256 kB; 2 MB a second for a room, with bursts |

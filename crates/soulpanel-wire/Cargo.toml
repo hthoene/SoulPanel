@@ -1,0 +1,25 @@
+[package]
+name = "soulpanel-wire"
+description = "What browser, service and game server say to each other: link, key exchange, sealing, frames, limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The browser's side, for tests of whoever talks to one.
+testing = []
+
+[dependencies]
+ciborium.workspace = true
+flate2.workspace = true
+ring.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

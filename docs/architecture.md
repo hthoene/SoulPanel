@@ -1,6 +1,6 @@
 # SoulPanel: architecture plan
 
-Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried.**
+Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3).
 
 | Mark | Meaning |
 |---|---|
@@ -79,11 +79,11 @@ flowchart TD
     others["other plugins"] --> api
 ```
 
-**One repository `SoulPanel`** for plugin, service and site: they speak one protocol and are tested together. The interface for plugins lives in **SoulKit** (`docs/panel.md`, like `docs/tools.md`), because it does not belong to SoulPanel; the crate needs no other. Service and plugin share `soulpanel-wire` only for the outer frame; the service cannot open what is inside.
+**One repository `SoulPanel`** for plugin, service and site: they speak one protocol and are tested together. The interface for plugins lives in **SoulKit** (`docs/panel.md`, like `docs/tools.md`), because it does not belong to SoulPanel; the crate needs no other. The service uses only the envelope of `soulpanel-wire` (`relay`); the service cannot open what is inside.
 
 | Crate | Holds | Knows Soulshale |
 |---|---|---|
-| `soulpanel-wire` | frames, key exchange, sealing, messages; test vectors for the site | no |
+| `soulpanel-wire` | link, key exchange, sealing, frames, the envelope for the service, who may come in; test vectors for the site | no |
 | `soulpanel-core` | sessions, scope, roles, the decision of specification 6.3, questions, saves over several plugins, proposals, log, undo, search. Testable without a server | no |
 | `soulpanel-link` | WebSocket client, reconnecting | no |
 | `soulpanel` | plugin: commands, permissions, calls to other plugins | yes |
@@ -95,37 +95,26 @@ SoulPanel is only native: a sandboxed plugin has no outgoing network [R]. WASM p
 
 ## 3. The connection and its encryption
 
+**[protocol.md](protocol.md) describes it exactly;** here is only what the rest of the plan needs, and why it is so.
+
 ### 3.1 The link
 
-`https://<site>/#1<room><secret><server key>`: version, 16 random bytes that name the room, 16 bytes of secret, 16 bytes of the checksum of the server's key for this session. 65 letters. The part behind `#` is not sent to a server by browsers; the page removes it from the address first.
+`https://<site>/1/#1<room><secret><server key>`: version, 16 bytes that name the room, 16 bytes of secret, 16 bytes of the checksum of the server's key for this session. 65 letters. The part behind `#` is not sent to a server by browsers; the page removes it from the address first and keeps it in `sessionStorage`, so that reloading the tab goes on. Once a browser is in, it is worth nothing without that browser's key.
 
 ### 3.2 Key exchange
 
-The pattern is that of Noise `NKpsk2`: the browser knows the server's key from the link, both know the secret, both add a fresh key. Building blocks, all in browsers and in `ring`: ECDH on P-256, HKDF and SHA-256, AES-256-GCM.
+Both sides make a key for the connection. The server signs with the key the link names, the browser with its lasting one, and the secret goes into the derived keys: TLS 1.3 with a pre-shared key and certificates on both sides, with one fixed choice. All parts are in browsers and in `ring`: ECDH and ECDSA on P-256, HKDF and SHA-256, AES-256-GCM.
 
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant S as SoulPanel
-    B->>S: join room, fresh key eB
-    S->>B: fresh key eS, session key sS
-    Note over B: checksum of sS as in the link?
-    Note over B,S: keys = HKDF(ECDH(eB,eS), ECDH(eB,sS), secret, everything said so far)
-    S->>B: sealed: code, or "known"
-    B->>S: sealed: own lasting key, signed, browser, language, versions
-    Note over S: waits for /soulpanel yes <code>
-    S->>B: sealed: short list
-```
-
-- One key for each direction, a running number as nonce, never repeated; after 2^32 messages or a new connection new keys. A wrong or missing number ends the connection.
-- **The browser's lasting key** is made so that scripts cannot read it out (`extractable: false`) and lies in IndexedDB. It says "the same browser as before", never more: a link is needed as well. After a lost connection it brings the browser back into its session.
-- The code is six random digits, sent only to that browser, after the exchange. So nobody can try keys until a code fits.
+- **Signatures instead of a lasting key for ECDH** (Noise `NKpsk2`, the first plan): `ring` makes ECDH keys for one use only, so a key that serves several browsers and survives a restart would have needed a second library for cryptography. What is protected is the same.
+- **The browser greets first, then the server sends the code.** Only the greeting tells whether the browser is known; and nobody without the secret can take a waiting place.
+- One key for each direction, a running number as nonce that is counted and not sent; new keys with every connection. A message that does not open ends the connection.
+- **The browser's lasting key** is made so that scripts cannot read it out (`extractable: false`) and lies in IndexedDB. It says "the same browser as before", never more: a link is needed as well. Where a browser keeps nothing, a code is needed after each reload.
 - P-256 and not X25519, because every browser has had it for many years; X25519 came to the last of them in 2025.
 - **It is a protocol of our own, though made of known parts.** It is written down with test vectors before the service is built, read by Soulshale, and part of the security review (PA13).
 
 ### 3.3 Room and resuming
 
-The first message of each side names the room, not the address, so that no proxy logs it. The server's side proves with a random token that a room is its own. If the connection breaks, the server comes back with the token; the room waits 60 seconds. For `survive-restart` SoulPanel keeps room, token, own key and the browser's public key in `sessions.toml` (readable for the server's user only), deleted 10 minutes after the start at the latest.
+The first message of each side names the room, not the address, so that no proxy logs it. **The room's name is made from the token** that opens it, so the service has nothing to remember to know its owner, and a room that is gone is opened again under the same name: a restart may take longer than the 60 seconds a room waits, and the service itself may restart. For `survive-restart` SoulPanel keeps token, secret, own key and the browser's public key in `sessions.toml` (readable for the server's user only), deleted 10 minutes after the start at the latest.
 
 ## 4. The interface `<plugin id>:panel`
 
@@ -205,7 +194,7 @@ Rust: SoulKit builds everything (section 8). WASM: the same source, the grant `/
 
 ### 5.1 Form
 
-CBOR, the same encoding as between plugins, so nothing is converted on the game server and large whole numbers stay exact. A frame: number, kind (question, answer, news, piece), question number, packed or not, body. Up to 256 kB; more is divided.
+CBOR, the same encoding as between plugins, so nothing is converted on the game server and large whole numbers stay exact. A frame: kind (question, answer, news, greeting), packed or not, whether more follows, question number, body. Up to 256 KiB sealed; more is divided, up to 1 MiB for a whole body. Files travel as many questions.
 
 ### 5.2 Questions
 
@@ -404,7 +393,7 @@ Image `ghcr.io/hthoene/soulpanel`, tagged with version; a release publishes chec
 
 ### 9.2 Website
 
-TypeScript with React and `@slop2gether/react`, built with esbuild; no router or state library. Parts: connection and sealing (in a worker, so that typing never waits), store of open pages and unsaved changes, frame, **register of blocks** (one folder for each block: component, fallback, test, example), heavy blocks as files of their own.
+TypeScript with React and `@slop2gether/react`, built with esbuild; no router or state library. Parts: connection and sealing (`src/wire`; WebCrypto and unpacking work beside the page by themselves, so no worker is needed), store of open pages and unsaved changes, frame, **register of blocks** (one folder for each block: component, fallback, test, example), heavy blocks as files of their own.
 
 **Missing in the theme, built by us and offered to it:** row with origin of a value (`inherit`), preview for texts of the game, choice of block or item with properties, item grid, map of areas, dragging in trees, number with special value, position. Position and duration are put together from parts that exist.
 

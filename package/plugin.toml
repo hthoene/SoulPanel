@@ -1,0 +1,10 @@
+# The package description. `scripts/package.sh` fills in the version. There is no wasm-plugin.toml:
+# plugins in the sandbox have no outgoing network.
+id = "soulpanel"
+name = "SoulPanel"
+version = "@version@"
+api = "1.0"
+library = "soulpanel"
+threading = "concurrent"
+description = "Set up the plugins of your server in the browser."
+website = "https://github.com/hthoene/SoulPanel"
