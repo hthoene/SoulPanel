@@ -1,6 +1,6 @@
-import { AffixField } from '@slop2gether/react/affix-field';
 import { Checkbox } from '@slop2gether/react/checkbox';
-import { NumberField as Stepper } from '@slop2gether/react/number-field';
+import { NumberField as Input } from '@slop2gether/react/number-field';
+import { getFieldText } from '@slop2gether/theme/components/formatted-field.mjs';
 import { useState } from 'react';
 import type { Field, Value } from '../protocol.ts';
 import { given, number as numberAt, text, shapeOf } from '../read/parts.ts';
@@ -24,8 +24,9 @@ const STEPS = 10_000;
 const isNumber = (value: Value): value is number | bigint =>
   typeof value === 'number' || typeof value === 'bigint';
 
-const written = (value: number | bigint, digits: number) =>
+const written = (value: number | bigint, digits: number, useGrouping = true) =>
   new Intl.NumberFormat('en', {
+    useGrouping,
     minimumFractionDigits: digits,
     maximumFractionDigits: Math.max(digits, 6),
   }).format(value);
@@ -50,71 +51,60 @@ function NumberControl(props: ControlProps<NumberField>) {
   const { field, value, set, id } = props;
   const { from, to, unit, none, noneTitle = 'None', decimals } = field;
   const isNone = none !== undefined && same(value, none);
-  const shown = isNone || value === null ? '' : typeof value === 'number' ? value : textOf(value);
-  const type = (typed: string) =>
-    set(typed.trim() === '' ? (typed ? typed : null) : typedNumber(typed));
+  const [typed, setTyped] = useState<{ readonly text: string; readonly value: Value }>();
+  let shown = isNone || value === null ? '' : textOf(value);
+  if (!isNone && isNumber(value)) shown = written(value, field.digits, false);
+  // While somebody types, 1.0 on the way to 1.05 stays as it is.
+  if (typed && same(typed.value, value)) shown = typed.text;
+  const isLarge = (to ?? Infinity) > STEPS || decimals > 0;
+
+  const input = (
+    <Input
+      {...attributes(props)}
+      lang="en"
+      autoComplete="off"
+      value={shown}
+      min={none === from && from !== undefined ? from + 1 : from}
+      max={to}
+      step={Number(`1e-${decimals}`)}
+      unit={unit}
+      steppers={!isLarge}
+      grouping={isLarge}
+      placeholder={shown === '' ? field.noneTitle : undefined}
+      decreaseLabel={`Decrease ${field.title}`}
+      increaseLabel={`Increase ${field.title}`}
+      // Not onChange: what is no number has the value '', so React sees no change from an empty field.
+      onInput={({ currentTarget }) => {
+        const plain = currentTarget.value;
+        const text = plain || getFieldText(currentTarget);
+        const next = plain ? typedNumber(plain) : text || null;
+        setTyped({ text, value: next });
+        set(next);
+      }}
+      onBlur={() => setTyped(undefined)}
+    />
+  );
+  if (none === undefined) return input;
   return (
     <div className="sp-number">
-      {(to ?? Infinity) > STEPS || decimals ? (
-        <PlainNumber {...props} shown={shown} type={type} />
-      ) : (
-        <Stepper
-          {...attributes(props)}
-          value={shown}
-          min={none === from && from !== undefined ? from + 1 : from}
-          max={to}
-          unit={unit}
-          placeholder={isNone ? noneTitle : undefined}
-          decreaseLabel={`Decrease ${field.title}`}
-          increaseLabel={`Increase ${field.title}`}
-          onChange={(event) => type(event.currentTarget.value)}
+      {input}
+      <label className="sp-check">
+        <Checkbox
+          checked={isNone}
+          aria-describedby={`${id}-title`}
+          onChange={(event) =>
+            set(
+              event.currentTarget.checked
+                ? none
+                : field.default !== undefined && !same(field.default, none)
+                  ? field.default
+                  : Math.max(from ?? 1, 1),
+            )
+          }
         />
-      )}
-      {none !== undefined && (
-        <label className="sp-check">
-          <Checkbox
-            checked={isNone}
-            aria-describedby={`${id}-title`}
-            onChange={(event) =>
-              set(
-                event.currentTarget.checked
-                  ? none
-                  : field.default !== undefined && !same(field.default, none)
-                    ? field.default
-                    : Math.max(from ?? 1, 1),
-              )
-            }
-          />
-          {noneTitle}
-        </label>
-      )}
+        {noneTitle}
+      </label>
     </div>
-  );
-}
-
-/** Shows commas while nobody types in it. */
-function PlainNumber({
-  shown,
-  type,
-  ...props
-}: ControlProps<NumberField> & { shown: string | number; type: (text: string) => void }) {
-  const { decimals, digits, unit, noneTitle } = props.field;
-  const [typing, setTyping] = useState<string>();
-  return (
-    <AffixField
-      {...attributes(props)}
-      inputMode={decimals ? 'decimal' : 'numeric'}
-      autoComplete="off"
-      suffixText={unit}
-      placeholder={shown === '' ? noneTitle : undefined}
-      value={typing ?? (typeof shown === 'number' ? written(shown, digits) : shown)}
-      onFocus={() => setTyping(String(shown))}
-      onBlur={() => setTyping(undefined)}
-      onChange={(event) => {
-        setTyping(event.currentTarget.value);
-        type(event.currentTarget.value);
-      }}
-    />
   );
 }
 

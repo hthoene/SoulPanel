@@ -1,5 +1,6 @@
 import { Card } from '@slop2gether/react/card';
 import { Combobox } from '@slop2gether/react/combobox';
+import { SettingRow } from '@slop2gether/react/setting-row';
 import { useState } from 'react';
 import { anchorOf } from '../fields/use-field.ts';
 import { usePart } from '../panel.ts';
@@ -53,25 +54,24 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
   return (
     <Card id={block.id} className="sp-section" heading={block.title} headingAs="h2">
       {block.help && <p className="sp-help">{block.help}</p>}
-      {shown.length > 0 && (
-        <div className="sp-fields">
-          <Items items={shown} can={can} {...where} bare />
-        </div>
-      )}
-      {can.has('change') && rest.length > 0 && (
-        <div className="sp-add">
-          <label htmlFor={`${block.id}-add`}>Set another {noun.one}</label>
-          <Combobox
-            id={`${block.id}-add`}
-            placeholder={`Search ${rest.length} ${noun.many}`}
-            options={options}
-            searchMode="words"
-            emptyMessage={`There is no such ${noun.one}, or it is already set.`}
-            value=""
-            onValueChange={add}
-          />
-        </div>
-      )}
+      <div className="sp-fields">
+        <Items items={shown} can={can} {...where} bare />
+        {can.has('change') && rest.length > 0 && (
+          <div className="sp-field">
+            <SettingRow label={`Set another ${noun.one}`}>
+              <Combobox
+                id={`${block.id}-add`}
+                placeholder={`Search ${rest.length} ${noun.many}`}
+                options={options}
+                searchMode="words"
+                emptyMessage={`There is no such ${noun.one}, or it is already set.`}
+                value=""
+                onValueChange={add}
+              />
+            </SettingRow>
+          </div>
+        )}
+      </div>
       {!can.has('change') && shown.length === 0 && <p className="sp-help">No {noun.one} is set.</p>}
     </Card>
   );

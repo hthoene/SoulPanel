@@ -35,3 +35,9 @@ export function useField({ place, home, where }: Where, field: Field): FieldStat
 export function anchorOf(place: Place, path: string): string {
   return `field:${keyOf(place, path).replaceAll('\n', ':')}`;
 }
+
+/** What takes the keys in the row of a field. */
+export const controlOf = (id: string): HTMLElement | null | undefined =>
+  document
+    .getElementById(`${id}-row`)
+    ?.querySelector('.s2g-setting-row-control :is(input, textarea, select, button)');

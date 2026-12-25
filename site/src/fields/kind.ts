@@ -12,8 +12,9 @@ export type ControlProps<F extends Field = Field> = {
   /** `names` belong to ids that are new in the value. */
   readonly set: (value: Value, names?: Names) => void;
   readonly id: string;
-  readonly describedBy: string | undefined;
-  readonly invalid: boolean;
+  /** The row sets both. */
+  readonly 'aria-describedby'?: string | undefined;
+  readonly 'aria-invalid'?: boolean | undefined;
 };
 
 /**
@@ -36,8 +37,6 @@ export type FieldKind<F extends Field = Field> = {
   ) => { readonly add: readonly Value[]; readonly take: readonly Value[] };
   /** Is never kept in the browser. */
   readonly secret?: boolean;
-  /** The control names itself; otherwise the title is its label. */
-  readonly named?: (field: F) => boolean;
   /** Needs the whole width, below the text. */
   readonly wide?: boolean;
   /** Missing where the block that owns the field draws it. */
@@ -48,8 +47,10 @@ export type FieldKind<F extends Field = Field> = {
 export const fieldKind = <F extends Field>(kind: FieldKind<F>): FieldKind =>
   kind as unknown as FieldKind;
 
-export const attributes = ({ id, describedBy, invalid }: ControlProps) => ({
-  id,
-  'aria-describedby': describedBy,
-  'aria-invalid': invalid || undefined,
+export const attributes = (
+  props: Pick<ControlProps, 'id' | 'aria-describedby' | 'aria-invalid'>,
+) => ({
+  id: props.id,
+  'aria-describedby': props['aria-describedby'],
+  'aria-invalid': props['aria-invalid'],
 });

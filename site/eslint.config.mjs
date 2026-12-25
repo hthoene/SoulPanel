@@ -28,7 +28,7 @@ export default ts.config(
   },
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/demo/**', 'src/main.tsx'],
+    ignores: ['src/demo/**', 'src/main.ts', 'src/draw.tsx'],
     rules: {
       // The made-up server stands behind the connection; no page may know it.
       'no-restricted-imports': ['error', { patterns: ['**/demo/*'] }],

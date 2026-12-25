@@ -1,5 +1,4 @@
-/* The theme: its base, and only the components the site uses. */
-@import '@slop2gether/theme/base.css';
+/* Everything behind the door: the components of the theme the site uses, and its own. */
 @import '@slop2gether/theme/components/dialog.css';
 @import '@slop2gether/theme/components/card.css';
 @import '@slop2gether/theme/components/empty-state.css';
@@ -14,6 +13,7 @@
 @import '@slop2gether/theme/components/select.css';
 @import '@slop2gether/theme/components/combobox.css';
 @import '@slop2gether/theme/components/form-field.css';
+@import '@slop2gether/theme/components/form-save-bar.css';
 @import '@slop2gether/theme/components/switch.css';
 @import '@slop2gether/theme/components/checkbox.css';
 @import '@slop2gether/theme/components/segmented-control.css';
@@ -39,6 +39,7 @@
 @import '@slop2gether/theme/components/text-link.css';
 @import '@slop2gether/theme/components/toast.css';
 
+@import './shared.css';
 @import './frame.css';
 @import './page.css';
 @import './table.css';

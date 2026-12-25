@@ -1,0 +1,36 @@
+/* What stands at the door and behind it. */
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+.sp-help {
+  margin: 0;
+  max-inline-size: 65ch;
+  color: var(--s2g-text-secondary);
+  text-wrap: pretty;
+}
+
+.sp-icon {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.sp-pulse {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: var(--s2g-radius-pill);
+  background: var(--s2g-accent-text);
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: sp-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes sp-pulse {
+  to {
+    opacity: 0.25;
+  }
+}

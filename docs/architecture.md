@@ -478,6 +478,7 @@ TypeScript with React and `@slop2gether/react`, built with esbuild; no router or
 **Built (PA6):** all of this with settings, objects, tables, an order by hand, a map, summary, conflicts, refusals and the search. The game server is made up (`src/demo/`), but speaks the real protocol, in the browser for trying out and in Node for tests.
 
 - **Unsaved changes** are kept sealed in IndexedDB after each change and come back after reloading, or with the next link of the same person in the same browser. **Secrets are not kept,** not even sealed: the browser asks before the page is closed instead.
+- **The door comes first** (`src/main.ts`): the connection begins before React is there, and what lies behind the code (`src/inside.tsx` and its styles) is fetched while the person types it. Rows of settings and cards of plugins outside the window are not laid out (`content-visibility`).
 - **`check` is not used yet:** the owner checks when saving, and rules that can be told (range, length, words) are checked while typing.
 
 **Missing in the theme, built by us and offered to it:** row with origin of a value (`inherit`), preview for texts of the game, choice of block or item with properties, item grid, map of areas, dragging in trees, number with special value, position. Position and duration are put together from parts that exist.
@@ -527,6 +528,25 @@ Thrown away or kept, but small: SoulPanel with one session, no roles but operato
 | **T9** | Speed | goals G1 to G13 with 100 made-up plugins and 10,000 rows, on a throttled phone profile |
 
 T1, T2 and T4 come first: if one of them fails, the plan changes.
+
+**T9, the website: yes** (Chromium, the real build with the strict policy, the made-up game server with 100 plugins and 10,000 rows; `scripts/speed.sh`). Times are the middle of three rounds on a busy machine, with 45 to 80 programs waiting for 16 threads. Waits (G6) are the longest task in time of the processor, four times as much for the phone, since on the clock they show the load of the machine.
+
+| | Desktop | Phone | Goal | |
+|---|---|---|---|---|
+| **G1** the code | 0.50 s | 1.8 s | 1 s; 3 s | yes |
+| **G2** the start page | 0.16 s | 0.54 s | 0.3 s; 1 s | yes |
+| **G3** a page of 50 settings | 0.22 s | 0.72 s | 0.3 s; 1 s | yes |
+| **G4** the same again, after a reload | 0.17 s | 0.38 to 0.67 s; line and processor together 0.46 s | 0.2 s; 0.6 s | yes, on the phone with little to spare |
+| **G5** table: first page, sorted, searched | 0.14, 0.13, 0.06 s | 0.35, 0.29, 0.07 s | 0.3 s; 0.8 s | yes |
+| **G6** typing; scrolling | 34 ms; 0 ms | 81 ms; 31 ms | 50 ms; 100 ms | yes |
+| **G7** until the start page | 156 kB, of it 85 kB until the code | | 180 kB | yes |
+| **G8** list of 100 plugins | 1.3 kB | | 15 kB | yes |
+| **G9** description of 50 settings; values | 1.1 kB; 0.6 kB | | 8 kB; 2 kB | yes |
+| **G10** 100 rows | 2.3 kB | | 10 kB | yes |
+| **G11** one changed value | 155 bytes | | 512 bytes | yes |
+| **G17** keyboard alone; 360 px | every page and flow, light and dark, in Chromium, Firefox and WebKit | | | yes |
+
+G8 to G10 are of made-up texts, which repeat themselves and so become smaller than real ones. Not tried: dragging rows by touch in Firefox and WebKit (the buttons for it work), and real phones.
 
 **As built (PA5):** a restart of the **game server** ends the session, since `sessions.toml` comes with the session list for several people; a restart of the service does not. Open pages are read again every `sessions.look-seconds`: an event of another plugin can only be subscribed to in `load` by its whole name, so those of plugins that are loaded later are not heard.
 

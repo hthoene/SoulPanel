@@ -896,7 +896,7 @@ One field finds plugins, pages and settings by name, key and explanation, withou
 
 ### 18.8 Goals
 
-Measured by the trial (T9), with **100 plugins** of 5 pages and 50 settings each and **a table of 10,000 rows**. *Phone*: 1.6 Mbit/s, 150 ms there and back, a processor four times slower than the desktop. *Desktop*: 50 Mbit/s, 30 ms. All values are **[A]** until then.
+Measured by the trial (T9), with **100 plugins** of 5 pages and 50 settings each and **a table of 10,000 rows**. *Phone*: 1.6 Mbit/s, 150 ms there and back, a processor four times slower than the desktop. *Desktop*: 50 Mbit/s, 30 ms. All values are **[A]** until then. Measured for the website: architecture 11, T9.
 
 | | | Desktop | Phone |
 |---|---|---|---|
