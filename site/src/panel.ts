@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useSyncExternalStore } from 'react';
 import { blockKinds } from './blocks/register.ts';
+import { arranged, type ByHand, changesFor, placeWords } from './by-hand.ts';
 import { type Connection, NoAnswer } from './connection.ts';
 import { type Draft, type Drafts, orderOf, readDrafts, writeDrafts } from './drafts.ts';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
@@ -7,6 +8,7 @@ import { kindOf, mistake, show } from './fields/register.ts';
 import { moves, undoMove } from './order.ts';
 import {
   type Condition,
+  type Arrangement,
   type Field,
   isField,
   NOT_THERE,
@@ -79,6 +81,8 @@ export type Entry = {
   readonly text?: string;
   /** What the owner has now, if that is not what the change is based on. */
   readonly theirs?: Stamped;
+  /** The same in words, where the value alone says little. */
+  readonly theirWords?: string;
   readonly undo: () => void;
 };
 
@@ -87,7 +91,7 @@ export class Panel {
   #state: State;
   readonly #ears = new Set<() => void>();
   #toasts = 0;
-  #entries: { state: State; list: readonly Entry[] } | undefined;
+  #entries: { state: State; all: readonly Entry[]; told: readonly Entry[] } | undefined;
   /** Pages somebody looks at, with how often they are drawn. */
   readonly #visits = new Map<string, { place: Place; count: number }>();
   /** The drafts this browser had kept are read once. */
@@ -95,6 +99,8 @@ export class Panel {
   #writes = 0;
   /** Those of whole objects, by their place. */
   readonly #versions = new Map<string, string>();
+  /** Tables whose objects are put in order here, by their page. */
+  readonly #byHand = new Map<string, ByHand>();
 
   constructor(connection: Connection) {
     this.connection = connection;
@@ -156,7 +162,7 @@ export class Panel {
         this.#seen(news.place, news.version);
         break;
       case 'rows':
-        this.#takeRows(news.place, news.rows);
+        this.takeRows(news.place, news.rows);
         break;
       case 'gone':
         this.#page(news.place, { state: 'gone' });
@@ -234,6 +240,7 @@ export class Panel {
     );
     const drop = new Set(old.slice(0, -KEPT_PAGES));
     if (!drop.size) return;
+    for (const key of drop) this.#byHand.delete(key);
     const pages = Object.fromEntries(
       Object.entries(this.#state.pages).filter(([key]) => !drop.has(key)),
     );
@@ -260,7 +267,7 @@ export class Panel {
       this.#fit(place, answer);
       this.#take(place, new Map([...this.#absent(place), ...answer.values]));
       for (const { rows } of answer.rows.values()) {
-        this.#takeRows(place, rows);
+        this.takeRows(place, rows);
       }
       this.#seen(place, answer.version);
       this.#page(place, { state: 'ready', answer });
@@ -295,7 +302,9 @@ export class Panel {
         drafts.set(key, draft);
         continue;
       }
-      const field = fields.get(path) ?? [...fields.values()].find(({ was }) => was.includes(path));
+      // What was moved in a table is described where one of its objects is.
+      const all = draft.move ? fieldsOf(answer, draft.place) : fields;
+      const field = all.get(path) ?? [...all.values()].find(({ was }) => was.includes(path));
       const { lost: _, ...rest } = draft;
       if (field === draft.field && draft.lost === undefined) drafts.set(key, draft);
       else if (field) drafts.set(keyOf(draft.place, field.path), { ...rest, field });
@@ -322,10 +331,14 @@ export class Panel {
   }
 
   /** Cells without a version only show something, such as names: they are no values of the object. */
-  #takeRows(place: Place, rows: readonly Row[]): void {
+  takeRows(place: Place, rows: readonly Row[]): void {
     for (const { id, cells, version } of rows) {
       const object = { ...place, object: id };
-      this.#take(object, new Map([...cells].filter(([, cell]) => cell.version !== UNKNOWN)));
+      const known = this.#state.values[keyOf(object)];
+      // What is known already may say more, such as who has changed it.
+      const isNews = ([path, { version: own }]: [string, Stamped]) =>
+        own !== UNKNOWN && known?.get(path)?.version !== own;
+      this.#take(object, new Map([...cells].filter(isNews)));
       this.#seen(object, version);
     }
   }
@@ -385,12 +398,14 @@ export class Panel {
   }
 
   /** Notes a change. One that leads back to the present value is none. */
-  change(change: Pick<Draft, 'place' | 'home' | 'where' | 'field' | 'value' | 'names'>): void {
+  change(
+    change: Pick<Draft, 'place' | 'home' | 'where' | 'field' | 'value' | 'names' | 'move'>,
+  ): void {
     this.#set({ drafts: this.#with(this.#state.drafts, change), outcome: undefined });
   }
 
   #with(drafts: Drafts, change: Parameters<Panel['change']>[0]): Drafts {
-    const { place, home, where, field, value } = change;
+    const { place, home, where, field, value, move } = change;
     const key = keyOf(place, field.path);
     const next = new Map(drafts);
     const before = next.get(key);
@@ -401,23 +416,91 @@ export class Panel {
       const version = before?.version ?? now?.version ?? NOT_THERE;
       const names: Names = new Map([...(before?.names ?? []), ...(change.names ?? [])]);
       const isNamed = names.size > 0 && { names };
-      next.set(key, { place, home, where, field, value, was, version, ...isNamed });
+      next.set(key, {
+        place,
+        home,
+        where,
+        field,
+        value,
+        was,
+        version,
+        ...isNamed,
+        ...(move && { move }),
+      });
     }
     return next;
   }
 
-  /** Several changes at once, with one way back for all. */
-  changeAll(list: readonly Parameters<Panel['change']>[0][], text: string): void {
+  /** Several changes at once, with one way back for all if there is something to say. */
+  changeAll(list: readonly Parameters<Panel['change']>[0][], text?: string): void {
     const { drafts } = this.#state;
     const next = list.reduce((all, change) => this.#with(all, change), drafts);
     this.#set({ drafts: next, outcome: undefined });
-    this.toast(text, () => this.#set({ drafts }));
+    if (text !== undefined) this.toast(text, () => this.#set({ drafts }));
+  }
+
+  /** A table says what is in it, so that a single move can be undone from anywhere. */
+  knows(list: ByHand): void {
+    this.#byHand.set(keyOf(list.place), list);
+  }
+
+  /** Puts the objects of a table in another order. Gives the reason if that is not possible. */
+  arrange(
+    list: ByHand,
+    next: Arrangement,
+    ids: readonly string[],
+    text?: string,
+  ): string | undefined {
+    this.knows(list);
+    const changes = changesFor(list, this.#state, next, ids);
+    if (typeof changes === 'string') return changes;
+    this.changeAll(changes, text);
+    return undefined;
+  }
+
+  /** The changes of one object that belong to the same move. */
+  #moveOf(key: string): readonly string[] {
+    const draft = this.#state.drafts.get(key);
+    if (!draft?.move || draft.move.kind === 'shifted') return [key];
+    const place = keyOf(draft.place);
+    return [...this.#state.drafts].flatMap(([other, { place: at, move }]) =>
+      move && move.kind !== 'shifted' && keyOf(at) === place ? [other] : [],
+    );
+  }
+
+  /** Puts an object back where it was, and leaves the other moves. */
+  #undoMove(key: string): void {
+    const { drafts } = this.#state;
+    const draft = drafts.get(key);
+    if (!draft) return;
+    const { home, place } = draft;
+    const { object = '' } = place;
+    const list = this.#byHand.get(keyOf(home));
+    if (list?.rows.some(({ id }) => id === object)) {
+      const { before, after } = arranged(list, this.#state);
+      if (this.arrange(list, undoMove(before, after, object), []) === undefined) return;
+    }
+    const own = new Set(this.#moveOf(key));
+    const others = [...drafts].filter(
+      ([other, { move, home: at }]) => move && !own.has(other) && keyOf(at) === keyOf(home),
+    );
+    const isAlone = !others.some(([, { move }]) => move?.kind !== 'shifted');
+    // Without the table nobody knows which numbers made room for which move.
+    const isTangled = others.some(([, { move }]) => move?.kind === 'shifted');
+    const gone = new Set([...own, ...(isTangled ? others.map(([other]) => other) : [])]);
+    this.#set({
+      drafts: new Map([...drafts].filter(([other]) => !gone.has(other))),
+      outcome: undefined,
+    });
+    if (isTangled && !isAlone) {
+      this.toast('All moves in this list are undone', () => this.#set({ drafts }));
+    }
   }
 
   undo(key: string): void {
     const drafts = new Map(this.#state.drafts);
     const draft = drafts.get(key);
-    drafts.delete(key);
+    for (const one of this.#moveOf(key)) drafts.delete(one);
     if (draft?.field.path === NEW) {
       // The order may already name the new object.
       const { object } = draft.place;
@@ -438,11 +521,12 @@ export class Panel {
 
   /** The person has seen the present value and wants theirs all the same. */
   keepMine(key: string): void {
-    const draft = this.#state.drafts.get(key);
-    const now = draft && this.#state.values[keyOf(draft.place)]?.get(draft.field.path);
-    if (!draft || !now) return;
     const drafts = new Map(this.#state.drafts);
-    drafts.set(key, { ...draft, was: now.value, version: now.version });
+    for (const one of this.#moveOf(key)) {
+      const draft = drafts.get(one);
+      const now = draft && this.#state.values[keyOf(draft.place)]?.get(draft.field.path);
+      if (now) drafts.set(one, { ...draft, was: now.value, version: now.version });
+    }
     this.#set({ drafts });
   }
 
@@ -481,21 +565,77 @@ export class Panel {
    * as nothing in it is different, so that only its row is drawn again.
    */
   entries(): readonly Entry[] {
-    if (this.#entries?.state === this.#state) return this.#entries.list;
-    const before = new Map(this.#entries?.list.map((entry) => [entry.key, entry]));
-    const next = [...this.#state.drafts]
+    return this.#listed().told;
+  }
+
+  /** The change of one value, whatever else belongs to it. */
+  entry(key: string): Entry | undefined {
+    return this.#listed().all.find((entry) => entry.key === key);
+  }
+
+  /** How many objects of a plugin get another number only to make room for those that were moved. */
+  shifted(plugin: string): number {
+    const { all, told } = this.#listed();
+    const seen = new Set(told.map(({ key }) => key));
+    return all.filter(
+      ({ key, draft: { place, move } }) =>
+        move?.kind === 'shifted' && place.plugin === plugin && !seen.has(key),
+    ).length;
+  }
+
+  #listed() {
+    if (this.#entries?.state === this.#state) return this.#entries;
+    const all = [...this.#state.drafts]
       // What the values of others hide is kept, but neither shown nor sent.
-      .filter(([, { field, place }]) => this.isShown(field, place))
-      .flatMap(([key, draft]) => this.#entriesOf(key, draft))
-      .map((entry) => {
-        const old = before.get(entry.key);
-        return old && isSame(old, entry) ? old : entry;
-      });
-    const known = this.#entries?.list ?? [];
-    const isOld = known.length === next.length && next.every((entry, i) => entry === known[i]);
-    const list = isOld ? known : next;
-    this.#entries = { state: this.#state, list };
-    return list;
+      .filter(([, { field, place, move }]) => move !== undefined || this.isShown(field, place))
+      .flatMap(([key, draft]) => this.#entriesOf(key, draft));
+    const known = this.#entries;
+    this.#entries = {
+      state: this.#state,
+      all: steady(known?.all, all),
+      told: steady(known?.told, this.#told(all)),
+    };
+    return this.#entries;
+  }
+
+  /** A move is one change for people, whatever values it needs. */
+  #told(all: readonly Entry[]): readonly Entry[] {
+    if (!all.some(({ draft }) => draft.move)) return all;
+    const leads = new Map(
+      all.flatMap((entry) =>
+        entry.draft.move?.kind === 'moved' ? [[keyOf(entry.draft.place), entry]] : [],
+      ),
+    );
+    const groups = new Map(
+      all.flatMap((entry) =>
+        entry.draft.move?.kind === 'group' ? [[keyOf(entry.draft.place), entry]] : [],
+      ),
+    );
+    return all.flatMap((entry): Entry[] => {
+      const { move, place, home } = entry.draft;
+      if (move?.kind === 'shifted') return entry.issue ? [entry] : [];
+      if (move?.kind === 'group') return leads.has(keyOf(place)) ? [] : [entry];
+      if (move?.kind !== 'moved') return [entry];
+      const { issue, text, theirs } = entry.issue ? entry : (groups.get(keyOf(place)) ?? entry);
+      const list = this.#byHand.get(keyOf(home));
+      const now = theirs && list && arranged(list, this.#state);
+      return [
+        {
+          ...entry,
+          title: 'Place',
+          was: move.was,
+          now: move.now,
+          ...(issue && { issue }),
+          ...(text !== undefined && { text }),
+          ...(theirs && {
+            theirs,
+            theirWords: now
+              ? placeWords(list, now, now.before, place.object ?? '')
+              : 'another place',
+          }),
+        },
+      ];
+    });
   }
 
   #entriesOf(key: string, draft: Draft): Entry[] {
@@ -509,7 +649,7 @@ export class Panel {
       title: field.title,
       was: kind?.secret ? (now?.isSet ? 'set' : 'not set') : show(field, was, names),
       now: show(field, value, names),
-      undo: () => this.undo(key),
+      undo: () => (draft.move ? this.#undoMove(key) : this.undo(key)),
       ...this.#issue(draft, now),
     };
     if (isOrder(field)) {
@@ -588,10 +728,9 @@ export class Panel {
 
   /** Saves everything that can be saved. What may not be changed any more stays as it is. */
   async save(): Promise<void> {
-    const entries = this.entries();
     const sendable = new Set(
-      entries
-        .filter(({ issue }) => issue !== 'locked' && issue !== 'gone')
+      this.#listed()
+        .all.filter(({ issue }) => issue !== 'locked' && issue !== 'gone')
         .map(({ draft }) => draft),
     );
     const sent = new Map([...this.#state.drafts].filter(([, draft]) => sendable.has(draft)));
@@ -709,6 +848,12 @@ export class Panel {
         const saved = { ...known.get(field.path), value: draft.value, version: UNKNOWN };
         values[keyOf(place)] = new Map([...known, [field.path, saved]]);
       }
+      const shown = values[keyOf(place)]?.get(field.path);
+      if (draft.move && loaded.has(keyOf(draft.home)) && !same(shown?.value ?? null, draft.value)) {
+        // Only the first rows came with the page. The table asks for the others.
+        const saved = { value: draft.value, version: shown?.version ?? UNKNOWN };
+        values[keyOf(place)] = new Map([...(values[keyOf(place)] ?? []), [field.path, saved]]);
+      }
       if (!present) continue;
       if (!typed.has(key)) drafts.delete(key);
       else if (!kindOf(field)?.join) {
@@ -729,6 +874,16 @@ export class Panel {
   }
 }
 
+/** The same objects as long as nothing in them is different. */
+function steady(known: readonly Entry[] = [], next: readonly Entry[]): readonly Entry[] {
+  const before = new Map(known.map((entry) => [entry.key, entry]));
+  const all = next.map((entry) => {
+    const old = before.get(entry.key);
+    return old && isSame(old, entry) ? old : entry;
+  });
+  return known.length === all.length && all.every((entry, i) => entry === known[i]) ? known : all;
+}
+
 const isSame = (a: Entry, b: Entry): boolean =>
   a.draft === b.draft &&
   a.title === b.title &&
@@ -736,6 +891,7 @@ const isSame = (a: Entry, b: Entry): boolean =>
   a.now === b.now &&
   a.issue === b.issue &&
   a.text === b.text &&
+  a.theirWords === b.theirWords &&
   a.theirs === b.theirs;
 
 const known = new WeakMap<object, ReadonlyMap<string, Field>>();
@@ -759,7 +915,7 @@ export function fieldsOf({ page }: PageAnswer, { object }: Place): ReadonlyMap<s
 
 function whyLocked({ can }: PageAnswer, field: Field): string | undefined {
   if (field.missing) return `You may not change this any more. Missing right: ${field.missing}`;
-  if (field.mark === 'locked') return 'This can only be changed in its file.';
+  if (field.mark === 'locked') return 'This can only be changed in its file or in the game.';
   if (field.kind === 'unknown') return 'This needs a newer SoulPanel site.';
   const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : 'change';
   return can.has(verb) ? undefined : 'You may not change this any more.';
@@ -791,6 +947,6 @@ export function useEntry(key: string): Entry | undefined {
   const panel = usePanel();
   return useSyncExternalStore(
     panel.subscribe,
-    useCallback(() => panel.entries().find((entry) => entry.key === key), [panel, key]),
+    useCallback(() => panel.entry(key), [panel, key]),
   );
 }

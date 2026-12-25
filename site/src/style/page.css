@@ -160,6 +160,10 @@
       inline-size: 100%;
       max-inline-size: 100%;
     }
+
+    & .s2g-setting-row-control {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
@@ -469,4 +473,47 @@
     fill: var(--s2g-text-muted);
     font-size: 9px;
   }
+}
+
+.sp-area {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--s2g-space-4);
+  max-inline-size: 40rem;
+
+  /* What is no pair of corners takes a line of its own. */
+  & > :not(fieldset, [data-half]) {
+    grid-column: 1 / -1;
+  }
+
+  & > code {
+    overflow-wrap: anywhere;
+  }
+
+  & > .s2g-button {
+    justify-self: start;
+  }
+
+  & .s2g-text-field,
+  & .s2g-textarea {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+}
+
+.sp-part {
+  display: grid;
+  gap: var(--s2g-space-1);
+  min-inline-size: 0;
+
+  & > span {
+    color: var(--s2g-text-secondary);
+    font-size: var(--s2g-font-size-sm);
+  }
+}
+
+.sp-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2g-space-2);
 }

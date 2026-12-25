@@ -56,7 +56,9 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
         {now.state}
       </span>
     ),
-    field.mark === 'locked' && <span key="locked">Can only be changed in its file</span>,
+    field.mark === 'locked' && (
+      <span key="locked">Can only be changed in its file or in the game</span>
+    ),
     // Whoever may not change it anyway gains nothing by a newer site.
     !kind && !isBarred && (
       <span key="unknown">Needs a newer SoulPanel site to be changed here</span>
@@ -147,7 +149,7 @@ export function Conflict({
   /** Its buttons are gone then, and somebody at the keyboard needs a new place. */
   readonly after: () => void;
 }) {
-  const { draft, theirs, text, now, title } = entry;
+  const { draft, theirs, theirWords, text, now, title } = entry;
   const decide = (choose: () => void) => {
     choose();
     after();
@@ -168,7 +170,7 @@ export function Conflict({
           <dd>
             {theirs?.isSet !== undefined && kindOf(draft.field)?.secret
               ? 'Another one'
-              : show(draft.field, theirs?.value, theirs?.names)}
+              : (theirWords ?? show(draft.field, theirs?.value, theirs?.names))}
           </dd>
           <Button onClick={() => decide(take)}>Take theirs</Button>
         </div>

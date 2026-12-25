@@ -1,7 +1,8 @@
-import type { Block, Field, Noun } from '../protocol.ts';
+import type { Block, Field, Noun, Sort } from '../protocol.ts';
 import { isField } from '../protocol.ts';
 import { readItem } from '../read/page.ts';
-import { flag, given, maps, readNoun, shapeOf, text, texts } from '../read/parts.ts';
+import { flag, given, map, maps, readNoun, shapeOf, text, texts } from '../read/parts.ts';
+import type { Fields } from '../wire/news.ts';
 import { blockKind, heavy } from './kind.ts';
 
 export type Column = {
@@ -19,14 +20,31 @@ export type TableBlock = Block & {
   readonly columns: readonly Column[];
   /** The paths of values it can be narrowed by. */
   readonly filters: readonly string[];
+  /** How the owner sorts it if nobody says otherwise. */
+  readonly sort: readonly Sort[];
+  /**
+   * People put the objects in order: the path of the number, and of the value whose groups have an
+   * order of their own.
+   */
+  readonly order?: { readonly path: string; readonly within?: string };
   /** What to do while there is nothing. */
   readonly empty?: string;
 };
+
+function readOrder(from: Fields | undefined): TableBlock['order'] {
+  const path = from && text(from, 'path');
+  if (!from || path === undefined) return undefined;
+  return { path, ...given({ within: text(from, 'within') }) };
+}
 
 /** Objects of a plugin, which searches, sorts and filters itself. */
 export const table = blockKind<TableBlock>({
   read: (raw, base) => ({
     ...base,
+    sort: maps(raw, 'sort').flatMap((one) => {
+      const path = text(one, 'path');
+      return path === undefined ? [] : [{ path, down: flag(one, 'down') }];
+    }),
     noun: readNoun(raw, 'noun', { one: 'entry', many: 'entries' }),
     columns: maps(raw, 'columns').flatMap((column) => {
       const field = readItem({ ...column, kind: 'field' });
@@ -42,7 +60,7 @@ export const table = blockKind<TableBlock>({
       ];
     }),
     filters: texts(raw, 'filters'),
-    ...given({ empty: text(raw, 'empty') }),
+    ...given({ empty: text(raw, 'empty'), order: readOrder(map(raw, 'order')) }),
   }),
   ...heavy(() => import('./table-view.tsx')),
 });

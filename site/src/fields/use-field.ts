@@ -41,3 +41,6 @@ export const controlOf = (id: string): HTMLElement | null | undefined =>
   document
     .getElementById(`${id}-row`)
     ?.querySelector('.s2g-setting-row-control :is(input, textarea, select, button)');
+
+/** The id of the handle that moves an object in its table. */
+export const gripId = (object: string): string => `grip:${object}`;

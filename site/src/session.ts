@@ -348,7 +348,7 @@ export class Session implements Connection {
   }
 
   async list(place: Place, block: string, query: Query, signal: AbortSignal): Promise<Rows> {
-    const { search, where, sort, descending, page, size } = query;
+    const { search, where, sort, page, size } = query;
     return readRows(
       await this.#ask(
         {
@@ -359,7 +359,9 @@ export class Session implements Connection {
           count: size,
           ...(search && { search }),
           ...(Object.keys(where).length > 0 && { where }),
-          ...(sort && { sort: { by: sort, down: descending } }),
+          ...(sort.length > 0 && {
+            sort: sort.map(({ path, down }) => ({ path, ...(down && { down }) })),
+          }),
         },
         { signal },
       ),

@@ -7,23 +7,43 @@ import { SearchField } from '@slop2gether/react/search-field';
 import { Select } from '@slop2gether/react/select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NoAnswer } from '../connection.ts';
+import type { ByHand } from '../by-hand.ts';
+import { groupKey } from '../by-hand.ts';
+import type { NumberField } from '../fields/number.tsx';
 import { kindOf, show } from '../fields/register.ts';
-import { readOptions, shapeOf } from '../read/parts.ts';
-import { fieldsOf, type State, usePanel, usePart } from '../panel.ts';
-import type { Field, Noun, Option, Place, Query, Row, Rows, Value } from '../protocol.ts';
+import { TextButton } from '../fields/row.tsx';
+import { at, readOptions, shapeOf } from '../read/parts.ts';
+import { fieldsOf, usePanel, usePart } from '../panel.ts';
+import type {
+  Field,
+  Noun,
+  Option,
+  Place,
+  Query,
+  Row,
+  Rows,
+  Sort,
+  Value,
+  Verb,
+} from '../protocol.ts';
+import { UNKNOWN } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
-import { count, keyOf, nameOf, numbers, textOf } from '../values.ts';
+import { count, keyOf, numbers } from '../values.ts';
+import { ByHandRows, sizeOf, useArranged } from './by-hand-rows.tsx';
 import { Shape } from './shape.tsx';
 import type { BlockProps } from './kind.ts';
+import { focusVisited, Line } from './table-row.tsx';
 import type { Column, TableBlock } from './table.ts';
 
 const SIZE = 25;
+/** So many objects are fetched at once, and at most, for an order people give. */
+const ALL_AT_ONCE = 100;
+const MOST_BY_HAND = 500;
 const NO_FIELDS: ReadonlyMap<string, Field> = new Map();
 
 /** What was there last, so that Back shows the list at once and where it was left. */
 const seen = new Map<string, Rows>();
 const MOST_SEEN = 20;
-let visited: string | undefined;
 
 /** `first`: the rows that had come with the page when it was asked. */
 type Answer = {
@@ -66,6 +86,12 @@ function readFilters({ filters, columns }: TableBlock, fields: ReadonlyMap<strin
   });
 }
 
+/** The columns in the address, the first one counts most. `down` names those from the end. */
+function sortsOf(query: URLSearchParams): readonly Sort[] {
+  const down = query.getAll('down');
+  return query.getAll('sort').map((path) => ({ path, down: down.includes(path) }));
+}
+
 function readQuery(query: URLSearchParams, filters: readonly Filter[]): Query {
   return {
     search: query.get('search') ?? '',
@@ -75,16 +101,62 @@ function readQuery(query: URLSearchParams, filters: readonly Filter[]): Query {
         return chosen ? [[path, chosen.is]] : [];
       }),
     ),
-    sort: query.get('sort') ?? '',
-    descending: query.get('down') === '1',
+    sort: sortsOf(query),
     page: Math.max(1, Number(query.get('page')) || 1),
     size: SIZE,
   };
 }
 
-/** Objects of a plugin. The plugin searches, sorts and filters; the address keeps what was asked. */
-export default function Table({ block, place }: BlockProps<TableBlock>) {
+type Movable = Pick<ByHand, 'number' | 'within' | 'groups'>;
+
+/** The values that make up the order, if this person may change them. */
+function readMovable(
+  { order }: TableBlock,
+  fields: ReadonlyMap<string, Field>,
+  can: ReadonlySet<Verb>,
+): Movable | undefined {
+  if (!order || !can.has('change')) return undefined;
+  const number = fields.get(order.path);
+  const within = order.within === undefined ? undefined : fields.get(order.within);
+  const isOpen = (field: Field | undefined): field is Field =>
+    field !== undefined &&
+    field.missing === undefined &&
+    field.mark !== 'locked' &&
+    kindOf(field)?.Control !== undefined;
+  if (!isOpen(number) || number.kind !== 'number') return undefined;
+  if (order.within === undefined) return { number: number as NumberField, groups: [] };
+  if (!isOpen(within)) return undefined;
+  const { kind, shape } = shapeOf(within.raw);
+  const groups = kind === 'word' ? readOptions(shape, 'words') : [];
+  return { number: number as NumberField, within, groups };
+}
+
+const NO_GROUPS: readonly Option[] = [];
+
+/**
+ * Groups that come and go, such as categories: the owner proposes them for the value of any object,
+ * with their names, also those in which nothing stands yet.
+ */
+function useGroups(movable: Movable | undefined, place: Place, object: string | undefined) {
   const { connection } = usePanel();
+  const [groups, setGroups] = useState(NO_GROUPS);
+  const path =
+    movable?.within && at(movable.within.raw, 'options') ? movable.within.path : undefined;
+  useEffect(() => {
+    if (path === undefined || object === undefined) return;
+    const abort = new AbortController();
+    connection.options({ ...place, object }, path, '', abort.signal).then(setGroups, () => {
+      // Those in which something stands are known without it.
+    });
+    return () => abort.abort();
+  }, [connection, place, path, object]);
+  return groups;
+}
+
+/** Objects of a plugin. The plugin searches, sorts and filters; the address keeps what was asked. */
+export default function Table({ block, place, can }: BlockProps<TableBlock>) {
+  const panel = usePanel();
+  const { connection } = panel;
   const { query: address } = useRoute();
   const search = useRef<HTMLInputElement>(null);
   const [answer, setAnswer] = useState<Answer>();
@@ -96,17 +168,31 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
     return page?.state === 'ready' ? fieldsOf(page.answer, { ...place, object: '' }) : NO_FIELDS;
   });
   const filters = useMemo(() => readFilters(block, fields), [block, fields]);
-  const key = `${keyOf(place)}\n${block.id}?${address.toString()}`;
   const asked = readQuery(address, filters);
   // The first rows come with the page, so that nobody waits twice.
   const first = usePart((state) => {
     const page = state.pages[keyOf(place)];
     return page?.state === 'ready' ? page.answer.rows.get(block.id) : undefined;
   });
-  const known = isFirst(asked) ? first : undefined;
+  const movable = useMemo(() => readMovable(block, fields, can), [block, fields, can]);
+  const [isLong, setLong] = useState(false);
+  const { order } = block;
+  const group = order?.within === undefined ? undefined : asked.where[order.within];
+  const isOwnOrder =
+    !asked.search &&
+    !asked.sort.length &&
+    Object.keys(asked.where).every((path) => path === order?.within);
+  const isTooLong = isLong || (first?.total ?? 0) > MOST_BY_HAND;
+  // Then all objects are here at once, and a group is chosen among them.
+  const byHand = movable !== undefined && isOwnOrder && !isTooLong;
+  const key = `${keyOf(place)}\n${block.id}?${byHand ? '*' : address.toString()}`;
+  const known = byHand || isFirst(asked) ? first : undefined;
   // An answer from before the page was loaded again is an old one.
   const present = answer?.key === key && answer.first === first ? answer : undefined;
-  const base = present?.rows ?? known ?? seen.get(key) ?? answer?.rows;
+  // All of them from a moment ago are better than the first ones of now.
+  const before = answer?.key === key ? answer.rows : seen.get(key);
+  const whole = byHand && first?.more ? before : undefined;
+  const base = present?.rows ?? whole ?? known ?? seen.get(key) ?? answer?.rows;
   const error = present?.error;
   const waiting = !present && !known;
 
@@ -145,14 +231,29 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
   );
 
   useEffect(() => {
-    const query = readQuery(address, filters);
     // `attempt` is somebody who wants it anew.
-    if (isFirst(query) && first && !attempt) return;
+    if (first && !attempt && (byHand ? !first.more : isFirst(asked))) return;
     const abort = new AbortController();
+    const list = (query: Query) => connection.list(place, block.id, query, abort.signal);
+    const all = async (): Promise<Rows | null> => {
+      const rows: Row[] = [];
+      for (let page = 1; rows.length < MOST_BY_HAND; page++) {
+        const next = await list({ search: '', where: {}, sort: [], page, size: ALL_AT_ONCE });
+        rows.push(...next.rows);
+        if (!next.more || !next.rows.length) return { ...next, rows, more: false };
+      }
+      return null;
+    };
     const timer = setTimeout(
       () => {
-        connection.list(place, block.id, query, abort.signal).then(
+        (byHand ? all() : list(asked)).then(
           (next) => {
+            if (abort.signal.aborted) return;
+            if (!next) {
+              setLong(true);
+              return;
+            }
+            if (byHand) panel.takeRows(place, next.rows);
             remember(key, next);
             setAnswer({ key, first, rows: next });
           },
@@ -164,7 +265,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
         );
       },
       // Only typing has to wait for the next letter.
-      query.search ? 200 : 0,
+      asked.search ? 200 : 0,
     );
     return () => {
       clearTimeout(timer);
@@ -174,16 +275,14 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
   }, [key, connection, attempt, first]);
 
   useEffect(() => {
-    if (!rows || visited === undefined) return;
-    document.getElementById(linkId(visited))?.focus();
-    visited = undefined;
+    if (rows) focusVisited();
   }, [rows]);
 
-  function ask(changes: Readonly<Record<string, string>>) {
+  function ask(changes: Readonly<Record<string, string | readonly string[]>>) {
     const next = new URLSearchParams(address);
     for (const [name, value] of Object.entries({ page: '', ...changes })) {
-      if (value) next.set(name, value);
-      else next.delete(name);
+      next.delete(name);
+      for (const one of [value].flat()) if (one) next.append(name, one);
     }
     replace(addressOf(place, next));
   }
@@ -192,6 +291,33 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
     replace(addressOf(place));
     search.current?.focus();
   }
+
+  // The owner may sort it by itself; the headings say so as well.
+  const sorts = asked.sort.length || byHand ? asked.sort : block.sort;
+  const isReady = byHand && rows !== undefined && !rows.more;
+  const isVersioned =
+    rows?.rows.every(({ cells }) =>
+      [order?.path, order?.within].every(
+        (path) => path === undefined || (cells.get(path)?.version ?? UNKNOWN) !== UNKNOWN,
+      ),
+    ) ?? false;
+  const offered = useGroups(isReady ? movable : undefined, place, rows?.rows[0]?.id);
+  const list = useMemo<ByHand | undefined>(
+    () =>
+      byHand && isVersioned && rows
+        ? {
+            ...movable,
+            groups: [...movable.groups, ...offered],
+            place,
+            noun: block.noun,
+            rows: rows.rows,
+          }
+        : undefined,
+    [byHand, isVersioned, rows, movable, offered, place, block],
+  );
+  const arranged = useArranged(list);
+  const only = group === undefined ? undefined : groupKey(group);
+  const shown = arranged ? sizeOf(arranged.after, only) : (rows?.rows.length ?? 0);
 
   const narrowed = Boolean(asked.search) || Object.keys(asked.where).length > 0;
   const { noun } = block;
@@ -220,8 +346,33 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
             ))}
           </Select>
         ))}
-        <p role="status">{rows && howMany(rows, asked, noun, narrowed)}</p>
+        <p role="status">
+          {rows &&
+            (arranged && only !== undefined
+              ? howMany({ ...rows, total: shown, all: rows.rows.length }, asked, noun, true)
+              : howMany(rows, asked, noun, narrowed))}
+        </p>
       </div>
+      {movable && shown > 0 && isVersioned && (
+        <Moving
+          noun={noun}
+          number={movable.number}
+          state={
+            isTooLong && isOwnOrder ? 'long' : isReady ? 'ready' : byHand ? 'loading' : 'other'
+          }
+          why={whyNot(asked, sorts, block, filters)}
+          onBack={() =>
+            ask({
+              ...Object.fromEntries(
+                filters.flatMap(({ path }) => (path === order?.within ? [] : [[path, '']])),
+              ),
+              search: '',
+              sort: '',
+              down: '',
+            })
+          }
+        />
+      )}
       {error && (
         <Notice variant="error" label="No answer">
           <p>{error}</p>
@@ -235,7 +386,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
         </Notice>
       )}
       {!rows && !error && <Shape />}
-      {rows?.rows.length === 0 && asked.page === 1 && (
+      {rows && shown === 0 && asked.page === 1 && (
         <EmptyState
           heading={narrowed ? `No ${noun.one} fits` : `No ${noun.many} yet`}
           description={
@@ -246,26 +397,57 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
           action={narrowed && <Button onClick={clear}>Clear search and filters</Button>}
         />
       )}
-      {rows && (rows.rows.length > 0 || asked.page > 1) && (
+      {rows && (shown > 0 || asked.page > 1) && (
         <>
           <div aria-busy={waiting} className="sp-table-rows">
-            <DataTable caption={noun.many} compact>
+            <DataTable caption={noun.many} compact className={arranged && 'sp-by-hand'}>
               <thead>
                 <tr>
+                  {arranged && (
+                    <th scope="col" className="sp-grip-cell">
+                      <span className="sp-hidden">Move</span>
+                    </th>
+                  )}
                   <th scope="col">{noun.one.charAt(0).toUpperCase() + noun.one.slice(1)}</th>
                   {block.columns.map((column) => (
-                    <Head key={column.field.path} column={column} query={asked} ask={ask} />
+                    <Head
+                      key={column.field.path}
+                      column={column}
+                      sorts={sorts}
+                      onSort={(next) =>
+                        ask({
+                          sort: next.map(({ path }) => path),
+                          down: next.filter(({ down }) => down).map(({ path }) => path),
+                        })
+                      }
+                    />
                   ))}
+                  {arranged && (
+                    <th scope="col" className="sp-menu-cell">
+                      <span className="sp-hidden">More</span>
+                    </th>
+                  )}
                 </tr>
               </thead>
-              <tbody>
-                {rows.rows.map((row) => (
-                  <Line key={row.id} row={row} columns={block.columns} place={place} />
-                ))}
-              </tbody>
+              {arranged && list ? (
+                <ByHandRows
+                  list={list}
+                  now={arranged}
+                  rows={rows.rows}
+                  columns={block.columns}
+                  only={only}
+                  ready={isReady}
+                />
+              ) : (
+                <tbody>
+                  {rows.rows.map((row) => (
+                    <Line key={row.id} row={row} columns={block.columns} place={place} />
+                  ))}
+                </tbody>
+              )}
             </DataTable>
           </div>
-          {pageCount(rows, asked) > 1 && (
+          {!byHand && pageCount(rows, asked) > 1 && (
             <Pagination
               aria-label={`Pages of ${noun.many}`}
               page={asked.page}
@@ -281,7 +463,62 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
 
 /** The question whose answer comes with the page. */
 const isFirst = ({ search, where, sort, page }: Query): boolean =>
-  !search && !sort && page === 1 && !Object.keys(where).length;
+  !search && !sort.length && page === 1 && !Object.keys(where).length;
+
+/** What keeps the objects from being moved. */
+function whyNot(
+  { search, where }: Query,
+  sorts: readonly Sort[],
+  { columns, order }: TableBlock,
+  filters: readonly Filter[],
+): string {
+  if (search) return 'This is only what the search has found.';
+  const filter = filters.find(({ path }) => path !== order?.within && where[path] !== undefined);
+  if (filter) return `Only some are shown, by ${filter.title}.`;
+  const names = sorts.map(
+    ({ path }) => columns.find(({ field }) => field.path === path)?.field.title ?? path,
+  );
+  return `Sorted by ${names.join(', then ')}.`;
+}
+
+/** Whether objects can be moved, and what to do if not. Always one line, so that nothing jumps. */
+function Moving({
+  noun,
+  number,
+  state,
+  why,
+  onBack,
+}: {
+  readonly noun: Noun;
+  readonly number: Field;
+  readonly state: 'ready' | 'loading' | 'long' | 'other';
+  readonly why: string;
+  readonly onBack: () => void;
+}) {
+  if (state === 'other') {
+    return (
+      <p className="sp-help sp-moving">
+        {`${why} To move ${noun.many},`}{' '}
+        <TextButton label={`Show ${noun.many} in their own order`} onClick={onBack}>
+          show their own order
+        </TextButton>
+      </p>
+    );
+  }
+  return (
+    <p className="sp-help sp-moving">
+      {state === 'loading' && `Fetching all ${noun.many}, so that they can be moved …`}
+      {state === 'long' &&
+        `More than ${numbers.format(MOST_BY_HAND)} ${noun.many} cannot be moved here. Change “${number.title}” of one instead.`}
+      {state === 'ready' && (
+        <>
+          Drag a row by its handle to move it.
+          <span className="sp-keys"> Or press ↑ or ↓ on the handle.</span>
+        </>
+      )}
+    </p>
+  );
+}
 
 /** Without a total only the next page is known. */
 const pageCount = ({ total, more }: Rows, { page, size }: Query): number =>
@@ -299,14 +536,16 @@ function howMany({ rows, total, all, more }: Rows, asked: Query, noun: Noun, nar
 
 function Head({
   column: { field, unit, numeric, sort, narrow },
-  query,
-  ask,
+  sorts,
+  onSort,
 }: {
   readonly column: Column;
-  readonly query: Query;
-  readonly ask: (changes: Readonly<Record<string, string>>) => void;
+  /** What the list is sorted by. */
+  readonly sorts: readonly Sort[];
+  readonly onSort: (sorts: readonly Sort[]) => void;
 }) {
   const { path, title } = field;
+  const withShift = useRef(false);
   const shared = { 'data-numeric': numeric ? '' : undefined, 'data-wide': narrow ? undefined : '' };
   if (!sort) {
     return (
@@ -316,75 +555,35 @@ function Head({
       </th>
     );
   }
+  const index = sorts.findIndex((one) => one.path === path);
+  const own = sorts[index];
+  const hint = sorts.some((one) => one.path !== path) ? '. With Shift in addition' : '';
+  const others = () => (withShift.current ? sorts.filter((one) => one.path !== path) : []);
   return (
     <SortableHeader
       {...shared}
-      direction={query.sort === path ? (query.descending ? 'descending' : 'ascending') : undefined}
-      onSortChange={(direction) => ask({ sort: path, down: direction === 'descending' ? '1' : '' })}
-      onSortClear={() => ask({ sort: '', down: '' })}
+      direction={own && (own.down ? 'descending' : 'ascending')}
+      title={hint && 'Hold Shift to sort by this in addition'}
+      sortHints={{
+        ascending: `Sort ascending${hint}`,
+        descending: `Sort descending${hint}`,
+        clear: `Do not sort by this${hint && '. With Shift the others stay'}`,
+      }}
+      onClickCapture={(event) => (withShift.current = event.shiftKey)}
+      onSortChange={(direction) => {
+        const next = { path, down: direction === 'descending' };
+        if (!withShift.current) onSort([next]);
+        else onSort(own ? sorts.map((one) => (one === own ? next : one)) : [...sorts, next]);
+      }}
+      onSortClear={() => onSort(others())}
     >
       {title}
+      {own && sorts.length > 1 && (
+        <span className="sp-sort-place">
+          <span className="sp-hidden">, number </span>
+          {index + 1}
+        </span>
+      )}
     </SortableHeader>
   );
-}
-
-function cell({ cells }: Row, { field }: Column): string {
-  const { value = null, names } = cells.get(field.path) ?? {};
-  if (value === null || value === '') return '';
-  if (typeof value === 'number' || typeof value === 'bigint') return value.toLocaleString('en');
-  if (kindOf(field)) return show(field, value, names);
-  if (Array.isArray(value)) {
-    return (value as readonly Value[]).map((one) => nameOf(textOf(one), names)).join(', ');
-  }
-  return nameOf(textOf(value), names);
-}
-
-const linkId = (id: string) => `row:${id}`;
-
-function Line({
-  row,
-  columns,
-  place,
-}: {
-  readonly row: Row;
-  readonly columns: readonly Column[];
-  readonly place: Place;
-}) {
-  const unsaved = usePart((state) => isDrafted(state, { ...place, object: row.id }));
-  const more = columns.filter(({ narrow }) => !narrow);
-  return (
-    <tr className="sp-link-row">
-      <th scope="row">
-        <a
-          id={linkId(row.id)}
-          href={addressOf({ ...place, object: row.id })}
-          onClick={() => (visited = row.id)}
-        >
-          {row.title}
-        </a>
-        {unsaved && <span className="sp-unsaved"> Not saved yet</span>}
-        <span className="sp-narrow">
-          {more
-            .slice(0, 2)
-            .map((column) => cell(row, column))
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
-      </th>
-      {columns.map((column) => (
-        <td
-          key={column.field.path}
-          data-numeric={column.numeric ? '' : undefined}
-          data-wide={column.narrow ? undefined : ''}
-        >
-          {cell(row, column)}
-        </td>
-      ))}
-    </tr>
-  );
-}
-
-function isDrafted({ drafts }: State, place: Place): boolean {
-  const prefix = `${keyOf(place)}\n`;
-  return [...drafts.keys()].some((key) => key.startsWith(prefix));
 }

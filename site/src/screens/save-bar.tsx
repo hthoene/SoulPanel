@@ -3,7 +3,7 @@ import { FormSaveBar } from '@slop2gether/react/form-save-bar';
 import { IconButton } from '@slop2gether/react/icon-button';
 import { useEffect, useState } from 'react';
 import { Conflict } from '../fields/row.tsx';
-import { anchorOf, controlOf } from '../fields/use-field.ts';
+import { anchorOf, controlOf, gripId } from '../fields/use-field.ts';
 import { isOrder } from '../fields/objects.ts';
 import { CheckIcon, UndoIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
@@ -16,7 +16,13 @@ import { ChangeList } from './changes.tsx';
 const CHANGES = { one: 'change', many: 'changes' };
 
 /** Leads to the field of a change and puts the focus into it. */
-export function showField({ draft: { place, home, field } }: Pick<Entry, 'draft'>): void {
+export function showField({ draft: { place, home, field, move } }: Pick<Entry, 'draft'>): void {
+  if (move) {
+    // It was moved in its table, so it is looked at there.
+    go(addressOf(home));
+    requestAnimationFrame(() => document.getElementById(gripId(place.object ?? ''))?.focus());
+    return;
+  }
   const path = isOrder(field) || field.path.startsWith('@') ? '' : field.path;
   const query = new URLSearchParams(path && { at: path });
   go(addressOf(home, query));
@@ -187,7 +193,9 @@ function Summary({
   const open = entries.filter(({ issue }) => issue === 'conflict' || issue === 'mistake');
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone');
   const ready = entries.length - stuck.length;
-  const power = entries.some(({ draft }) => draft.field.mark === 'power');
+  const power = usePart(({ drafts }) =>
+    [...drafts.values()].some(({ field }) => field.mark === 'power'),
+  );
 
   return (
     <Modal

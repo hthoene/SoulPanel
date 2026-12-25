@@ -37,6 +37,7 @@ import {
   soulguardSettings,
   souledit,
 } from './pages.ts';
+import { stallFields, stalls, stallsPage } from './stalls.ts';
 
 /** What somebody trying the site can switch on. It stays until it is switched off. */
 export type Situation = 'offline' | 'slow' | 'silent' | 'empty' | 'look' | 'many' | 'newer';
@@ -73,6 +74,7 @@ const TITLES: Readonly<Record<string, string>> = {
 };
 const ITEMS: Place = { plugin: 'shop', page: 'items' };
 const REGIONS: Place = { plugin: 'soulguard', page: 'regions' };
+const STALLS: Place = { plugin: 'shop', page: 'stalls' };
 const NEWER: Place = { plugin: 'timekeeper', page: 'hours' };
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -108,6 +110,11 @@ function fresh(): Data {
       regionFields.map(({ path }) => [path, { value: own[path] ?? null }]),
     );
   });
+  for (const { id, values: own } of stalls) {
+    values[keyOf({ ...STALLS, object: id })] = Object.fromEntries(
+      Object.entries(own).map(([path, value]) => [path, { value }]),
+    );
+  }
   values[keyOf(NEWER)] = Object.fromEntries(
     Object.entries(newerValues).map(([path, value]) => [path, { value }]),
   );
@@ -174,7 +181,12 @@ export class MadeUpServer {
   private constructor(memory: Memory) {
     this.#memory = memory;
     const kept = memory.read();
-    this.#data = kept ? (JSON.parse(kept) as Data) : fresh();
+    this.#data = fresh();
+    if (kept) {
+      const data = JSON.parse(kept) as Data;
+      // Kept by an older demo, it knows nothing of new pages.
+      this.#data = { ...data, values: { ...this.#data.values, ...data.values } };
+    }
   }
 
   static async start(memory: Memory): Promise<MadeUpServer> {
@@ -305,6 +317,11 @@ export class MadeUpServer {
       const rows = this.#regionRows().filter(({ id }) => id === place.object);
       this.host.tell({ news: 'rows', ...placeFields(page), ...tableOf(rows, REGION_COLUMNS) });
     }
+    if (this.#open.has(keyOf(STALLS)) && place.page === STALLS.page && place.object) {
+      const rows = this.#stallRows().filter(({ id }) => id === place.object);
+      const table = tableOf(rows, STALL_COLUMNS, true);
+      this.host.tell({ news: 'rows', ...placeFields(page), ...table });
+    }
   }
 
   #log(name: string, what: string, detail: string): void {
@@ -365,6 +382,25 @@ export class MadeUpServer {
     return regions.filter(({ id }) => !this.#data.gone.includes(id));
   }
 
+  #stalls() {
+    return this.on.has('empty') ? [] : stalls.filter(({ id }) => !this.#data.gone.includes(id));
+  }
+
+  /** As people have put them: by street, and there by their number. */
+  #stallRows(): readonly TableRow[] {
+    const rows = this.#stalls().map(({ id, name }) => {
+      const own = this.#data.values[keyOf({ ...STALLS, object: id })] ?? {};
+      const cells = STALL_COLUMNS.map((path) => [path, own[path]?.value ?? null] as const);
+      return { id, cells: { name, ...Object.fromEntries(cells) } };
+    });
+    const places = new Map<Cbor, number>(
+      ['food', 'tools', 'blocks', 'rare', 'seasonal'].map((street, index) => [street, index]),
+    );
+    const rank = ({ cells }: TableRow) =>
+      (places.get(cells.street ?? null) ?? 0) * 100_000 + Number(cells.place ?? 0);
+    return rows.toSorted((a, b) => rank(a) - rank(b));
+  }
+
   #start(): Fields {
     const settings = { id: 'settings', title: 'Settings' };
     const isEmpty = this.on.has('empty');
@@ -395,6 +431,7 @@ export class MadeUpServer {
           help: 'Buying and selling items',
           pages: [
             { id: 'items', title: 'Items', count: isEmpty ? 0 : this.#data.items.length },
+            { id: 'stalls', title: 'Stalls', count: this.#stalls().length },
             settings,
           ],
         },
@@ -471,6 +508,7 @@ export class MadeUpServer {
     if (settings) return settingsPage(settings, missing);
     if (plugin === 'soulguard' && page === 'regions') return regionsPage(missing);
     if (plugin === 'shop' && page === 'items') return itemsPage;
+    if (page === 'stalls') return stallsPage(missing);
     if (plugin === NEWER.plugin) {
       const help = 'What the site does not know of this newer plugin, it shows and leaves alone.';
       return { title: 'Opening hours', help, description: newerPage };
@@ -486,7 +524,9 @@ export class MadeUpServer {
     const place = readPlace(question);
     const described = this.#describe(place);
     const region = this.#regions().find(({ id }) => id === place.object);
-    if (!described || (place.object !== undefined && !region)) return refuse('not-found');
+    const stall =
+      place.page === 'stalls' ? this.#stalls().find(({ id }) => id === place.object) : undefined;
+    if (!described || (place.object !== undefined && !region && !stall)) return refuse('not-found');
     this.#open.set(keyOf(place), place);
     const { description, ...head } = described;
     const hash = versionOf(description);
@@ -501,6 +541,13 @@ export class MadeUpServer {
       const values = { ...this.#values(place), place: around };
       const version = this.#versionOf(place);
       return { ...common, object: regionHead(region), values, version };
+    }
+    if (stall) {
+      const object = { title: stall.name, help: 'A stall of the market' };
+      return { ...common, object, values: this.#values(place), version: this.#versionOf(place) };
+    }
+    if (place.page === 'stalls') {
+      return { ...common, rows: { stalls: this.#list({ ...question, count: 25 }) } };
     }
     if (place.page === 'regions') {
       return { ...common, rows: { regions: this.#list({ ...question, count: 25 }) } };
@@ -579,8 +626,13 @@ export class MadeUpServer {
   }
 
   #list(question: Fields): Fields {
-    const isRegions = text(question, 'page') === 'regions';
-    const all: readonly TableRow[] = isRegions ? this.#regionRows() : entries();
+    const page = text(question, 'page');
+    const [all, columns]: [readonly TableRow[], readonly string[]] =
+      page === 'regions'
+        ? [this.#regionRows(), REGION_COLUMNS]
+        : page === 'stalls'
+          ? [this.#stallRows(), STALL_COLUMNS]
+          : [entries(), ENTRY_COLUMNS];
     const search = (text(question, 'search') ?? '').trim().toLowerCase();
     const where = Object.entries(map(question, 'where') ?? {});
     const found = all.filter(
@@ -589,20 +641,21 @@ export class MadeUpServer {
           .toLowerCase()
           .includes(search) && where.every(([path, value]) => cells[path] === value),
     );
-    const sort = map(question, 'sort');
-    const by = sort && text(sort, 'by');
-    if (by !== undefined) {
-      const order = new Intl.Collator('en').compare;
+    const order = new Intl.Collator('en').compare;
+    // The last one first, since what is equal keeps its order.
+    for (const by of maps(question, 'sort').toReversed()) {
+      const path = text(by, 'path') ?? '';
+      const turn = at(by, 'down') === true ? -1 : 1;
       found.sort((a, b) => {
-        const [x = null, y = null] = [a.cells[by], b.cells[by]];
-        return typeof x === 'number' && typeof y === 'number' ? x - y : order(textOf(x), textOf(y));
+        const [x = null, y = null] = [a.cells[path], b.cells[path]];
+        const isNumber = typeof x === 'number' && typeof y === 'number';
+        return turn * (isNumber ? x - y : order(textOf(x), textOf(y)));
       });
-      if (sort && at(sort, 'down') === true) found.reverse();
     }
     const from = Math.max(0, number(question, 'from') ?? 0);
     const count = Math.min(250, Math.max(1, number(question, 'count') ?? 25));
     return {
-      ...tableOf(found.slice(from, from + count), isRegions ? REGION_COLUMNS : ENTRY_COLUMNS),
+      ...tableOf(found.slice(from, from + count), columns, page === 'stalls'),
       total: found.length,
       all: all.length,
       more: from + count < found.length,
@@ -668,6 +721,7 @@ export class MadeUpServer {
 
   #field({ plugin, page }: Place, path: string): Sketch | undefined {
     if (plugin === 'shop' && page === 'items') return itemFields.find((one) => one.path === path);
+    if (page === 'stalls') return stallFields.find((one) => one.path === path);
     if (page === 'regions') return regionFields.find((one) => one.path === path);
     const settings = SETTINGS.get(plugin);
     return settings && fieldsOf(settings).find((one) => one.path === path);
@@ -857,7 +911,7 @@ export class MadeUpServer {
       }
       const isRemoved = text(change, 'remove') !== undefined;
       if (isRemoved) {
-        if (place.plugin === 'shop') {
+        if (place.page === ITEMS.page) {
           this.#data.items = this.#data.items.filter(({ id }) => id !== object);
           reorder(
             Object.fromEntries(
@@ -890,6 +944,8 @@ type Step = { readonly change: Fields; readonly index: number; readonly place: P
 type TableRow = { readonly id: string; readonly cells: Readonly<Record<string, Cbor>> };
 
 const REGION_COLUMNS = ['world', 'owners', 'size', 'flags', 'priority'];
+/** With what the order is made of. */
+const STALL_COLUMNS = ['street', 'rent', 'area', 'place'];
 const ENTRY_COLUMNS = ['world', 'owner', 'price', 'visits', 'since'];
 
 const NAMES: ReadonlyMap<string, string> = new Map([
@@ -897,12 +953,17 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ...regions.map(({ id, name }) => [id, name] as const),
 ]);
 
-const tableOf = (rows: readonly TableRow[], paths: readonly string[]): Fields => ({
+const tableOf = (
+  rows: readonly TableRow[],
+  paths: readonly string[],
+  isEdited = false,
+): Fields => ({
   paths,
   rows: rows.map(({ id, cells }) => [
     id,
     textOf(cells.name),
     paths.map((path) => cells[path] ?? null),
+    given({ versions: isEdited ? paths.map((path) => versionOf(cells[path] ?? null)) : undefined }),
   ]),
 });
 

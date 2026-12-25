@@ -148,6 +148,20 @@ function Situations({
     if (then) setTimeout(then, 1200);
   }
 
+  async function moveBoth() {
+    drawer.current?.close();
+    const list: Place = { plugin: 'shop', page: 'stalls' };
+    const butcher = { ...list, object: 'butcher' };
+    go(addressOf(list));
+    await panel.load(list);
+    const page = panel.state.pages[keyOf(list)];
+    const field = page?.state === 'ready' && fieldsOf(page.answer, butcher).get('place');
+    if (!field) return;
+    const move = { kind: 'moved', was: '6 in Food', now: '1 in Food' } as const;
+    panel.change({ place: butcher, home: list, where: 'Butcher', field, value: 5, move });
+    setTimeout(() => server.changeFromOutside(butcher, { place: 25 }, 'Steve'), 1200);
+  }
+
   return (
     <Dialog
       ref={drawer}
@@ -180,6 +194,11 @@ function Situations({
                 ),
               )
             }
+          />
+          <Story
+            title="Somebody moves the same"
+            help="You move the butcher to the top of its street, and Steve moves it as well."
+            onClick={() => void moveBoth()}
           />
           <Story
             title="The plugin refuses a value"

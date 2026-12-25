@@ -589,7 +589,7 @@ One value each. *Theme* names the component of slop2gether-theme; **missing** me
 | **Areas on a map** (P2) | corners and edges, snapping to blocks | fields for the corners; "my selection" | **missing** |
 | **Files** | onto the field, or anywhere on a page that has one | button "choose file" | FileInput |
 
-A move is one change in the bar like any other, with "from place 7 to 2". It is sent as "this one behind that one" with versions, not as the whole list, so two people can sort at the same time. While a row is dragged nothing else moves; Escape puts it back; the result is said aloud for screen readers.
+A move is one change in the bar like any other, with "from place 7 to 2". It is sent as "this one behind that one" with versions, not as the whole list, so two people can sort at the same time. While a row is dragged nothing else moves; Escape puts it back; the result is said aloud for screen readers. A plugin that keeps a number for each thing (`order` of a table in the interface) gets new numbers instead, as few as possible.
 
 ### 10.7 Showing something
 
