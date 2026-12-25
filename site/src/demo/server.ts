@@ -1,5 +1,5 @@
 import { move, placeOf } from '../order.ts';
-import type { Arrangement, Place, Value } from '../protocol.ts';
+import { type Arrangement, NOT_THERE, type Place, type Value } from '../protocol.ts';
 import { readPlace } from '../read/answers.ts';
 import { at, given, isFields, list, map, maps, number, text } from '../read/parts.ts';
 import { arrangement, items, keyOf, same, textOf, texts, typedNumber } from '../values.ts';
@@ -15,7 +15,15 @@ import {
   regionValues,
 } from './contents.ts';
 import { crowd, crowdPages, crowdSettings, entries, entriesPage } from './crowd.ts';
-import { field, type Settings, settingsPage, type Sketch } from './describe.ts';
+import {
+  type Choice,
+  type Described,
+  field,
+  type Settings,
+  settingsPage,
+  type Sketch,
+  words as choices,
+} from './describe.ts';
 import { Host, type Kept as KeptSession } from './host.ts';
 import { newerPage, newerValues } from './newer.ts';
 import {
@@ -73,9 +81,9 @@ const refuse = (refused: string, reason?: string): Fields => given({ refused, te
 const fieldsOf = ({ sections }: Settings) => sections.flatMap(({ fields }) => fields);
 const placeFields = ({ plugin, page, object }: Place) => given({ plugin, page, object });
 
-/** Versions come from the content, as SoulKit makes them. What nobody has set has the empty one. */
+/** Versions come from the content, as SoulKit makes them. What nobody has set has the same everywhere. */
 function versionOf(value: Cbor): string {
-  if (value === null) return '';
+  if (value === null) return NOT_THERE;
   let [a, b] = [5381, 52711];
   for (const letter of JSON.stringify(value)) {
     a = (a * 33 + letter.charCodeAt(0)) | 0;
@@ -290,6 +298,7 @@ export class MadeUpServer {
         news: 'changed',
         ...placeFields(place),
         values: this.#values(place, paths),
+        ...(place.object !== undefined && { version: this.#versionOf(place) }),
       });
     }
     if (this.#open.has(keyOf(REGIONS)) && place.page === REGIONS.page && place.object) {
@@ -450,13 +459,22 @@ export class MadeUpServer {
     );
   }
 
-  #describe({ plugin, page }: Place): Fields | undefined {
+  /** Of a whole object. */
+  #versionOf(place: Place): string {
+    const values = Object.entries(this.#data.values[keyOf(place)] ?? {});
+    return versionOf(Object.fromEntries(values.map(([path, { value }]) => [path, value])));
+  }
+
+  #describe({ plugin, page }: Place): Described | undefined {
     const missing = this.on.has('look') ? `soulpanel.edit.${plugin}.${page}` : undefined;
     const settings = page === 'settings' ? SETTINGS.get(plugin) : undefined;
     if (settings) return settingsPage(settings, missing);
     if (plugin === 'soulguard' && page === 'regions') return regionsPage(missing);
     if (plugin === 'shop' && page === 'items') return itemsPage;
-    if (plugin === NEWER.plugin) return newerPage;
+    if (plugin === NEWER.plugin) {
+      const help = 'What the site does not know of this newer plugin, it shows and leaves alone.';
+      return { title: 'Opening hours', help, description: newerPage };
+    }
     if (plugin === crowd[0]?.id) return entriesPage;
     if (crowd.some(({ id }) => id === plugin)) {
       return settingsPage(crowdSettings(plugin, page), missing);
@@ -466,20 +484,23 @@ export class MadeUpServer {
 
   #page(question: Fields): Fields {
     const place = readPlace(question);
-    const description = this.#describe(place);
+    const described = this.#describe(place);
     const region = this.#regions().find(({ id }) => id === place.object);
-    if (!description || (place.object !== undefined && !region)) return refuse('not-found');
+    if (!described || (place.object !== undefined && !region)) return refuse('not-found');
     this.#open.set(keyOf(place), place);
+    const { description, ...head } = described;
     const hash = versionOf(description);
     const common = {
+      ...head,
       hash,
       ...(at(question, 'have') !== hash && { description }),
-      can: this.on.has('look') ? [] : ['edit', 'make', 'remove'],
+      can: this.on.has('look') ? [] : ['change', 'make', 'remove'],
     };
     if (region) {
-      const around = { value: regionPlace(region, this.#regions()), version: '' };
+      const around = { value: regionPlace(region, this.#regions()), version: 'place' };
       const values = { ...this.#values(place), place: around };
-      return { ...common, object: regionHead(region), values };
+      const version = this.#versionOf(place);
+      return { ...common, object: regionHead(region), values, version };
     }
     if (place.page === 'regions') {
       return { ...common, rows: { regions: this.#list({ ...question, count: 25 }) } };
@@ -519,7 +540,17 @@ export class MadeUpServer {
       rows: rows.map(({ id, title, help, colour }) => {
         const own = this.#data.values[keyOf({ ...ITEMS, object: id })] ?? {};
         const values = paths.map((path) => own[path]?.value ?? null);
-        return [id, title, values, { help, colour, versions: values.map(versionOf) }];
+        return [
+          id,
+          title,
+          values,
+          {
+            help,
+            colour,
+            versions: values.map(versionOf),
+            version: this.#versionOf({ ...ITEMS, object: id }),
+          },
+        ];
       }),
       total: rows.length,
     };
@@ -582,7 +613,7 @@ export class MadeUpServer {
     const typed = (text(question, 'text') ?? '').toLowerCase();
     const { plugin, object } = readPlace(question);
     const world = object?.split('/')[0];
-    const all =
+    const all: readonly Choice[] =
       plugin === 'shop'
         ? knownItems.filter(({ value }) => !this.#data.items.some(({ id }) => id === value))
         : text(question, 'path') === 'parent'
@@ -594,7 +625,7 @@ export class MadeUpServer {
       options: all
         .filter(({ value, label }) => `${label} ${value}`.toLowerCase().includes(typed))
         .slice(0, 50)
-        .map(({ value, label, ...rest }) => ({ word: value, title: label, ...rest })),
+        .map(({ value, label, help }) => given({ value, title: label, help })),
     };
   }
 
@@ -666,9 +697,9 @@ export class MadeUpServer {
 
     const power = changes.flatMap((change, index) => {
       const place = readPlace(change);
-      return Object.keys(map(change, 'set') ?? {})
+      return Object.keys(newValues(change))
         .filter((path) => this.#field(place, path)?.mark === 'power')
-        .map((path) => ({ place, path, index, wanted: valueIn(change, path) }));
+        .map((path) => ({ place, path, index, wanted: newValues(change)[path]?.value ?? null }));
     });
     if (power.length) {
       step('asked');
@@ -726,11 +757,9 @@ export class MadeUpServer {
     const wrong: Fields[] = [];
     for (const { change, index, place } of own) {
       const values = this.#data.values[keyOf(place)] ?? {};
-      for (const [path, one] of Object.entries(map(change, 'set') ?? {})) {
-        if (!isFields(one)) continue;
+      for (const [path, { value, version }] of Object.entries(newValues(change))) {
         const present = values[path] ?? { value: null };
-        const value = at(one, 'value') ?? null;
-        const isOld = text(one, 'version') !== versionOf(present.value);
+        const isOld = version !== versionOf(present.value);
         if (isOld && !same(present.value, value)) {
           conflicts.push({ change: index, path, now: this.#stamped(path, present) });
         }
@@ -739,14 +768,13 @@ export class MadeUpServer {
       }
       const order = this.#order();
       const moving = map(change, 'move');
-      if (moving && placeOf(order, place.object ?? '')?.group !== text(moving, 'from')) {
+      const from = placeOf(order, place.object ?? '')?.group;
+      const seen = text(change, 'remove');
+      if (
+        (moving && from !== text(moving, 'from')) ||
+        (seen !== undefined && seen !== this.#versionOf(place))
+      ) {
         conflicts.push({ change: index });
-      }
-      const versions = map(change, 'remove');
-      for (const [path, version] of Object.entries((versions && map(versions, 'versions')) ?? {})) {
-        const present = values[path];
-        if (present && versionOf(present.value) !== version)
-          conflicts.push({ change: index, path });
       }
     }
     if (wrong.length) {
@@ -787,9 +815,8 @@ export class MadeUpServer {
     for (const { change, place } of own) {
       const { object = '' } = place;
       const values = this.#data.values[keyOf(place)] ?? {};
-      for (const path of Object.keys(map(change, 'set') ?? {})) {
+      for (const [path, { value }] of Object.entries(newValues(change))) {
         const before = values[path];
-        const value = valueIn(change, path);
         const isLater = this.#field(place, path)?.counts === 'restart';
         const live = isLater ? (before?.live ?? before?.value) : undefined;
         const waits = live !== undefined && !same(live, value);
@@ -812,25 +839,24 @@ export class MadeUpServer {
       }
       const making = map(change, 'make');
       if (making) {
-        const title = text(making, 'title') ?? object;
+        const title = knownItems.find(({ value }) => value === object)?.label ?? object;
         const colour = '#a7a7a7';
         this.#data.items.push({ id: object, title, help: `minecraft:${object}`, colour });
-        for (const [path, value] of Object.entries(map(making, 'set') ?? {})) {
+        for (const [path, value] of Object.entries(making)) {
           this.#write(place, path, { value, by });
         }
-        const group = text(making, 'group') ?? '';
-        const last = this.#order()[group]?.at(-1) ?? null;
-        const behind = at(making, 'behind');
-        reorder(
-          put(this.#order(), object, group, behind === undefined ? last : textOrNull(behind)),
-        );
       }
       const moving = map(change, 'move');
       if (moving) {
         const group = text(moving, 'group') ?? '';
-        reorder(put(this.#order(), object, group, textOrNull(at(moving, 'behind'))));
+        const last = this.#order()[group]?.at(-1) ?? null;
+        const behind = at(moving, 'behind');
+        reorder(
+          put(this.#order(), object, group, behind === undefined ? last : textOrNull(behind)),
+        );
       }
-      if (map(change, 'remove')) {
+      const isRemoved = text(change, 'remove') !== undefined;
+      if (isRemoved) {
         if (place.plugin === 'shop') {
           this.#data.items = this.#data.items.filter(({ id }) => id !== object);
           reorder(
@@ -846,7 +872,7 @@ export class MadeUpServer {
           this.host.tell({ news: 'gone', ...placeFields(place) });
         }
       }
-      if (making ?? moving ?? map(change, 'remove')) {
+      if (making || moving || isRemoved) {
         count++;
         isListed = true;
       }
@@ -880,9 +906,19 @@ const tableOf = (rows: readonly TableRow[], paths: readonly string[]): Fields =>
   ]),
 });
 
-function valueIn(change: Fields, path: string): Value {
-  const one = at(map(change, 'set') ?? {}, path);
-  return isFields(one) ? (at(one, 'value') ?? null) : null;
+type NewValue = { readonly value: Value; readonly version: string | undefined };
+
+/** What a change sets, and what it takes away as `null`. */
+function newValues(change: Fields): Readonly<Record<string, NewValue>> {
+  const set = Object.entries(map(change, 'set') ?? {}).flatMap(([path, one]) =>
+    isFields(one)
+      ? [[path, { value: at(one, 'value') ?? null, version: text(one, 'version') }] as const]
+      : [],
+  );
+  const unset = Object.entries(map(change, 'unset') ?? {}).map(
+    ([path, version]) => [path, { value: null, version: textOf(version) }] as const,
+  );
+  return Object.fromEntries([...set, ...unset]);
 }
 
 const textOrNull = (value: Cbor | undefined): string | null =>
@@ -909,25 +945,27 @@ function words(value: Value): string {
 const tools =
   /^minecraft:(wooden|stone|iron|golden|diamond|netherite)_(axe|hoe|shovel|pickaxe)$|^minecraft:(stick|blaze_rod|bone)$/;
 
-const itemsPage: Fields = {
+const itemsPage: Described = {
   title: 'Items',
   help: 'What the shop buys and sells, in the order players see in its menu.',
-  blocks: [
-    {
-      kind: 'ordered-table',
-      id: 'items',
-      noun: { one: 'item', many: 'items' },
-      'group-noun': { one: 'category', many: 'categories' },
-      empty: 'Players see this category as soon as something is in it.',
-      add: 'item',
-      order: {
-        kind: 'order',
-        path: 'order',
-        title: 'Order',
-        mark: 'normal',
-        groups: groups.map(({ value, label }) => ({ word: value, title: label })),
+  description: {
+    blocks: [
+      {
+        kind: 'ordered-table',
+        id: 'items',
+        noun: { one: 'item', many: 'items' },
+        'group-noun': { one: 'category', many: 'categories' },
+        empty: 'Players see this category as soon as something is in it.',
+        add: 'item',
+        order: {
+          kind: 'order',
+          path: 'order',
+          title: 'Order',
+          mark: 'normal',
+          groups: choices(groups),
+        },
+        blocks: itemFields.map((one) => field(one)),
       },
-      blocks: itemFields.map((one) => field(one)),
-    },
-  ],
+    ],
+  },
 };

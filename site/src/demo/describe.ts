@@ -30,43 +30,42 @@ export type Sketch = {
   | { readonly kind: 'choice'; readonly ask: true; readonly noneTitle: string }
 );
 
-const words = (options: readonly Choice[]): Cbor =>
+export const words = (options: readonly Choice[]): readonly Fields[] =>
   options.map(({ value, label, help }) =>
-    value === label && !help ? value : given({ word: value, title: label, help }),
+    given({ value, title: value === label ? undefined : label, help }),
   );
 
 function shapeOf(sketch: Sketch): Fields {
   switch (sketch.kind) {
     case 'switch':
-      return { is: 'yes-no' };
+      return { kind: 'yes-no' };
     case 'three-way':
-      return { is: 'word', words: ['allow', 'deny'] };
+      return { kind: 'word', words: [{ value: 'allow' }, { value: 'deny' }] };
     case 'number': {
       const { from, to, decimals } = sketch;
-      return decimals ? { is: 'decimal', from, to, decimals } : { is: 'whole', from, to };
+      return decimals ? { kind: 'decimal', from, to, decimals } : { kind: 'whole', from, to };
     }
     case 'text':
     case 'long-text':
-      return { is: 'text', most: sketch.most };
+      return { kind: 'text', most: sketch.most };
     case 'secret':
-      return { is: 'text', least: 8, most: 256 };
+      return { kind: 'text', least: 8, most: 256 };
     case 'id':
-      return { is: 'id', registry: 'item' };
+      return { kind: 'id', registry: 'item' };
     case 'people':
-      return { is: 'list', of: { is: 'player', groups: true } };
+      return { kind: 'list', of: { kind: 'player', groups: true } };
     case 'choice':
-      return 'ask' in sketch
-        ? { is: 'word', words: [] }
-        : { is: 'word', words: words(sketch.options) };
+      return 'ask' in sketch ? { kind: 'text' } : { kind: 'word', words: words(sketch.options) };
     case 'choices':
-      return { is: 'list', of: { is: 'word', words: words(sketch.options) } };
+      return { kind: 'list', of: { kind: 'word', words: words(sketch.options) } };
   }
 }
 
 export function field(sketch: Sketch, missing?: string): Fields {
   const { kind, path, title, help, mark = 'normal', counts } = sketch;
   return given({
-    kind: kind === 'id' ? 'text' : kind,
+    kind: kind === 'three-way' || kind === 'long-text' ? kind : 'field',
+    id: path,
     path,
     title,
     help,
@@ -78,10 +77,19 @@ export function field(sketch: Sketch, missing?: string): Fields {
     unit: 'unit' in sketch ? sketch.unit : undefined,
     none: 'none' in sketch ? sketch.none : undefined,
     'none-title': 'noneTitle' in sketch ? sketch.noneTitle : undefined,
-    ask: 'ask' in sketch ? true : undefined,
+    // What has no default may be missing.
+    optional: sketch.default === undefined ? true : undefined,
+    options: 'ask' in sketch ? true : undefined,
     secret: kind === 'secret' ? true : undefined,
   });
 }
+
+/** A page: its name, and what a plugin says it is made of. */
+export type Described = {
+  readonly title: string;
+  readonly help: string;
+  readonly description: Fields;
+};
 
 export type Section = {
   readonly id: string;
@@ -105,8 +113,8 @@ export type Settings = {
   readonly sections: readonly Section[];
 };
 
-export const settingsPage = ({ title, help, sections }: Settings, missing?: string): Fields => ({
+export const settingsPage = ({ title, help, sections }: Settings, missing?: string): Described => ({
   title,
   help,
-  blocks: sections.map((one) => section(one, missing)),
+  description: { blocks: sections.map((one) => section(one, missing)) },
 });

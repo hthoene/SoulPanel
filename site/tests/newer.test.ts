@@ -14,19 +14,31 @@ import type { Fields } from '../src/wire/news.ts';
 import { talking, until } from './talking.ts';
 
 const field = (raw: Fields) => readItem({ path: 'a', title: 'A', ...raw }) as Field;
-const yesNo = { kind: 'switch', shape: { is: 'yes-no' } };
+const yesNo = { kind: 'field', shape: { kind: 'yes-no' } };
 
 test('unknown_kinds_are_drawn_as_the_simpler_one_they_name', () => {
-  const whole = { is: 'whole', from: 0, to: 9 };
-  assert.equal(field({ kind: 'dial', shape: whole, else: 'number' }).kind, 'number');
-  const second = { kind: 'hologram', else: { kind: 'text', shape: { is: 'text' } } };
+  const whole = { kind: 'whole', from: 0, to: 9 };
+  assert.equal(field({ kind: 'dial', shape: whole }).kind, 'number');
+  const second = { kind: 'hologram', else: { kind: 'field', shape: { kind: 'text' } } };
   assert.equal(field({ kind: 'orbit', title: 'Mine', else: second }).kind, 'text');
   assert.equal(field({ kind: 'orbit', title: 'Mine', else: second }).title, 'Mine');
 });
 
+test('shapes_and_blocks_with_fields_say_enough_to_be_drawn', () => {
+  const list = { kind: 'list', of: { kind: 'weekday', else: { kind: 'word', words: [] } } };
+  assert.equal(field({ kind: 'week', shape: { kind: 'days', else: list } }).kind, 'choices');
+  const blocks = [{ ...yesNo, path: 'a' }];
+  assert.equal(readItem({ kind: 'carousel', id: 'x', blocks }).kind, 'section');
+  // Those of a button are no values of the page.
+  assert.equal(readItem({ kind: 'button', id: 'x', blocks }).kind, 'unknown');
+  const text = { kind: 'text' };
+  assert.equal(field({ kind: 'vault', secret: true, shape: text }).kind, 'secret');
+  assert.equal(field({ kind: 'long-text', secret: 'yes', shape: text }).kind, 'secret');
+});
+
 test('without_a_simpler_kind_it_is_shown_and_never_changed', () => {
-  assert.equal(field({ kind: 'calendar', shape: { is: 'week' } }).kind, 'unknown');
-  assert.equal(field({ kind: 'number', shape: { is: 'kelvin' } }).kind, 'unknown');
+  assert.equal(field({ kind: 'calendar', shape: { kind: 'week' } }).kind, 'unknown');
+  assert.equal(field({ kind: 'field', shape: { kind: 'kelvin' } }).kind, 'unknown');
   assert.equal(kindOf(field({ kind: 'calendar' }))?.Control, undefined);
   const block = readItem({ kind: 'aquarium', id: 'fish', title: 'Fish' }) as Block;
   assert.deepEqual([block.kind, block.title], ['unknown', 'Fish']);
@@ -47,11 +59,11 @@ test('unknown_words_never_make_a_change_easier', () => {
 
 test('parts_of_wrong_types_do_no_harm', () => {
   const broken: Fields = {
-    title: 7,
+    object: 7,
     blocks: [null, 'x', { kind: [], path: 'p', shape: 3, else: 1 }],
   };
-  const { title, items } = readPage(broken);
-  assert.deepEqual([title, items.map(({ kind }) => kind)], ['', ['unknown']]);
+  const { object, items } = readPage(broken);
+  assert.deepEqual([object, items.map(({ kind }) => kind)], [undefined, ['unknown']]);
   const proto = decode(encode({ kind: '__proto__', path: 'constructor' })) as Fields;
   assert.equal(readItem(proto).kind, 'unknown');
 });
@@ -89,7 +101,7 @@ test('a_page_of_a_newer_plugin_is_read_and_saved', async () => {
   const page = state().pages['timekeeper/hours'] ?? Object.values(state().pages)[0];
   assert.ok(page?.state === 'ready');
   const kinds = [...fieldsOf(page.answer, place).values()].map(({ kind }) => kind);
-  assert.deepEqual(kinds, ['number', 'text', 'choices', 'switch', 'unknown', 'unknown']);
+  assert.deepEqual(kinds, ['number', 'text', 'choices', 'switch', 'unknown', 'unknown', 'number']);
   assert.equal(page.answer.page.items.length, (newerPage.blocks as unknown[]).length);
 
   const holiday = { from: 'may', to: 'june' };

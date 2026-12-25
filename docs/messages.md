@@ -2,7 +2,9 @@
 
 What the website asks and what the game server answers, inside the encrypted connection of [protocol.md](protocol.md). The plan and its reasons are in sections 4 to 6 of the [architecture](architecture.md). **State: a draft.** The website speaks it (`site/src/session.ts`, `site/src/read/`), and so does the made-up game server in `site/src/demo/`. The plugin follows.
 
-Bodies are CBOR maps with texts as names. In the tables `?` marks what may be missing. **Whatever a side does not know it passes over; it never fails because of it.** Section 6 says what the site makes of unknown words.
+Bodies are CBOR maps with texts as names. In the tables `?` marks what may be missing. **Whatever a side does not know it passes over; it never fails because of it.** Section 7 says what the site makes of unknown words.
+
+**Descriptions, shapes, choices and values have the words of the plugin interface** (`soulkit-api::panel`). SoulPanel passes them on as they are and only adds to them, so that what it does not know arrives whole. The tables name what the site uses.
 
 ## 1. Questions
 
@@ -17,7 +19,7 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `page` | place, `have?`: hash of a description the browser has kept | section 3. From then on the browser is told about changes there |
 | `leave` | place | none: nobody looks at that page any more |
 | `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: {by, down}` | rows (section 4) |
-| `options` | place, `path`, `text` | `options: [word or {word, title, help?}]`, up to 50 |
+| `options` | place, `path`, `text` | `options: [choice]`, up to 50 |
 | `find` | `text` | `hits: [{place, title, group, path?, help?}]`; only with the ability `find-1` |
 | `save` | `id`, `changes` | section 5 |
 | `saved` | `id` | the answer of that `save`, once it is known. `not-found`: it never arrived, so nothing has happened |
@@ -39,62 +41,73 @@ Times (`at`) are seconds since 1970.
 
 | | |
 |---|---|
+| `title`, `help?` | of the page |
 | `hash` | of the description as this person gets it |
 | `description?` | missing if the hash is that of `have` |
 | `values` | `{path: value}` as below. What has never been set may be missing |
-| `can` | what the person may do here: `edit`, `make`, `remove` |
+| `can` | what the person may do here: `change`, `make`, `remove` |
 | `rows?` | `{<id of a block>: rows}`: the first 25 rows of its tables, so that nobody waits twice; all rows of an `ordered-table` |
 | `object?` | `{title, help?}` of the object |
+| `version?` | of the whole object; its removal names it |
 
-**A description** holds `title`, `help?`, `blocks`, `aside?` (beside them on a wide screen), `gone?: {path: why}` and, for a page with objects, `object?: {blocks, aside?, removal?}`. All objects of a page share one description, so it is sent once. `removal` says what deleting means.
+**A description** is `{blocks, object?: [blocks], removal?, gone?: {path: why}}`. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means.
 
-**In `blocks`** stand fields and blocks. What has a `path` is a field.
+**In `blocks`** stand fields and other blocks. What has a `path` is a field.
 
 | | Both |
 |---|---|
-| `kind` | what draws it |
+| `id`, `kind` | its name on the page, and what draws it |
 | `title`, `help?` | |
 | `when?` | shown only if this holds: `{field, is: [values]}`, `{not}`, `{all: […]}`, `{any: […]}` |
-| `else?` | what to draw if the kind or shape is unknown: the name of a kind, or a map whose entries replace those here. Up to three in a chain |
+| `else?` | what to draw if the kind is unknown: a map whose entries replace those here. Up to eight in a chain |
+| `aside?` | stands beside the others on a wide screen. Only directly in `blocks` or `object` of the page |
 
 | | Fields |
 |---|---|
 | `path` | the key in the file, for ever |
-| `shape` | `{is: …}`, what the value may be |
+| `shape` | `{kind, …, else?}`, what the value may be. `else` is a simpler shape that every value fits as well |
 | `mark` | `normal`, `careful`, `private`, `power`, `locked`. Missing: `power` |
 | `counts?` | `now` (if missing), `reload`, `restart` |
 | `default?` | shown if it differs |
 | `none?`, `none-title?` | the value that means "none", and how it is called |
 | `missing?` | the right that is missing; then it cannot be changed |
 | `was?` | former paths |
-| `unit?`, `ask?` | shown behind a number; the options are asked for |
+| `optional?` | the value may be missing, so it can be taken away with `unset` |
+| `secret?` | the value is never sent to the browser |
+| `unit?` | shown behind a number |
+| `options?` | the owner proposes the values; the site asks for them, and only they can be chosen |
 
-| Kind of field | Shapes | Value |
+**A value has the kind `field`, and the site picks what edits it by the shape:**
+
+| Shape | Edited by | Value |
 |---|---|---|
-| `switch` | `yes-no` | yes or no |
-| `number` | `whole {from?, to?}`, `decimal {from?, to?, decimals}` | number |
-| `text`, `long-text` | `text {least?, most?}`, `id` | text |
-| `secret` | `text` | is never sent to the browser |
-| `choice`, `choices` | `word {words}`, `list {of: word}`; each word a text or `{word, title, help?}` | text; texts |
-| `three-way` | `word` with `allow` and `deny` | text or null |
-| `people` | `list {of: player}` | ids; names stand in `names` |
+| `yes-no` | switch | yes or no |
+| `whole {from?, to?}`, `decimal {from?, to?, decimals?}` | number | number |
+| `text {least?, most?}`, `id {registry?}`, `world`, `color`, `checked` | line of text; with `options` a choice | text |
+| `word {words: [choice]}` | choice | text |
+| `player` | with `options` a choice | id; its name stands in `names` |
+| `list {of: word}`, or of one of the texts above with `options` | several choices | texts |
+| `list {of: player}` | people | ids; names stand in `names` |
+| any other | nothing: it is shown as text | |
+
+A **choice** is `{value, title?, help?}`. Other kinds of a field are only hints: `long-text` and `code` (several lines) and `three-way` (a `word` with `allow` and `deny`, or not set). A hint that is unknown or does not fit the shape, such as `slider`, is drawn as `field`.
 
 | Kind of block | Holds |
 |---|---|
-| `section` | `id`, `blocks` |
-| `flags` | `id`, `blocks`, `noun`: many fields, of which only those that are set are shown |
-| `table` | `id`, `noun: {one, many}`, `columns: [{path, title, unit?, numeric?, sort?, phone?}]`, `filters?` (fields of kind `choice`), `searches?`, `empty?` |
-| `ordered-table` | `id`, `noun`, `group-noun`, `order` (a field of kind `order` with `groups`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
-| `map` | `id`, `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
+| `section` | `blocks` |
+| `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
+| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `filters?` (fields with a `word`), `empty?`. `search`: the search looks into it; `narrow`: it stays on a narrow screen. `edit` is not used yet |
+| `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
+| `map` | `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
 
-A page has at most 400 parts in 8 levels.
+`text`, `notice`, `facts`, `link` and `button` of the interface are not drawn yet; the site names them as something for a newer one. A page has at most 400 parts in 8 levels.
 
 **A value:**
 
 | | |
 |---|---|
 | `value` | what is in force |
-| `version` | understood only by its owner. **What is not there has the empty text as its version** |
+| `version` | understood only by its owner. **What is not there has the version `none`,** and may be missing in the answer |
 | `stored?` | what the file has, if that is something else: it waits for a restart |
 | `set?` | instead of `value` for a secret: whether there is one |
 | `names?` | `{id: name}` for ids in the value |
@@ -103,21 +116,22 @@ A page has at most 400 parts in 8 levels.
 
 ## 4. Rows
 
-`{paths, rows: [[id, title, cells, {help?, colour?, versions?}]], total?, all?, more?}`. `paths` names the cells once. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` is needed where cells can be edited in the row.
+`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], total?, all?, more?}`. `paths` names the cells once. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row, `version` (of the whole object) where it can be removed there. Cells without versions are only shown.
 
 ## 5. Saving
 
 The browser makes up the `id` and sends a save **once**. After a lost connection it asks `saved`.
 
-**`changes`** are carried out in their order: values, then places, then removals. Each has a place and one or more of these:
+**`changes`** are carried out in their order: values, then places, then removals. Each has a place and either values (the first three), or `make`, `move` or `remove`:
 
 | | |
 |---|---|
 | `set` | `{path: {value, version}}`, the version the person saw |
+| `unset` | `{path: version}`: the value shall not be there any more. There is no `set` with null |
 | `add`, `take` | `{path: [ids]}`: into and out of a list of people, without a version, so that two persons can do it at once |
-| `make` | `{set, title?, group?, behind?}`: a new object |
-| `move` | `{from, group, behind}`: from this group into that one, behind that object, or to the top with null |
-| `remove` | `{versions: {path: version}}`: of everything that was shown |
+| `make` | `{path: value}`: a new object with these values. Its place names it as `object` |
+| `move` | `{from, group, behind}`: from this group into that one, behind that object, or to the top with null. Beside `make` it says where the new one goes: without `from`, and without `behind` to the end |
+| `remove` | the version of the whole object that was shown |
 
 **While it runs** the news `work {id, step, plugin?}` says `checking`, `asked` (a question waits in the game), `saving` or `in-force`.
 
@@ -135,7 +149,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 | `news` | With | |
 |---|---|---|
-| `changed` | place, `values` | only for open pages |
+| `changed` | place, `values`, `version?` | only for open pages. `version` of the whole object, if it is one |
 | `rows` | place of the list, `paths`, `rows`, `order?` | rows that are different. `order`: which ones there are, or their order, may be different as well |
 | `gone` | place | the object is deleted |
 | `pages`, `rights` | | the site asks for the start and the open pages again |
@@ -146,6 +160,6 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 ## 7. How it grows
 
 - **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1` and `map-1`.
-- **What the site does not know:** a field or block is drawn as its `else`, otherwise its value is shown as text and never sent back; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
+- **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.

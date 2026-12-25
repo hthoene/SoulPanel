@@ -20,7 +20,7 @@ export const isOrder = (field: Field): field is OrderField => field.kind === 'or
 
 const own = (kind: string, path: string, title: string): Field => {
   const raw: Fields = { kind, path, title, mark: 'normal' };
-  return { kind, path, title, mark: 'normal', counts: 'now', was: [], raw };
+  return { kind, path, title, mark: 'normal', counts: 'now', optional: false, was: [], raw };
 };
 export const make = own('make', NEW, 'New');
 export const removal = own('remove', REMOVED, 'Removed');

@@ -159,7 +159,7 @@ values: { "<path>": { value, version, stored?, counts?, from?, state? } }
 | Field | Says |
 |---|---|
 | `value` | what is live; missing with `secret`, then `set: true or false` |
-| `version` | up to 32 letters, understood only by the owner. SoulKit: 12 bytes of SHA-256 over the canonical CBOR of the value; "not there" is a version, too: the empty text, so a value that is missing in an answer needs no words |
+| `version` | up to 32 letters, understood only by the owner. SoulKit: 12 bytes of SHA-256 over the canonical CBOR of the value; "not there" is a version, too: `none`, so a value that is missing in an answer needs no words |
 | `stored`, `counts` | what the file has, if it differs, and when it counts |
 | `from` | `default`, `above`, or nothing: set here |
 | `state` | `saving`, `not-saved` with a text |
@@ -169,9 +169,9 @@ values: { "<path>": { value, version, stored?, counts?, from?, state? } }
 ### 4.4 `apply`
 
 ```text
-changes: [ { page, object?, set?: { "<path>": { value, version } },
+changes: [ { page, object?, set?: { "<path>": { value, version } }, unset?: { "<path>": version },
              add?/take?: { "<path>": [ … ] },
-             make?: { … }, remove?: { versions }, move?: { from, group, behind } } ]
+             make?: { "<path>": value }, remove?: version, move?: { from, group, behind } } ]
 ```
 
 | Answer | |
@@ -267,9 +267,9 @@ Each side names its version and what it can do: `can: ["base-1", "file-1", "move
 
 | Unknown | Meaning |
 |---|---|
-| kind of block | show its `else` (a chain of up to 3 simpler blocks); without one: title, help, value as text, not editable, "needs a newer site" |
+| kind of block | show its `else` (a chain of up to 8 simpler blocks); without one a plain `field` if it has a path and a shape, or a `section` if it has blocks; otherwise title, help, value as text, not editable, "needs a newer site" |
 | property of a block | passed over; the owner checks values in any case |
-| shape of a value | shown as text, not editable, not checked by SoulPanel, never sent back |
+| shape of a value | its `else`; without one shown as text, not editable, not checked by SoulPanel, never sent back |
 | mark, class | `power` |
 | verb | not allowed |
 | `counts` | "it is not known when this counts" |

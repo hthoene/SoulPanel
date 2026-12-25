@@ -2,6 +2,7 @@ import type { Cbor } from '../wire/cbor.ts';
 import type { Fields } from '../wire/news.ts';
 import { given } from '../read/parts.ts';
 import {
+  type Described,
   field,
   section as sectionOf,
   type Section,
@@ -349,41 +350,40 @@ export type Region = {
 };
 
 /** One description for the list and all regions: what differs between two of them are values. */
-export const regionsPage = (missing?: string): Fields => ({
+export const regionsPage = (missing?: string): Described => ({
   title: 'Regions',
   help: 'Protected places. New ones are made in the game: select two corners and type /rg define.',
-  blocks: [
-    {
-      kind: 'table',
-      id: 'regions',
-      noun: { one: 'region', many: 'regions' },
-      searches: 'regions or owners',
-      columns: [
-        { path: 'name', title: 'Name', sort: true, phone: true },
-        { path: 'world', title: 'World', sort: true },
-        { path: 'owners', title: 'Owners' },
-        { path: 'size', title: 'Size', numeric: true },
-        { path: 'flags', title: 'Flags set', sort: true, numeric: true },
-        { path: 'priority', title: 'Priority', sort: true, numeric: true },
-      ],
-      filters: [
-        {
-          ...field({
-            kind: 'choice',
-            path: 'world',
-            title: 'World',
-            options: ['world', 'world_nether', 'world_the_end', 'creative'].map((value) => ({
-              value,
-              label: value,
-            })),
-          }),
-          'none-title': 'All worlds',
-        },
-      ],
-    },
-  ],
-  object: {
+  description: {
     blocks: [
+      {
+        kind: 'table',
+        id: 'regions',
+        noun: { one: 'region', many: 'regions' },
+        columns: [
+          { path: 'name', title: 'Name', shape: TEXT, sort: true, search: true, narrow: true },
+          { path: 'world', title: 'World', shape: { kind: 'world' }, sort: true },
+          { path: 'owners', title: 'Owners', shape: TEXT, search: true },
+          { path: 'size', title: 'Size', shape: TEXT },
+          { path: 'flags', title: 'Flags set', shape: { kind: 'whole' }, sort: true },
+          { path: 'priority', title: 'Priority', shape: { kind: 'whole' }, sort: true },
+        ],
+        filters: [
+          {
+            ...field({
+              kind: 'choice',
+              path: 'world',
+              title: 'World',
+              options: ['world', 'world_nether', 'world_the_end', 'creative'].map((value) => ({
+                value,
+                label: value,
+              })),
+            }),
+            'none-title': 'All worlds',
+          },
+        ],
+      },
+    ],
+    object: [
       {
         kind: 'flags',
         id: 'flags',
@@ -391,15 +391,15 @@ export const regionsPage = (missing?: string): Fields => ({
         noun: { one: 'flag', many: 'flags' },
         blocks: flags.map((flag) => field(flag, missing)),
       },
-    ],
-    aside: [
-      sectionOf(section('people', 'People', regionPeople), missing),
-      sectionOf(section('order', 'If regions overlap', regionOrder), missing),
-      { kind: 'map', id: 'map', title: 'Place', content: 'place' },
+      { ...sectionOf(section('people', 'People', regionPeople), missing), aside: true },
+      { ...sectionOf(section('order', 'If regions overlap', regionOrder), missing), aside: true },
+      { kind: 'map', id: 'map', title: 'Place', content: 'place', aside: true },
     ],
     removal: 'The place is not protected any more, at once. Blocks stay as they are.',
   },
 });
+
+const TEXT = { kind: 'text' };
 
 const regionPeople: Sketch[] = [
   {

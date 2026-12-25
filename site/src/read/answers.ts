@@ -13,6 +13,7 @@ import type {
   Values,
   Verb,
 } from '../protocol.ts';
+import { NOT_THERE, UNKNOWN } from '../protocol.ts';
 import type { Fields } from '../wire/news.ts';
 import {
   at,
@@ -78,7 +79,7 @@ export function readStamped(from: Fields): Stamped {
   const names = map(from, 'names');
   return {
     value: stored ?? live,
-    version: text(from, 'version') ?? '',
+    version: text(from, 'version') ?? NOT_THERE,
     ...given({
       until: stored === undefined ? undefined : live,
       isSet: at(from, 'set') === undefined ? undefined : flag(from, 'set'),
@@ -106,7 +107,7 @@ export function readValues(from: Fields | undefined): Values {
   );
 }
 
-const VERBS: readonly Verb[] = ['edit', 'make', 'remove'];
+const VERBS: readonly Verb[] = ['change', 'make', 'remove'];
 
 /** Verbs this site does not know allow nothing here. */
 export const readCan = (from: Fields): ReadonlySet<Verb> =>
@@ -114,7 +115,8 @@ export const readCan = (from: Fields): ReadonlySet<Verb> =>
 
 /**
  * Rows name their columns once: `paths`, then for each row `[id, title, cells, more]`. In `more` are
- * the versions of the cells, if they can be changed in the row, a help text and a colour.
+ * the versions of the cells, if they can be changed in the row, that of the whole object, a help text
+ * and a colour.
  */
 export function readRows(from: Fields): Rows {
   const paths = texts(from, 'paths');
@@ -131,6 +133,7 @@ export function readRows(from: Fields): Rows {
         title: typeof title === 'string' ? title : id,
         ...given({
           help: text(more, 'help'),
+          version: text(more, 'version'),
           colour: /^#[0-9a-f]{6}$/i.test(colour ?? '') ? colour : undefined,
         }),
         cells: new Map(
@@ -140,7 +143,7 @@ export function readRows(from: Fields): Rows {
               path,
               {
                 value: (isList(cells) ? cells[index] : undefined) ?? null,
-                version: typeof version === 'string' ? version : '',
+                version: typeof version === 'string' ? version : UNKNOWN,
               },
             ];
           }),

@@ -48,7 +48,7 @@ function ItemView({
         {...where}
         field={item}
         bare={bare ?? item.default === undefined}
-        fixed={!can.has('edit')}
+        fixed={!can.has('change')}
       />
     );
   }

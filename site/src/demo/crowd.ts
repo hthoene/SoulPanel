@@ -1,6 +1,5 @@
 import type { Cbor } from '../wire/cbor.ts';
-import type { Fields } from '../wire/news.ts';
-import type { Settings, Sketch } from './describe.ts';
+import type { Described, Settings, Sketch } from './describe.ts';
 import { words } from './pages.ts';
 
 /** A large server: 100 plugins with 5 pages of 50 settings each, and a table of 10,000 rows. */
@@ -83,25 +82,30 @@ export const crowdSettings = (plugin: string, page: string): Settings => ({
   })),
 });
 
+const TEXT = { kind: 'text' };
+const PRICE = { kind: 'decimal', from: 0, decimals: 2 };
+
 /** The page with the long table belongs to the first plugin. */
-export const entriesPage: Fields = {
+export const entriesPage: Described = {
   title: 'Entries',
   help: 'A long list, to see how it feels.',
-  blocks: [
-    {
-      kind: 'table',
-      id: 'entries',
-      noun: { one: 'entry', many: 'entries' },
-      columns: [
-        { path: 'name', title: 'Name', sort: true, phone: true },
-        { path: 'world', title: 'World', sort: true },
-        { path: 'owner', title: 'Owner', sort: true },
-        { path: 'price', title: 'Price', sort: true, numeric: true, unit: 'coins' },
-        { path: 'visits', title: 'Visits', sort: true, numeric: true },
-        { path: 'since', title: 'Since' },
-      ],
-    },
-  ],
+  description: {
+    blocks: [
+      {
+        kind: 'table',
+        id: 'entries',
+        noun: { one: 'entry', many: 'entries' },
+        columns: [
+          { path: 'name', title: 'Name', shape: TEXT, sort: true, search: true, narrow: true },
+          { path: 'world', title: 'World', shape: { kind: 'world' }, sort: true },
+          { path: 'owner', title: 'Owner', shape: TEXT, sort: true, search: true },
+          { path: 'price', title: 'Price', shape: PRICE, sort: true, unit: 'coins' },
+          { path: 'visits', title: 'Visits', shape: { kind: 'whole', from: 0 }, sort: true },
+          { path: 'since', title: 'Since', shape: TEXT },
+        ],
+      },
+    ],
+  },
 };
 
 export type EntryRow = { readonly id: string; readonly cells: Readonly<Record<string, Cbor>> };
