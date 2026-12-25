@@ -1,33 +1,30 @@
-import type { Block, Field, Option, PageDescription, Shape, Value } from '../protocol.ts';
+import type { Cbor } from '../wire/cbor.ts';
+import type { Fields } from '../wire/news.ts';
+import { given } from '../read/parts.ts';
+import {
+  field,
+  section as sectionOf,
+  type Section,
+  type Settings,
+  type Sketch,
+} from './describe.ts';
 
 /** Settings pages and flags of the made-up plugins. Names and defaults are close to the real ones. */
 
-type Section = { id: string; title: string; help?: string; fields: Field[] };
+const section = (id: string, title: string, fields: Sketch[], help?: string): Section =>
+  given({ id, title, fields, help });
 
-const section = (id: string, title: string, fields: Field[], help?: string): Section & Block => ({
-  kind: 'section',
-  id,
-  title,
-  ...(help && { help }),
-  fields,
-});
-
-export const souledit: PageDescription = {
+export const souledit: Settings = {
   title: 'Settings',
   help: 'How SoulEdit behaves for everybody on this server.',
-  blocks: [
+  sections: [
     section('editing', 'Editing', [
       {
-        kind: 'text',
+        kind: 'id',
         path: 'wand.item',
         title: 'Wand',
         help: 'The item that marks both corners of a selection.',
         default: 'minecraft:wooden_axe',
-        most: 80,
-        pattern: {
-          source: '^[a-z0-9_.-]+:[a-z0-9_./-]+$',
-          words: 'an item name such as minecraft:wooden_axe',
-        },
       },
       {
         kind: 'number',
@@ -47,7 +44,8 @@ export const souledit: PageDescription = {
         from: 0,
         to: 365,
         unit: 'days',
-        special: { value: 0, label: 'Until they leave' },
+        none: 0,
+        noneTitle: 'Until they leave',
       },
       {
         kind: 'switch',
@@ -70,7 +68,8 @@ export const souledit: PageDescription = {
           from: -1,
           to: 1_000_000_000,
           unit: 'blocks',
-          special: { value: -1, label: 'No limit' },
+          none: -1,
+          noneTitle: 'No limit',
         },
         {
           kind: 'number',
@@ -171,10 +170,10 @@ export const souledit: PageDescription = {
   ],
 };
 
-export const soulguardSettings: PageDescription = {
+export const soulguardSettings: Settings = {
   title: 'Settings',
   help: 'What holds in all worlds. Regions decide before these settings.',
-  blocks: [
+  sections: [
     section('protection', 'Protection', [
       {
         kind: 'switch',
@@ -234,10 +233,10 @@ export const soulguardSettings: PageDescription = {
   ],
 };
 
-export const shopSettings: PageDescription = {
+export const shopSettings: Settings = {
   title: 'Settings',
   help: 'Money and texts of the shop.',
-  blocks: [
+  sections: [
     section('shop', 'Shop', [
       { kind: 'text', path: 'title', title: 'Title of the menu', default: 'Shop', most: 32 },
       {
@@ -262,23 +261,22 @@ export const shopSettings: PageDescription = {
   ],
 };
 
-const threeWay = (path: string, help: string, mark?: Field['mark']): Field => ({
+const threeWay = (path: string, help: string, mark?: Sketch['mark']): Sketch => ({
   kind: 'three-way',
   path,
   title: path,
   help,
   ...(mark && { mark }),
 });
-const text = (path: string, help: string, mark?: Field['mark']): Field => ({
-  kind: 'text',
+const text = (path: string, help: string, mark?: Sketch['mark']): Sketch => ({
+  kind: 'long-text',
   path,
   title: path,
   help,
   most: 256,
-  long: true,
   ...(mark && { mark }),
 });
-const number = (path: string, help: string, unit: string): Field => ({
+const number = (path: string, help: string, unit: string): Sketch => ({
   kind: 'number',
   path,
   title: path,
@@ -290,7 +288,7 @@ const number = (path: string, help: string, unit: string): Field => ({
 
 const mobs = ['creeper', 'enderman', 'phantom', 'skeleton', 'spider', 'witch', 'wither', 'zombie'];
 
-export const flags: readonly Field[] = [
+export const flags: readonly Sketch[] = [
   threeWay('build', 'Placing and breaking blocks, and everything else that changes something.'),
   threeWay('pvp', 'Players can hurt each other here.'),
   threeWay('mob-spawning', 'Monsters and animals appear here.'),
@@ -350,87 +348,132 @@ export type Region = {
   to: [number, number, number];
 };
 
-export function regionPage(
-  region: Region,
-  all: readonly Region[],
-  missing?: string,
-): PageDescription {
-  const { from, to, world } = region;
-  const near: Shape[] = all
-    .filter((other) => {
-      const margin = Math.max(to[0] - from[0], to[2] - from[2]);
-      return (
-        other.world === world &&
-        other.from[0] < to[0] + margin &&
-        other.to[0] > from[0] - margin &&
-        other.from[2] < to[2] + margin &&
-        other.to[2] > from[2] - margin
-      );
-    })
-    .map((other) => ({
-      id: other.id,
-      title: other.name,
-      from: [other.from[0], other.from[2]],
-      to: [other.to[0] + 1, other.to[2] + 1],
-    }));
-  const parents: Option[] = all
-    .filter((other) => other.world === world && other !== region)
-    .map((other) => ({ value: other.id, label: other.name }));
-  const lock = <T extends Field>(field: T): T => (missing ? { ...field, missing } : field);
+/** One description for the list and all regions: what differs between two of them are values. */
+export const regionsPage = (missing?: string): Fields => ({
+  title: 'Regions',
+  help: 'Protected places. New ones are made in the game: select two corners and type /rg define.',
+  blocks: [
+    {
+      kind: 'table',
+      id: 'regions',
+      noun: { one: 'region', many: 'regions' },
+      searches: 'regions or owners',
+      columns: [
+        { path: 'name', title: 'Name', sort: true, phone: true },
+        { path: 'world', title: 'World', sort: true },
+        { path: 'owners', title: 'Owners' },
+        { path: 'size', title: 'Size', numeric: true },
+        { path: 'flags', title: 'Flags set', sort: true, numeric: true },
+        { path: 'priority', title: 'Priority', sort: true, numeric: true },
+      ],
+      filters: [
+        {
+          ...field({
+            kind: 'choice',
+            path: 'world',
+            title: 'World',
+            options: ['world', 'world_nether', 'world_the_end', 'creative'].map((value) => ({
+              value,
+              label: value,
+            })),
+          }),
+          'none-title': 'All worlds',
+        },
+      ],
+    },
+  ],
+  object: {
+    blocks: [
+      {
+        kind: 'flags',
+        id: 'flags',
+        title: 'Flags',
+        noun: { one: 'flag', many: 'flags' },
+        blocks: flags.map((flag) => field(flag, missing)),
+      },
+    ],
+    aside: [
+      sectionOf(section('people', 'People', regionPeople), missing),
+      sectionOf(section('order', 'If regions overlap', regionOrder), missing),
+      { kind: 'map', id: 'map', title: 'Place', content: 'place' },
+    ],
+    removal: 'The place is not protected any more, at once. Blocks stay as they are.',
+  },
+});
+
+const regionPeople: Sketch[] = [
+  {
+    kind: 'people',
+    path: 'owners',
+    title: 'Owners',
+    help: 'May change the region with commands and do what members may.',
+  },
+  { kind: 'people', path: 'members', title: 'Members', help: 'May build here.' },
+];
+
+const regionOrder: Sketch[] = [
+  {
+    kind: 'number',
+    path: 'priority',
+    title: 'Priority',
+    help: 'The region with the higher number decides.',
+    from: -1000,
+    to: 1000,
+  },
+  {
+    kind: 'choice',
+    path: 'parent',
+    title: 'Parent',
+    help: 'What is not set here comes from it.',
+    ask: true,
+    noneTitle: 'No parent',
+  },
+];
+
+export const regionFields: readonly Sketch[] = [...flags, ...regionPeople, ...regionOrder];
+
+export function regionHead({ name, from, to, world }: Region): Fields {
   const size = [0, 1, 2].map((axis) => (to[axis] ?? 0) - (from[axis] ?? 0) + 1);
   const height = size[1] === 384 ? 'full height' : `${size[1] ?? 0} high`;
   return {
-    title: region.name,
+    title: name,
     help: `Region in ${world}, ${size[0] ?? 0} × ${size[2] ?? 0} blocks, ${height}`,
-    blocks: [{ kind: 'flags', id: 'flags', title: 'Flags', fields: flags.map(lock) }],
-    aside: [
-      section('people', 'People', [
-        lock({
-          kind: 'people',
-          path: 'owners',
-          title: 'Owners',
-          help: 'May change the region with commands and do what members may.',
-        }),
-        lock({ kind: 'people', path: 'members', title: 'Members', help: 'May build here.' }),
-      ]),
-      section('order', 'If regions overlap', [
-        lock({
-          kind: 'number',
-          path: 'priority',
-          title: 'Priority',
-          help: 'The region with the higher number decides.',
-          from: -1000,
-          to: 1000,
-        }),
-        lock({
-          kind: 'choice',
-          path: 'parent',
-          title: 'Parent',
-          help: 'What is not set here comes from it.',
-          options: parents,
-          none: 'No parent',
-        }),
-      ]),
-      {
-        kind: 'map',
-        id: 'map',
-        title: 'Place',
-        shapes: near,
-        facts: [
-          { title: 'From', text: from.join(', ') },
-          { title: 'To', text: to.join(', ') },
-        ],
-      },
+  };
+}
+
+/** The region and what is around it. */
+export function regionPlace({ from, to, world }: Region, all: readonly Region[]): Cbor {
+  const margin = Math.max(to[0] - from[0], to[2] - from[2]);
+  return {
+    shapes: all
+      .filter(
+        (other) =>
+          other.world === world &&
+          other.from[0] < to[0] + margin &&
+          other.to[0] > from[0] - margin &&
+          other.from[2] < to[2] + margin &&
+          other.to[2] > from[2] - margin,
+      )
+      .slice(0, 200)
+      .map((other) => ({
+        id: other.id,
+        title: other.name,
+        from: [other.from[0], other.from[2]],
+        to: [other.to[0] + 1, other.to[2] + 1],
+      })),
+    facts: [
+      { title: 'From', text: from.join(', ') },
+      { title: 'To', text: to.join(', ') },
     ],
   };
 }
 
 /** Values that are not the default, so that the pages look like those of a real server. */
-export const settingsValues: Readonly<Record<string, Readonly<Record<string, Value>>>> = {
+export const settingsValues: Readonly<Record<string, Readonly<Record<string, Cbor>>>> = {
   souledit: {
     'limits.max-blocks': 50_000_000,
     'limits.disallowed': ['minecraft:tnt', 'minecraft:lava', 'minecraft:bedrock'],
   },
   soulguard: { 'regions.max-per-player': 3 },
-  shop: { title: 'Market', tax: 2.5, 'payments.token': 'set' },
+  shop: { title: 'Market', tax: 2.5, 'payments.token': 'made-up-key' },
 };

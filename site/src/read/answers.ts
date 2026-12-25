@@ -1,0 +1,204 @@
+import type {
+  Hit,
+  LogEntry,
+  Names,
+  Option,
+  Place,
+  Row,
+  Rows,
+  SaveResult,
+  SaveStep,
+  Stamped,
+  Start,
+  Values,
+  Verb,
+} from '../protocol.ts';
+import type { Fields } from '../wire/news.ts';
+import {
+  at,
+  flag,
+  given,
+  isFields,
+  isList,
+  list,
+  map,
+  maps,
+  number,
+  text,
+  texts,
+  readOptions,
+} from './parts.ts';
+
+/** Reads the answers and news of the game server. Unknown parts are passed over. */
+
+export function readPlace(from: Fields): Place {
+  return {
+    plugin: text(from, 'plugin') ?? '',
+    page: text(from, 'page') ?? '',
+    ...given({ object: text(from, 'object') }),
+  };
+}
+
+export function readStart(from: Fields): Start {
+  return {
+    server: text(from, 'server') ?? 'your server',
+    person: text(from, 'person') ?? '',
+    role: text(from, 'role') ?? '',
+    plugins: maps(from, 'plugins').map((plugin) => ({
+      id: text(plugin, 'id') ?? '',
+      title: text(plugin, 'title') ?? text(plugin, 'id') ?? '',
+      version: text(plugin, 'version') ?? '',
+      ...given({ help: text(plugin, 'help'), state: text(plugin, 'state') }),
+      pages: maps(plugin, 'pages').map((page) => ({
+        id: text(page, 'id') ?? '',
+        title: text(page, 'title') ?? text(page, 'id') ?? '',
+        ...given({ count: number(page, 'count') }),
+      })),
+    })),
+    waiting: maps(from, 'waiting').map((one) => ({
+      place: readPlace(one),
+      path: text(one, 'path') ?? '',
+      text: text(one, 'text') ?? text(one, 'path') ?? '',
+    })),
+  };
+}
+
+export const readLog = (from: Fields): readonly LogEntry[] =>
+  maps(from, 'log').map((one, index) => ({
+    id: text(one, 'id') ?? String(index),
+    at: number(one, 'at') ?? 0,
+    text: text(one, 'text') ?? '',
+    ...given({ detail: text(one, 'detail') }),
+  }));
+
+export function readStamped(from: Fields): Stamped {
+  const live = at(from, 'value') ?? null;
+  const stored = at(from, 'stored');
+  const by = map(from, 'by');
+  const names = map(from, 'names');
+  return {
+    value: stored ?? live,
+    version: text(from, 'version') ?? '',
+    ...given({
+      until: stored === undefined ? undefined : live,
+      isSet: at(from, 'set') === undefined ? undefined : flag(from, 'set'),
+      names: names && readNames(names),
+      by: by && {
+        name: text(by, 'name') ?? 'Somebody',
+        how: text(by, 'how') ?? '',
+        ...given({ at: number(by, 'at') }),
+      },
+      state: text(from, 'text'),
+    }),
+  };
+}
+
+const readNames = (from: Fields): Names =>
+  new Map(
+    Object.entries(from).flatMap(([id, name]) => (typeof name === 'string' ? [[id, name]] : [])),
+  );
+
+export function readValues(from: Fields | undefined): Values {
+  return new Map(
+    Object.entries(from ?? {}).flatMap(([path, one]) =>
+      isFields(one) ? [[path, readStamped(one)]] : [],
+    ),
+  );
+}
+
+const VERBS: readonly Verb[] = ['edit', 'make', 'remove'];
+
+/** Verbs this site does not know allow nothing here. */
+export const readCan = (from: Fields): ReadonlySet<Verb> =>
+  new Set(VERBS.filter((verb) => texts(from, 'can').includes(verb)));
+
+/**
+ * Rows name their columns once: `paths`, then for each row `[id, title, cells, more]`. In `more` are
+ * the versions of the cells, if they can be changed in the row, a help text and a colour.
+ */
+export function readRows(from: Fields): Rows {
+  const paths = texts(from, 'paths');
+  const rows = list(from, 'rows').flatMap((row): Row[] => {
+    if (!isList(row)) return [];
+    const [id, title, cells, rest] = row;
+    if (typeof id !== 'string') return [];
+    const more = isFields(rest) ? rest : {};
+    const versions = list(more, 'versions');
+    const colour = text(more, 'colour');
+    return [
+      {
+        id,
+        title: typeof title === 'string' ? title : id,
+        ...given({
+          help: text(more, 'help'),
+          colour: /^#[0-9a-f]{6}$/i.test(colour ?? '') ? colour : undefined,
+        }),
+        cells: new Map(
+          paths.map((path, index) => {
+            const version = versions[index];
+            return [
+              path,
+              {
+                value: (isList(cells) ? cells[index] : undefined) ?? null,
+                version: typeof version === 'string' ? version : '',
+              },
+            ];
+          }),
+        ),
+      },
+    ];
+  });
+  return {
+    rows,
+    more: flag(from, 'more'),
+    ...given({ total: number(from, 'total'), all: number(from, 'all') }),
+  };
+}
+
+export const readAllRows = (from: Fields | undefined): ReadonlyMap<string, Rows> =>
+  new Map(
+    Object.entries(from ?? {}).flatMap(([id, rows]) =>
+      isFields(rows) ? [[id, readRows(rows)]] : [],
+    ),
+  );
+
+export const readChoices = (from: Fields): readonly Option[] => readOptions(from, 'options');
+
+export const readHits = (from: Fields): readonly Hit[] =>
+  maps(from, 'hits').map((one) => ({
+    place: readPlace(one),
+    title: text(one, 'title') ?? '',
+    group: text(one, 'group') ?? '',
+    ...given({ path: text(one, 'path'), help: text(one, 'help') }),
+  }));
+
+export function readStep(from: Fields): SaveStep | null {
+  const step = text(from, 'step');
+  if (step === 'checking' || step === 'asked' || step === 'saving') return { step };
+  if (step === 'in-force') return { step, plugin: text(from, 'plugin') ?? '' };
+  return null;
+}
+
+const RESULTS = ['saved', 'in-force', 'refused', 'conflict', 'unknown'] as const;
+
+export const readResults = (from: Fields): readonly SaveResult[] =>
+  maps(from, 'plugins').map((one) => {
+    const word = text(one, 'result');
+    return {
+      plugin: text(one, 'plugin') ?? '',
+      // Whatever a newer server means by another word, it did not say "saved".
+      result: RESULTS.find((known) => known === word) ?? 'unknown',
+      ...given({ text: text(one, 'text') }),
+      at: maps(one, 'at').map((part) => {
+        const now = map(part, 'now');
+        return {
+          change: number(part, 'change') ?? -1,
+          ...given({
+            path: text(part, 'path'),
+            text: text(part, 'text'),
+            now: now && readStamped(now),
+          }),
+        };
+      }),
+    };
+  });

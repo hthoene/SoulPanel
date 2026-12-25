@@ -79,7 +79,7 @@ Each is one frame, sealed with AES-256-GCM without additional data. The nonce is
 - **Bodies** are CBOR (RFC 8949) without tags, with texts as names. A larger body is divided: pieces directly one after the other, all but the last holding at least 262,118 bytes, which is what fits into the smallest message every side takes. It is packed as a whole before.
 - **What the browser sends** may hold a new password, so it is never packed, and filled up to a multiple of 256 bytes.
 - **What the game server sends** is packed from 512 bytes on. Packing can betray a secret by its length if it stands beside text of a stranger; secrets are never sent to the browser.
-- **News about the session:** `{news: "code", code}`, `{news: "open", plugin, can, most?}`, `{news: "end", reason}` with `refused`, `used`, `full`, `expired`, `elsewhere`, `here`, `game` or `idle`. Everything else that is asked and told is described in section 5 of the [architecture](architecture.md).
+- **News about the session:** `{news: "code", code}`, `{news: "open", plugin, can, most?}`, `{news: "end", reason}` with `refused`, `used`, `full`, `expired`, `elsewhere`, `here`, `game` or `idle`. Everything else that is asked and told is described in [messages.md](messages.md).
 
 ## 5. The envelope, for the service
 

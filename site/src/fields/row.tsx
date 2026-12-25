@@ -1,38 +1,66 @@
 import { Button } from '@slop2gether/react/button';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { LockIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel } from '../panel.ts';
-import type { Field } from '../protocol.ts';
-import { show } from '../values.ts';
-import { ControlOf, isNamed, isWide } from './controls.tsx';
+import type { Field, Names } from '../protocol.ts';
+import { same } from '../values.ts';
+import { kindOf, show } from './register.ts';
 import { anchorOf, useField, type Where } from './use-field.ts';
 
 type Props = Where & {
   readonly field: Field;
   /** The key in the file adds nothing where the title already is the key. */
   readonly bare?: boolean;
+  /** Nothing on this page may be changed. */
+  readonly fixed?: boolean;
+};
+
+const COUNTS: Readonly<Record<Field['counts'], string>> = {
+  now: '',
+  reload: 'Counts after the plugin is reloaded',
+  restart: 'Counts after a restart',
+  unknown: 'It is not known when a change counts',
 };
 
 /** A setting with its explanation, its control and everything that can be said about its value. */
-export const FieldRow = memo(function FieldRow({ field, bare, ...where }: Props) {
-  const { key, value, now, entry, set } = useField(where, field);
+export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }: Props) {
+  const { key, value, now, draft, entry, set } = useField(where, field);
+  const names: Names = useMemo(
+    () => new Map([...(now?.names ?? []), ...(draft?.names ?? [])]),
+    [now?.names, draft?.names],
+  );
   const panel = usePanel();
   const id = anchorOf(where.place, field.path);
-  const locked = field.missing !== undefined;
+  const kind = kindOf(field);
+  const Control = kind?.Control;
+  const isPower = field.mark === 'power';
+  const locked =
+    fixed === true ||
+    field.missing !== undefined ||
+    field.mark === 'locked' ||
+    Control === undefined;
   const notes = [
     !bare && <code key="path">{field.path}</code>,
-    field.default !== undefined && !entry && now && !Object.is(now.value, field.default) && (
+    field.default !== undefined && !entry && now && !same(now.value, field.default) && (
       <span key="default">Default: {show(field, field.default)}</span>
     ),
-    now?.stored !== undefined && !entry && (
-      <span key="stored" data-strong="">
-        Waits for a restart. Until then: {show(field, now.stored)}
+    now?.until !== undefined && !entry && (
+      <span key="until" data-strong="">
+        {field.counts === 'reload' ? 'Waits until the plugin is reloaded' : 'Waits for a restart'}.
+        Until then: {show(field, now.until, names)}
       </span>
     ),
-    field.counts === 'restart' && now?.stored === undefined && (
-      <span key="counts">Counts after a restart</span>
+    COUNTS[field.counts] && now?.until === undefined && (
+      <span key="counts">{COUNTS[field.counts]}</span>
     ),
-    field.mark === 'power' && !locked && <span key="mark">Asks for your yes in the game</span>,
+    now?.state && (
+      <span key="state" data-strong="">
+        {now.state}
+      </span>
+    ),
+    field.mark === 'locked' && <span key="locked">Can only be changed in its file</span>,
+    !kind && <span key="unknown">Needs a newer SoulPanel site to be changed here</span>,
+    isPower && !locked && <span key="mark">Asks for your yes in the game</span>,
   ].filter(Boolean);
   const problem = entry && (entry.issue === 'mistake' || entry.issue === 'refused');
   const describedBy = [
@@ -43,13 +71,13 @@ export const FieldRow = memo(function FieldRow({ field, bare, ...where }: Props)
     .filter(Boolean)
     .join(' ');
 
-  const Title = isNamed(field) || locked ? 'span' : 'label';
+  const Title = kind?.named?.(field) || locked ? 'span' : 'label';
   return (
     <div
       className="sp-field"
       id={`${id}-row`}
       data-changed={entry ? '' : undefined}
-      data-wide={isWide(field) && !locked ? '' : undefined}
+      data-wide={kind?.wide && !locked ? '' : undefined}
       data-kind={field.kind}
     >
       <div className="sp-field-text">
@@ -59,7 +87,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, ...where }: Props)
           </Title>
           {entry && entry.issue !== 'conflict' && (
             <span className="sp-was">
-              <span>{field.kind === 'people' ? 'Changed' : `was ${entry.was}`}</span>
+              <span>{kind?.parts ? 'Changed' : `was ${entry.was}`}</span>
               <TextButton label={`Undo the change of ${field.title}`} onClick={entry.undo}>
                 Undo
               </TextButton>
@@ -81,13 +109,17 @@ export const FieldRow = memo(function FieldRow({ field, bare, ...where }: Props)
         {locked ? (
           <span className="sp-locked">
             <LockIcon />
-            <span>{field.kind === 'secret' ? 'Is set' : show(field, value)}</span>
+            <span>
+              {kind?.secret ? (now?.isSet ? 'Is set' : 'Not set') : show(field, value, names)}
+            </span>
           </span>
         ) : (
-          <ControlOf
+          <Control
             field={field}
+            place={where.place}
             value={value}
-            present={now?.value ?? null}
+            now={now}
+            names={names}
             set={set}
             id={id}
             describedBy={describedBy || undefined}
@@ -131,7 +163,11 @@ export function Conflict({
         </div>
         <div>
           <dt>Now on the server</dt>
-          <dd>{show(draft.field, theirs?.value)}</dd>
+          <dd>
+            {theirs?.isSet !== undefined && kindOf(draft.field)?.secret
+              ? 'Another one'
+              : show(draft.field, theirs?.value, theirs?.names)}
+          </dd>
           <Button onClick={take}>Take theirs</Button>
         </div>
       </dl>

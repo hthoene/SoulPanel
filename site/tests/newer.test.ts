@@ -1,0 +1,101 @@
+// What a plugin of a later version may send. This site shows it, changes only what it understands,
+// and hands back the rest as it was.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { newerPage } from '../src/demo/newer.ts';
+import { readDrafts, writeDrafts } from '../src/drafts.ts';
+import { kindOf } from '../src/fields/register.ts';
+import { fieldsOf } from '../src/panel.ts';
+import type { Block, Field, Item } from '../src/protocol.ts';
+import { readItem, readPage, TooMuch } from '../src/read/page.ts';
+import { withTexts } from '../src/values.ts';
+import { decode, encode } from '../src/wire/cbor.ts';
+import type { Fields } from '../src/wire/news.ts';
+import { talking, until } from './talking.ts';
+
+const field = (raw: Fields) => readItem({ path: 'a', title: 'A', ...raw }) as Field;
+const yesNo = { kind: 'switch', shape: { is: 'yes-no' } };
+
+test('unknown_kinds_are_drawn_as_the_simpler_one_they_name', () => {
+  const whole = { is: 'whole', from: 0, to: 9 };
+  assert.equal(field({ kind: 'dial', shape: whole, else: 'number' }).kind, 'number');
+  const second = { kind: 'hologram', else: { kind: 'text', shape: { is: 'text' } } };
+  assert.equal(field({ kind: 'orbit', title: 'Mine', else: second }).kind, 'text');
+  assert.equal(field({ kind: 'orbit', title: 'Mine', else: second }).title, 'Mine');
+});
+
+test('without_a_simpler_kind_it_is_shown_and_never_changed', () => {
+  assert.equal(field({ kind: 'calendar', shape: { is: 'week' } }).kind, 'unknown');
+  assert.equal(field({ kind: 'number', shape: { is: 'kelvin' } }).kind, 'unknown');
+  assert.equal(kindOf(field({ kind: 'calendar' }))?.Control, undefined);
+  const block = readItem({ kind: 'aquarium', id: 'fish', title: 'Fish' }) as Block;
+  assert.deepEqual([block.kind, block.title], ['unknown', 'Fish']);
+  const circle: Record<string, Fields[string]> = { kind: 'a', path: 'a' };
+  circle.else = circle;
+  assert.equal(readItem(circle).kind, 'unknown');
+});
+
+test('unknown_words_never_make_a_change_easier', () => {
+  assert.equal(field(yesNo).mark, 'power');
+  assert.equal(field({ ...yesNo, mark: 'power-3' }).mark, 'power');
+  assert.equal(field({ ...yesNo, mark: 'normal' }).mark, 'normal');
+  assert.equal(field({ ...yesNo, counts: 'next-full-moon' }).counts, 'unknown');
+  // A condition that is not understood hides nothing.
+  const when: Fields = { all: [{ field: 'b', is: [true] }, { moon: 'full' }] };
+  assert.equal(field({ ...yesNo, when }).when, undefined);
+});
+
+test('parts_of_wrong_types_do_no_harm', () => {
+  const broken: Fields = {
+    title: 7,
+    blocks: [null, 'x', { kind: [], path: 'p', shape: 3, else: 1 }],
+  };
+  const { title, items } = readPage(broken);
+  assert.deepEqual([title, items.map(({ kind }) => kind)], ['', ['unknown']]);
+  const proto = decode(encode({ kind: '__proto__', path: 'constructor' })) as Fields;
+  assert.equal(readItem(proto).kind, 'unknown');
+});
+
+test('descriptions_beyond_the_limits_are_refused', () => {
+  const blocks = Array.from({ length: 401 }, (_, index) => ({ ...yesNo, path: `p${index}` }));
+  assert.throws(() => readPage({ blocks }), TooMuch);
+  let deep: Fields = { kind: 'section', id: 'x', blocks: [] };
+  for (let level = 0; level < 12; level++) deep = { kind: 'section', id: 'x', blocks: [deep] };
+  assert.throws(() => readPage({ blocks: [deep] }), TooMuch);
+});
+
+test('entries_of_an_unknown_type_stay_in_a_list', () => {
+  const holiday = { from: 'may', to: 'june' };
+  assert.deepEqual(withTexts(['monday', holiday], ['sunday']), ['sunday', holiday]);
+});
+
+test('a_kept_change_brings_its_description_with_all_unknown_parts', () => {
+  const known: Item = readItem({ ...yesNo, path: 'bell', mark: 'power-3', needle: 'gold' });
+  const place = { plugin: 'timekeeper', page: 'hours' };
+  const change = { place, home: place, where: 'Hours', field: known as Field };
+  const written = writeDrafts(
+    new Map([['x', { ...change, was: true, version: 'v1', value: false }]]),
+  );
+  assert.ok(written);
+  const [draft] = readDrafts(decode(encode(written)) as Fields).values();
+  assert.deepEqual([draft?.value, draft?.version, draft?.field.mark], [false, 'v1', 'power']);
+  assert.equal(draft?.field.raw.needle, 'gold');
+});
+
+test('a_page_of_a_newer_plugin_is_read_and_saved', async () => {
+  const { panel, server, type, state } = await talking((made) => made.on.add('newer'));
+  const place = { plugin: 'timekeeper', page: 'hours' };
+  await panel.load(place);
+  const page = state().pages['timekeeper/hours'] ?? Object.values(state().pages)[0];
+  assert.ok(page?.state === 'ready');
+  const kinds = [...fieldsOf(page.answer, place).values()].map(({ kind }) => kind);
+  assert.deepEqual(kinds, ['number', 'text', 'choices', 'switch', 'unknown', 'unknown']);
+  assert.equal(page.answer.page.items.length, (newerPage.blocks as unknown[]).length);
+
+  const holiday = { from: 'may', to: 'june' };
+  type(place, 'days', withTexts(panel.valueOf(place, 'days'), ['friday']));
+  await panel.save();
+  await until('saved', () => state().drafts.size === 0);
+  assert.deepEqual(panel.valueOf(place, 'days'), ['friday', holiday]);
+  assert.equal(server.isOver, false);
+});

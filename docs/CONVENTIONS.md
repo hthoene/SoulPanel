@@ -192,8 +192,9 @@ similar_names = "allow"
 - **TypeScript, React, the theme.** `strict` without exceptions, no `any`, no `!`. Formatting is Prettier's with single quotes and 100 columns. ESLint runs without warnings.
 - **Few dependencies:** a new one needs a reason, a permissive licence and a fixed version. No router and no state library.
 - **The theme first:** look a component up in its catalog (`npm exec --offline -- s2g-find-component <purpose>`) before writing markup. What it lacks is built in its style in `src/parts/` or `src/blocks/` and offered to it. Colours, spacing and type come from its tokens only.
-- **One boundary to the server:** `src/connection.ts`. Nothing else knows where answers come from. The made-up server in `src/demo/` stands behind it and is loaded on its own.
-- **Pages are drawn from descriptions.** No page of a plugin is written by hand. A new kind of block is one file in `src/blocks/` and one line in the register there.
+- **One boundary to the server:** `src/connection.ts`, which `src/session.ts` fills with the real protocol. Nothing else knows where answers come from. [messages.md](messages.md) says what is asked; a change there changes `src/read/` and the made-up game server in `src/demo/` in the same commit.
+- **Only `src/read/` looks into messages,** with the functions of `parts.ts`: a missing or wrong part is `undefined` and never an error.
+- **Pages are drawn from descriptions.** No page of a plugin is written by hand. A new kind of field or block is one file in `src/fields/` or `src/blocks/` and one line in the register there. What a later version may send is in `src/demo/newer.ts` and its test.
 - **Everything from servers and plugins is untrusted text:** no `dangerouslySetInnerHTML`, no address from outside as a link without a check.
 - **Strict Content-Security-Policy:** no inline script or style in the HTML, nothing from elsewhere.
 - **Every state is drawn:** loading, empty, error, no right, changed, conflict, waiting. Nothing jumps when one follows another.

@@ -1,0 +1,162 @@
+import { Combobox } from '@slop2gether/react/combobox';
+import { MultiSelect } from '@slop2gether/react/multi-select';
+import { SegmentedControl } from '@slop2gether/react/segmented-control';
+import { Select } from '@slop2gether/react/select';
+import type { Field, Option } from '../protocol.ts';
+import { flag, map, readOptions, shapeOf } from '../read/parts.ts';
+import type { Fields } from '../wire/news.ts';
+import { count, items, nameOf, textOf, texts, withTexts } from '../values.ts';
+import { attributes, type ControlProps, fieldKind } from './kind.ts';
+import { useOptions } from './use-options.ts';
+
+export type ChoiceField = Field & {
+  readonly options: readonly Option[];
+  /** The owner is asked for the options while somebody searches. */
+  readonly ask: boolean;
+};
+
+function readChoice(raw: Fields, base: Field): ChoiceField | null {
+  const { is, shape } = shapeOf(raw);
+  if (is !== 'word' && !flag(raw, 'ask')) return null;
+  return { ...base, options: readOptions(shape, 'words'), ask: flag(raw, 'ask') };
+}
+
+const label = ({ options }: ChoiceField, value: string) =>
+  options.find((option) => option.value === value)?.label;
+
+/** Few words that are all visible at once. */
+const isShort = ({ options, ask, none, noneTitle, default: standard }: ChoiceField): boolean =>
+  !ask && options.length <= 3 && none === undefined && !noneTitle && standard !== undefined;
+
+function ChoiceControl(props: ControlProps<ChoiceField>) {
+  const { field, value, names, set, id, describedBy, place } = props;
+  const { options, none = null, noneTitle = 'Not set', ask } = field;
+  const chosen = value === none || value === null ? '' : textOf(value);
+  const { load, choose } = useOptions(place, field.path, set);
+  if (isShort(field)) {
+    return (
+      <SegmentedControl
+        id={id}
+        label={field.title}
+        aria-describedby={describedBy}
+        items={options}
+        value={chosen}
+        onValueChange={set}
+      />
+    );
+  }
+  const known = options.some((option) => option.value === chosen);
+  // A word of a newer version of the plugin stays what it is until somebody chooses another.
+  const all =
+    chosen && !known ? [...options, { value: chosen, label: nameOf(chosen, names) }] : options;
+  if (!ask && options.length <= 12) {
+    return (
+      <Select
+        {...attributes(props)}
+        value={chosen}
+        onChange={(event) =>
+          set(event.currentTarget.value === '' ? none : event.currentTarget.value)
+        }
+      >
+        {(field.none !== undefined || field.noneTitle !== undefined || !chosen) && (
+          <option value="">{noneTitle}</option>
+        )}
+        {all.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    );
+  }
+  return (
+    <Combobox
+      {...attributes(props)}
+      options={all}
+      {...(ask && { loadOptions: load, debounceMs: 200 })}
+      value={chosen}
+      placeholder={noneTitle}
+      clearLabel={`Clear ${field.title}`}
+      onValueChange={(next) => (next && ask ? choose(next, next) : set(next === '' ? none : next))}
+    />
+  );
+}
+
+export const choice = fieldKind<ChoiceField>({
+  read: readChoice,
+  show: (field, value, names) => {
+    const text = textOf(value);
+    return label(field, text) ?? nameOf(text, names);
+  },
+  named: isShort,
+  Control: ChoiceControl,
+});
+
+/** Several words of a set. */
+export const choices = fieldKind<ChoiceField>({
+  read: (raw, base) => {
+    const { is, shape } = shapeOf(raw);
+    const of = map(shape, 'of');
+    return is === 'list' && of ? readChoice({ ...raw, shape: of }, base) : null;
+  },
+  show: (field, value, names) =>
+    texts(value)
+      .map((one) => label(field, one) ?? nameOf(one, names))
+      .join(', ') || 'none',
+  Control: function ChoicesControl(props) {
+    const { field, value, set, place } = props;
+    const { load, choose } = useOptions(place, field.path, set);
+    const unknown = items(value).length - texts(value).length;
+    const others = count(unknown, { one: 'more value needs', many: 'more values need' });
+    return (
+      <>
+        <MultiSelect
+          {...attributes(props)}
+          options={
+            field.ask
+              ? texts(value).map((one) => ({ value: one, label: nameOf(one, props.names) }))
+              : field.options
+          }
+          {...(field.ask && { loadOptions: load, debounceMs: 200 })}
+          value={texts(value)}
+          placeholder="Add …"
+          onValueChange={(next) => {
+            const wanted = withTexts(value, next);
+            const isEmpty = !items(wanted).length && field.default === undefined;
+            choose(isEmpty ? null : wanted, ...next);
+          }}
+        />
+        {unknown > 0 && (
+          <p className="sp-help">{others} a newer SoulPanel site. Nothing changes there.</p>
+        )}
+      </>
+    );
+  },
+});
+
+const THREE_WAY = [
+  { value: '', label: 'Not set' },
+  { value: 'allow', label: 'Allow' },
+  { value: 'deny', label: 'Deny' },
+];
+
+export const threeWay = fieldKind<ChoiceField>({
+  read: (raw, base) => {
+    const field = readChoice(raw, base);
+    // Three other words would be a choice.
+    const fits = field?.options.every(({ value }) => value === 'allow' || value === 'deny');
+    return field && fits ? field : null;
+  },
+  show: (_, value) => textOf(value),
+  named: () => true,
+  Control: ({ field, value, set, id, describedBy }) => (
+    <SegmentedControl
+      id={id}
+      label={field.title}
+      aria-describedby={describedBy}
+      items={THREE_WAY}
+      value={typeof value === 'string' ? value : ''}
+      onValueChange={(next) => set(next || null)}
+    />
+  ),
+});

@@ -1,0 +1,55 @@
+import type { ComponentType } from 'react';
+import type { Field, Names, Place, Stamped, Value } from '../protocol.ts';
+import type { Fields } from '../wire/news.ts';
+
+export type ControlProps<F extends Field = Field> = {
+  readonly field: F;
+  readonly place: Place;
+  readonly value: Value;
+  /** What the server has. */
+  readonly now: Stamped | undefined;
+  readonly names: Names;
+  /** `names` belong to ids that are new in the value. */
+  readonly set: (value: Value, names?: Names) => void;
+  readonly id: string;
+  readonly describedBy: string | undefined;
+  readonly invalid: boolean;
+};
+
+/**
+ * Everything the site knows about one kind of field. It stands in one file, with one line in
+ * `register.ts`; nothing else asks for a kind by its name.
+ */
+export type FieldKind<F extends Field = Field> = {
+  /** Reads what belongs to this kind. `null`: it does not know this shape of values. */
+  readonly read: (raw: Fields, base: Field) => F | null;
+  /** The value in words. `null` and the value for "none" are named before. */
+  readonly show: (field: F, value: Value, names: Names) => string;
+  /** What is wrong with a value, as far as the description says. The owner checks it again. */
+  readonly mistake?: (field: F, value: Value) => string | undefined;
+  /** Joins a change with a new present value, where both can hold. Without it that is a conflict. */
+  readonly join?: (was: Value, mine: Value, now: Value) => Value;
+  /** For values that are changed by single entries, and not sent as a whole. */
+  readonly parts?: (
+    was: Value,
+    mine: Value,
+  ) => { readonly add: readonly Value[]; readonly take: readonly Value[] };
+  /** Is never kept in the browser. */
+  readonly secret?: boolean;
+  /** The control names itself; otherwise the title is its label. */
+  readonly named?: (field: F) => boolean;
+  /** Needs the whole width, below the text. */
+  readonly wide?: boolean;
+  /** Missing where the block that owns the field draws it. */
+  readonly Control?: ComponentType<ControlProps<F>>;
+};
+
+/** Forgets the type of its fields: `read` makes them and nobody else gives it others. */
+export const fieldKind = <F extends Field>(kind: FieldKind<F>): FieldKind =>
+  kind as unknown as FieldKind;
+
+export const attributes = ({ id, describedBy, invalid }: ControlProps) => ({
+  id,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid || undefined,
+});

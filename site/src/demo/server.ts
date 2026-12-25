@@ -1,28 +1,10 @@
-import { type Connection, NoAnswer } from '../connection.ts';
-import { placeOf, rebase } from '../order.ts';
-import type {
-  Arrangement,
-  Change,
-  Field,
-  Hit,
-  News,
-  Option,
-  PageAnswer,
-  PageDescription,
-  Phase,
-  Place,
-  PluginInfo,
-  Query,
-  Row,
-  Rows,
-  SaveResult,
-  SaveStep,
-  Stamped,
-  Start,
-  Value,
-  Values,
-} from '../protocol.ts';
-import { arrangement, keyOf, record, same, show, textOf, texts } from '../values.ts';
+import { move, placeOf } from '../order.ts';
+import type { Arrangement, Place, Value } from '../protocol.ts';
+import { readPlace } from '../read/answers.ts';
+import { at, given, isFields, list, map, maps, number, text } from '../read/parts.ts';
+import { arrangement, items, keyOf, same, textOf, texts, typedNumber } from '../values.ts';
+import type { Cbor } from '../wire/cbor.ts';
+import type { Fields } from '../wire/news.ts';
 import {
   groups,
   itemFields,
@@ -32,149 +14,194 @@ import {
   regions,
   regionValues,
 } from './contents.ts';
+import { crowd, crowdPages, crowdSettings, entries, entriesPage } from './crowd.ts';
+import { field, type Settings, settingsPage, type Sketch } from './describe.ts';
+import { Host, type Kept as KeptSession } from './host.ts';
+import { newerPage, newerValues } from './newer.ts';
 import {
   flags,
-  regionPage,
+  regionFields,
+  regionHead,
+  regionPlace,
+  regionsPage,
   settingsValues,
   shopSettings,
   soulguardSettings,
   souledit,
-  words,
 } from './pages.ts';
 
-/** What somebody trying the draft can switch on. It stays until it is switched off. */
-export type Situation = 'offline' | 'slow' | 'silent' | 'empty' | 'look' | 'many';
+/** What somebody trying the site can switch on. It stays until it is switched off. */
+export type Situation = 'offline' | 'slow' | 'silent' | 'empty' | 'look' | 'many' | 'newer';
 /** What happens with the next save, once. */
 export type NextSave = 'lost' | 'disk-full' | 'slow';
 
 type By = { name: string; how: string; at: number };
+/** `live`: what is in force until a restart. */
 type Kept = { value: Value; live?: Value; by?: By };
+type Item = { id: string; title: string; help: string; colour: string };
 type Log = { id: string; at: number; text: string; detail: string };
 type Data = {
-  open: boolean;
   values: Record<string, Record<string, Kept>>;
-  items: Row[];
+  items: Item[];
   gone: string[];
   log: Log[];
+  session: KeptSession | null;
+  /** As the lasting secret of SoulPanel: what a browser keeps can be read in the next session. */
+  keep: number[];
 };
 
-const MINUTE = 60_000;
-const STORE = 'soulpanel.draft.server';
-const SETTINGS: Readonly<Record<string, PageDescription>> = {
-  souledit,
-  soulguard: soulguardSettings,
-  shop: shopSettings,
+/** Where the data stay over a reload of the page. */
+export type Memory = { read(): string | null; write(text: string): void };
+
+const SETTINGS: ReadonlyMap<string, Settings> = new Map([
+  ['souledit', souledit],
+  ['soulguard', soulguardSettings],
+  ['shop', shopSettings],
+]);
+const TITLES: Readonly<Record<string, string>> = {
+  souledit: 'SoulEdit',
+  soulguard: 'SoulGuard',
+  shop: 'Shop',
 };
+const ITEMS: Place = { plugin: 'shop', page: 'items' };
+const REGIONS: Place = { plugin: 'soulguard', page: 'regions' };
+const NEWER: Place = { plugin: 'timekeeper', page: 'hours' };
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const now = () => Math.floor(Date.now() / 1000);
+const refuse = (refused: string, reason?: string): Fields => given({ refused, text: reason });
+const fieldsOf = ({ sections }: Settings) => sections.flatMap(({ fields }) => fields);
+const placeFields = ({ plugin, page, object }: Place) => given({ plugin, page, object });
 
-function ago(at: number): string {
-  const minutes = Math.round((Date.now() - at) / MINUTE);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
-}
-
-/** Versions come from the content, as SoulKit makes them. */
-function versionOf(value: Value): string {
-  let hash = 5381;
-  for (const letter of JSON.stringify(value)) hash = (hash * 33 + letter.charCodeAt(0)) | 0;
-  return (hash >>> 0).toString(36);
+/** Versions come from the content, as SoulKit makes them. What nobody has set has the empty one. */
+function versionOf(value: Cbor): string {
+  if (value === null) return '';
+  let [a, b] = [5381, 52711];
+  for (const letter of JSON.stringify(value)) {
+    a = (a * 33 + letter.charCodeAt(0)) | 0;
+    b = (b * 31 + letter.charCodeAt(0)) | 0;
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
 function fresh(): Data {
   const values: Data['values'] = {};
-  for (const [plugin, { blocks }] of Object.entries(SETTINGS)) {
+  for (const [plugin, page] of SETTINGS) {
     values[keyOf({ plugin, page: 'settings' })] = Object.fromEntries(
-      blocks
-        .flatMap((block) => (block.kind === 'section' ? block.fields : []))
-        .map((field) => [
-          field.path,
-          { value: settingsValues[plugin]?.[field.path] ?? field.default ?? null },
-        ]),
+      fieldsOf(page).map(({ path, default: standard }) => [
+        path,
+        { value: settingsValues[plugin]?.[path] ?? standard ?? null },
+      ]),
     );
   }
   regions.forEach((region, index) => {
     const own = regionValues(region, index);
-    const paths = ['owners', 'members', 'priority', 'parent', ...flags.map(({ path }) => path)];
-    values[keyOf({ plugin: 'soulguard', page: 'regions', object: region.id })] = Object.fromEntries(
-      paths.map((path) => [path, { value: own[path] ?? null }]),
+    values[keyOf({ ...REGIONS, object: region.id })] = Object.fromEntries(
+      regionFields.map(({ path }) => [path, { value: own[path] ?? null }]),
     );
   });
+  values[keyOf(NEWER)] = Object.fromEntries(
+    Object.entries(newerValues).map(([path, value]) => [path, { value }]),
+  );
   const order: Record<string, string[]> = Object.fromEntries(
     groups.map(({ value }) => [value, []]),
   );
-  const items = itemRows.map(({ group, start, ...row }) => {
+  const list = itemRows.map(({ group, start, ...row }) => {
     order[group]?.push(row.id);
-    values[keyOf({ plugin: 'shop', page: 'items', object: row.id })] = Object.fromEntries(
+    values[keyOf({ ...ITEMS, object: row.id })] = Object.fromEntries(
       Object.entries(start).map(([path, value]) => [path, { value }]),
     );
     return row;
   });
-  values[keyOf({ plugin: 'shop', page: 'items' })] = { '@order': { value: order } };
-  const now = Date.now();
+  values[keyOf(ITEMS)] = { order: { value: order } };
+  const log = (id: string, minutes: number, line: string, detail: string) => ({
+    id,
+    at: now() - minutes * 60,
+    text: line,
+    detail,
+  });
   return {
-    open: false,
     values,
-    items,
+    items: list,
     gone: [],
+    session: null,
+    keep: [...crypto.getRandomValues(new Uint8Array(32))],
     log: [
-      {
-        id: 'c',
-        at: now - 12 * MINUTE,
-        text: 'Mia changed 3 prices in Shop',
-        detail: 'Items, in the browser',
-      },
-      {
-        id: 'b',
-        at: now - 95 * MINUTE,
-        text: 'Steve added Nova to the members of arena',
-        detail: 'SoulGuard, Regions, by command',
-      },
-      {
-        id: 'a',
-        at: now - 26 * 60 * MINUTE,
-        text: 'Alex changed “Blocks in one edit”',
-        detail: 'SoulEdit, Settings, in the browser',
-      },
+      log('c', 12, 'Mia changed 3 prices in Shop', 'Items, in the browser'),
+      log('b', 95, 'Steve added Nova to the members of arena', 'SoulGuard, Regions, by command'),
+      log('a', 1560, 'Alex changed “Blocks in one edit”', 'SoulEdit, Settings, in the browser'),
     ],
   };
 }
 
-/** A game server in the browser. It keeps the contract of the real one, but its data are made up. */
-export class MadeUpServer implements Connection {
-  phase: Phase;
-  code = '';
+/**
+ * A game server with made-up plugins. It keeps the contract of the real one and speaks the real
+ * protocol through its `Host`, in the browser for trying out and in Node for tests.
+ */
+export class MadeUpServer {
+  /** The code a browser shows and somebody would type in the game. */
+  code: string | null = null;
+  /** The session is over; a new link is needed. */
+  isOver = false;
   /** Lines of the question that waits in the game. */
   asked: readonly string[] | undefined;
   readonly on = new Set<Situation>();
   nextSave: NextSave | undefined;
+  /** How long an answer takes on its way. */
+  delay = 60;
+  /** Told about each message to the browser, with its size as it is sent. */
+  onSent: ((what: string, bytes: number) => void) | undefined;
 
-  readonly kept = {
-    read: () => sessionStorage.getItem('soulpanel.draft.unsaved'),
-    write: (text: string | null) => {
-      if (text === null) sessionStorage.removeItem('soulpanel.draft.unsaved');
-      else sessionStorage.setItem('soulpanel.draft.unsaved', text);
-    },
-  };
-
+  readonly #memory: Memory;
   #data: Data;
+  #host: Host | undefined;
   #answer: ((yes: boolean) => void) | undefined;
-  readonly #ears = new Set<(news: News) => void>();
   readonly #watchers = new Set<() => void>();
   #revision = 0;
+  /** Pages the browser listens to. */
+  readonly #open = new Map<string, Place>();
+  /** What became of the saves, by their number. */
+  readonly #orders = new Map<string, Promise<Fields>>();
 
-  constructor() {
-    const kept = sessionStorage.getItem(STORE);
+  private constructor(memory: Memory) {
+    this.#memory = memory;
+    const kept = memory.read();
     this.#data = kept ? (JSON.parse(kept) as Data) : fresh();
-    if (!this.#data.open) this.#newCode();
-    this.phase = this.#data.open ? { phase: 'open' } : { phase: 'code', code: this.code };
   }
 
-  // ---- For the switch of the draft
+  static async start(memory: Memory): Promise<MadeUpServer> {
+    const server = new MadeUpServer(memory);
+    await server.#session(server.#data.session ?? undefined);
+    return server;
+  }
 
-  /** Goes up whenever something the switch shows is different. */
+  async #session(kept?: KeptSession): Promise<void> {
+    this.#host = await Host.start(
+      {
+        plugin: '0.1.0',
+        can: ['base-1', 'find-1', 'log-1'],
+        answer: (question) => this.#reply(question),
+        onCode: (code) => {
+          this.code = code;
+          this.#touch();
+        },
+        onSent: (what, bytes) => this.onSent?.(what, bytes),
+      },
+      kept,
+    );
+    this.isOver = false;
+    this.#keep();
+    this.#touch();
+  }
+
+  get host(): Host {
+    if (!this.#host) throw new Error('not started');
+    return this.#host;
+  }
+
+  // ---- For the switches of the demo
+
+  /** Goes up whenever something the switches show is different. */
   revision = () => this.#revision;
 
   watch = (watcher: () => void) => {
@@ -187,48 +214,36 @@ export class MadeUpServer implements Connection {
     for (const watcher of this.#watchers) watcher();
   }
 
-  #newCode(): void {
-    this.code = String(100_000 + Math.floor(Math.random() * 900_000));
+  #keep(): void {
+    this.#data.session = this.isOver ? null : (this.#host?.kept ?? null);
+    this.#memory.write(JSON.stringify(this.#data));
   }
 
-  typeCode(): void {
-    this.#data = { ...this.#data, open: true };
+  async typeCode(): Promise<void> {
+    if (this.code) await this.host.type(this.code);
     this.#keep();
-    this.#phase({ phase: 'open' });
   }
 
-  /** Back to the link, with all data as at the first start. */
-  restart(): void {
+  async end(reason: string): Promise<void> {
     this.answer(false);
-    this.on.clear();
-    this.nextSave = undefined;
-    this.#data = fresh();
+    this.isOver = true;
+    await this.host.end(reason);
     this.#keep();
-    this.#newCode();
-    location.hash = '#/';
-    this.#tell({ kind: 'online', online: true });
-    this.#phase({ phase: 'code', code: this.code });
-  }
-
-  #phase(phase: Phase): void {
-    this.phase = phase;
-    if (phase.phase !== 'open') this.#data.open = false;
-    this.#keep();
-    this.#tell({ kind: 'phase', phase });
     this.#touch();
   }
 
-  refuseCode(): void {
-    this.#phase({ phase: 'link-over', reason: 'refused' });
-  }
-
-  expire(): void {
-    this.#phase({ phase: 'link-over', reason: 'expired' });
-  }
-
-  endFromGame(reason: 'game' | 'idle'): void {
-    this.answer(false);
-    this.#phase({ phase: 'ended', reason });
+  /** A new session and its link. The data stay, unless everything begins again. */
+  async renew(all: boolean): Promise<string> {
+    if (!this.isOver) await this.end('game');
+    if (all) {
+      const { keep } = this.#data;
+      this.#data = { ...fresh(), keep };
+      this.on.clear();
+      this.nextSave = undefined;
+    }
+    this.#open.clear();
+    await this.#session();
+    return this.host.link();
   }
 
   answer(yes: boolean): void {
@@ -241,8 +256,8 @@ export class MadeUpServer implements Connection {
   set(situation: Situation, on: boolean): void {
     if (on) this.on.add(situation);
     else this.on.delete(situation);
-    if (situation === 'offline') this.#tell({ kind: 'online', online: !on });
-    else if (situation !== 'slow') this.#tell({ kind: 'pages' });
+    if (situation === 'offline') this.host.cut(on);
+    else if (situation !== 'slow') this.host.tell({ news: 'pages' });
     this.#touch();
   }
 
@@ -253,60 +268,87 @@ export class MadeUpServer implements Connection {
 
   /** Somebody else changes something while the page is open. */
   changeFromOutside(place: Place, values: Readonly<Record<string, Value>>, name: string): void {
-    const by = { name, how: 'by command', at: Date.now() };
+    const by = { name, how: 'by command', at: now() };
     for (const [path, value] of Object.entries(values)) this.#write(place, path, { value, by });
-    this.#log(
-      name,
-      `${place.object?.split('/').at(-1) ?? 'Settings'}: ${Object.keys(values).join(', ')}`,
-      'by command',
-    );
+    const where = place.object?.split('/').at(-1) ?? 'Settings';
+    this.#log(name, `${where}: ${Object.keys(values).join(', ')}`, 'by command');
     this.#keep();
     this.#tellChanged(place, Object.keys(values));
   }
 
-  // ---- The contract
-
-  listen(hear: (news: News) => void): () => void {
-    this.#ears.add(hear);
-    return () => this.#ears.delete(hear);
-  }
-
-  #tell(news: News): void {
-    for (const hear of this.#ears) hear(news);
+  /** Somebody deletes an object while its page is open. */
+  removeFromOutside(place: Place): void {
+    if (place.object) this.#data.gone.push(place.object);
+    this.#keep();
+    this.host.tell({ news: 'gone', ...placeFields(place) });
   }
 
   #tellChanged(place: Place, paths: readonly string[]): void {
-    const all = this.#values(place);
-    this.#tell({
-      kind: 'changed',
-      place,
-      values: Object.fromEntries(paths.flatMap((path) => (all[path] ? [[path, all[path]]] : []))),
-    });
+    const { object: _, ...page } = place;
+    if (this.#open.has(keyOf(place)) || this.#open.has(keyOf(page))) {
+      this.host.tell({
+        news: 'changed',
+        ...placeFields(place),
+        values: this.#values(place, paths),
+      });
+    }
+    if (this.#open.has(keyOf(REGIONS)) && place.page === REGIONS.page && place.object) {
+      const rows = this.#regionRows().filter(({ id }) => id === place.object);
+      this.host.tell({ news: 'rows', ...placeFields(page), ...tableOf(rows, REGION_COLUMNS) });
+    }
   }
 
-  #keep(): void {
-    sessionStorage.setItem(STORE, JSON.stringify(this.#data));
+  #log(name: string, what: string, detail: string): void {
+    const entry = { id: `${now()}-${this.#data.log.length}`, at: now(), detail };
+    this.#data.log = [{ ...entry, text: `${name} changed ${what}` }, ...this.#data.log].slice(0, 8);
   }
 
-  #log(name: string, what: string, how: string): void {
-    const at = Date.now();
-    const entry = {
-      id: `${at}-${this.#data.log.length}`,
-      at,
-      text: `${name} changed ${what}`,
-      detail: how,
-    };
-    this.#data.log = [entry, ...this.#data.log].slice(0, 8);
-  }
+  // ---- Questions
 
-  /** What every question goes through. */
-  async #way(plugin?: string, signal?: AbortSignal): Promise<void> {
-    await wait(this.on.has('slow') ? 2500 : 140);
-    signal?.throwIfAborted();
-    if (this.on.has('offline')) throw new NoAnswer('There is no connection to your server.');
-    if (plugin === 'shop' && this.on.has('silent')) {
+  async #reply(question: Fields): Promise<Fields | null> {
+    const ask = text(question, 'ask');
+    if (ask === 'drop') return null;
+    if (ask === 'leave') {
+      this.#open.delete(keyOf(readPlace(question)));
+      return null;
+    }
+    if (ask === 'end') {
+      await this.end('here');
+      return null;
+    }
+    await wait(this.on.has('slow') ? 2500 : this.delay);
+    if (text(question, 'plugin') === 'shop' && this.on.has('silent')) {
       await wait(900);
-      throw new NoAnswer('Shop has not answered within 5 seconds. Other plugins are not affected.');
+      return refuse(
+        'no-answer',
+        'Shop has not answered within 5 seconds. Other plugins are not affected.',
+      );
+    }
+    switch (ask) {
+      case 'start':
+        return this.#start();
+      case 'log':
+        return { log: this.#data.log.map((one) => ({ ...one })) };
+      case 'page':
+        return this.#page(question);
+      case 'list':
+        return this.#list(question);
+      case 'options':
+        return this.#options(question);
+      case 'find':
+        return this.#find(text(question, 'text') ?? '');
+      case 'save':
+      case 'saved': {
+        const id = text(question, 'id') ?? '';
+        const known = this.#orders.get(id);
+        if (known) return known;
+        if (ask === 'saved') return refuse('not-found');
+        const order = this.#save(id, maps(question, 'changes'));
+        this.#orders.set(id, order);
+        return order;
+      }
+      default:
+        return refuse('unknown-question');
     }
   }
 
@@ -314,527 +356,578 @@ export class MadeUpServer implements Connection {
     return regions.filter(({ id }) => !this.#data.gone.includes(id));
   }
 
-  async start(): Promise<Start> {
-    await this.#way();
-    const plugins: PluginInfo[] = [
-      {
-        id: 'souledit',
-        title: 'SoulEdit',
-        version: '1.4.0',
-        help: 'Building with commands',
-        pages: [{ id: 'settings', title: 'Settings' }],
-      },
-      {
-        id: 'soulguard',
-        title: 'SoulGuard',
-        version: '1.1.2',
-        help: 'Protected regions',
-        pages: [
-          { id: 'regions', title: 'Regions', count: this.#regions().length },
-          { id: 'settings', title: 'Settings' },
-        ],
-      },
-      {
-        id: 'shop',
-        title: 'Shop',
-        version: '3.0.1',
-        help: 'Buying and selling items',
-        pages: [
-          {
-            id: 'items',
-            title: 'Items',
-            count: this.on.has('empty') ? 0 : this.#data.items.length,
-          },
-          { id: 'settings', title: 'Settings' },
-        ],
-      },
-      ...(this.on.has('many') ? many : []),
-    ];
-    const waiting = Object.entries(SETTINGS).flatMap(([plugin, page]) =>
-      fieldsOf(page).flatMap((field) => {
-        const place = { plugin, page: 'settings' };
-        const kept = this.#data.values[keyOf(place)]?.[field.path];
-        if (kept?.live === undefined) return [];
-        return [
-          {
-            text: `${field.title}: ${show(field, kept.live)} → ${show(field, kept.value)}`,
-            place,
-            path: field.path,
-          },
-        ];
-      }),
-    );
+  #start(): Fields {
+    const settings = { id: 'settings', title: 'Settings' };
+    const isEmpty = this.on.has('empty');
     return {
       server: 'play.example.net',
       person: 'Alex',
       role: this.on.has('look') ? 'May look' : 'Admin',
-      plugins,
-      waiting,
-      log: this.#data.log.map(({ id, at, text, detail }) => ({ id, time: ago(at), text, detail })),
+      keep: Uint8Array.from(this.#data.keep),
+      plugins: [
+        {
+          id: 'souledit',
+          title: 'SoulEdit',
+          version: '1.4.0',
+          help: 'Building with commands',
+          pages: [settings],
+        },
+        {
+          id: 'soulguard',
+          title: 'SoulGuard',
+          version: '1.1.2',
+          help: 'Protected regions',
+          pages: [{ id: 'regions', title: 'Regions', count: this.#regions().length }, settings],
+        },
+        {
+          id: 'shop',
+          title: 'Shop',
+          version: '3.0.1',
+          help: 'Buying and selling items',
+          pages: [
+            { id: 'items', title: 'Items', count: isEmpty ? 0 : this.#data.items.length },
+            settings,
+          ],
+        },
+        ...(this.on.has('newer')
+          ? [
+              {
+                id: 'timekeeper',
+                title: 'Timekeeper',
+                version: '9.0.0',
+                help: 'A plugin from the future',
+                pages: [{ id: 'hours', title: 'Opening hours' }],
+              },
+            ]
+          : []),
+        ...(this.on.has('many')
+          ? crowd.map(({ id, title }, index) => ({
+              id,
+              title,
+              version: '1.0',
+              help: 'Made up, to fill the server',
+              pages: index ? crowdPages : [{ id: 'entries', title: 'Entries', count: 10_000 }],
+            }))
+          : []),
+      ],
+      waiting: this.#waiting(),
     };
   }
 
-  #values(place: Place): Values {
-    return Object.fromEntries(
-      Object.entries(this.#data.values[keyOf(place)] ?? {}).map(([path, { value, live, by }]) => {
-        const shown = path === 'payments.token' && value !== null ? 'set' : value;
-        const stamped: Stamped = {
-          value: shown,
-          version: versionOf(value),
-          ...(live !== undefined && { stored: live }),
-          ...(by && { by: { name: by.name, how: by.how, time: ago(by.at) } }),
-        };
-        return [path, stamped];
+  #waiting(): readonly Fields[] {
+    return [...SETTINGS].flatMap(([plugin, page]) =>
+      fieldsOf(page).flatMap(({ path, title }) => {
+        const place = { plugin, page: 'settings' };
+        const kept = this.#data.values[keyOf(place)]?.[path];
+        if (kept?.live === undefined) return [];
+        return [{ ...place, path, text: `${title}: ${words(kept.live)} → ${words(kept.value)}` }];
       }),
     );
   }
 
-  #lock(description: PageDescription, plugin: string, page: string): PageDescription {
-    if (!this.on.has('look')) return description;
-    const missing = `soulpanel.edit.${plugin}.${page}`;
+  #stamped(path: string, { value, live, by }: Kept): Fields {
+    const version = versionOf(value);
+    const from = given({ by });
+    if (path === 'payments.token') return { set: value !== null, version, ...from };
+    const names = [...items(value), value].flatMap((one) =>
+      typeof one === 'string' && NAMES.has(one) ? [[one, NAMES.get(one) ?? '']] : [],
+    );
     return {
-      ...description,
-      blocks: description.blocks.map((block) =>
-        block.kind === 'section'
-          ? { ...block, fields: block.fields.map((field) => ({ ...field, missing })) }
-          : block,
-      ),
+      value: live === undefined ? value : live,
+      version,
+      ...(live !== undefined && { stored: value }),
+      ...(names.length > 0 && { names: Object.fromEntries(names) as Fields }),
+      ...from,
     };
   }
 
-  async page(place: Place): Promise<PageAnswer> {
-    await this.#way(place.plugin);
-    const { plugin, page, object } = place;
-    const can = this.on.has('look') ? [] : (['edit', 'make', 'remove'] as const);
-    const settings = SETTINGS[plugin];
-    if (page === 'settings' && settings) {
-      return { description: this.#lock(settings, plugin, page), values: this.#values(place), can };
-    }
-    if (plugin === 'soulguard' && page === 'regions') {
-      const all = this.#regions();
-      if (object === undefined) return { description: regionList, values: {}, can };
-      const region = all.find(({ id }) => id === object);
-      if (region) {
-        const missing = this.on.has('look') ? 'soulpanel.edit.soulguard.regions' : undefined;
-        return { description: regionPage(region, all, missing), values: this.#values(place), can };
-      }
-    }
-    if (plugin === 'shop' && page === 'items') {
-      const empty = this.on.has('empty');
-      const rows = empty ? [] : this.#data.items;
-      return {
-        description: {
-          title: 'Items',
-          help: 'What the shop buys and sells, in the order players see in its menu.',
-          blocks: [
-            {
-              kind: 'ordered-table',
-              id: 'items',
-              noun: { one: 'item', many: 'items' },
-              order: { kind: 'order', path: '@order', title: 'Order', groups },
-              groups,
-              groupTitle: 'Categories',
-              fields: itemFields,
-              known: knownItems.filter(({ value }) => !rows.some(({ id }) => id === value)),
-              rows: rows.map((row) => ({
-                ...row,
-                values: this.#values({ ...place, object: row.id }),
-              })),
-            },
-          ],
-        },
-        values: empty
-          ? {
-              '@order': {
-                value: Object.fromEntries(groups.map(({ value }) => [value, []])),
-                version: 'empty',
-              },
-            }
-          : this.#values(place),
-        can,
-      };
-    }
-    if (many.some(({ id }) => id === plugin)) {
-      return {
-        description: {
-          title: words(page),
-          help: 'This plugin only fills the menu, to show how it looks with many plugins.',
-          blocks: [],
-        },
-        values: {},
-        can,
-      };
-    }
-    throw new NoAnswer('This page does not exist, or you may not see it.');
+  #values(place: Place, paths?: readonly string[]): Fields {
+    return Object.fromEntries(
+      Object.entries(this.#data.values[keyOf(place)] ?? {})
+        // What nobody has set needs no words.
+        .filter(([path, { value }]) => (paths ? paths.includes(path) : value !== null))
+        .map(([path, kept]) => [path, this.#stamped(path, kept)]),
+    );
   }
 
-  async list({ plugin }: Place, query: Query, signal: AbortSignal): Promise<Rows> {
-    await this.#way(plugin, signal);
-    const all = this.#regions().map((region): Row & { cells: Record<string, string | number> } => {
-      const values =
-        this.#data.values[keyOf({ plugin: 'soulguard', page: 'regions', object: region.id })] ?? {};
-      const set = flags.filter(({ path }) => (values[path]?.value ?? null) !== null).length;
-      const width = region.to[0] - region.from[0] + 1;
-      const depth = region.to[2] - region.from[2] + 1;
+  #describe({ plugin, page }: Place): Fields | undefined {
+    const missing = this.on.has('look') ? `soulpanel.edit.${plugin}.${page}` : undefined;
+    const settings = page === 'settings' ? SETTINGS.get(plugin) : undefined;
+    if (settings) return settingsPage(settings, missing);
+    if (plugin === 'soulguard' && page === 'regions') return regionsPage(missing);
+    if (plugin === 'shop' && page === 'items') return itemsPage;
+    if (plugin === NEWER.plugin) return newerPage;
+    if (plugin === crowd[0]?.id) return entriesPage;
+    if (crowd.some(({ id }) => id === plugin)) {
+      return settingsPage(crowdSettings(plugin, page), missing);
+    }
+    return undefined;
+  }
+
+  #page(question: Fields): Fields {
+    const place = readPlace(question);
+    const description = this.#describe(place);
+    const region = this.#regions().find(({ id }) => id === place.object);
+    if (!description || (place.object !== undefined && !region)) return refuse('not-found');
+    this.#open.set(keyOf(place), place);
+    const hash = versionOf(description);
+    const common = {
+      hash,
+      ...(at(question, 'have') !== hash && { description }),
+      can: this.on.has('look') ? [] : ['edit', 'make', 'remove'],
+    };
+    if (region) {
+      const around = { value: regionPlace(region, this.#regions()), version: '' };
+      const values = { ...this.#values(place), place: around };
+      return { ...common, object: regionHead(region), values };
+    }
+    if (place.page === 'regions') {
+      return { ...common, rows: { regions: this.#list({ ...question, count: 25 }) } };
+    }
+    if (place.page === 'entries') {
+      return { ...common, rows: { entries: this.#list({ ...question, count: 25 }) } };
+    }
+    if (place.page === 'items') {
+      const none = { order: { version: 'empty', value: emptyOrder() } };
+      const isEmpty = this.on.has('empty');
+      return {
+        ...common,
+        values: isEmpty ? none : this.#values(place),
+        rows: { items: this.#itemRows(isEmpty ? [] : this.#data.items) },
+      };
+    }
+    if (crowd.some(({ id }) => id === place.plugin)) {
+      return { ...common, values: this.#crowdValues(place) };
+    }
+    return { ...common, values: this.#values(place) };
+  }
+
+  #crowdValues(place: Place): Fields {
+    const own = this.#data.values[keyOf(place)] ?? {};
+    return Object.fromEntries(
+      fieldsOf(crowdSettings(place.plugin, place.page)).map(({ path, default: value = null }) => [
+        path,
+        this.#stamped(path, own[path] ?? { value }),
+      ]),
+    );
+  }
+
+  #itemRows(rows: readonly Item[]): Fields {
+    const paths = itemFields.map(({ path }) => path);
+    return {
+      paths,
+      rows: rows.map(({ id, title, help, colour }) => {
+        const own = this.#data.values[keyOf({ ...ITEMS, object: id })] ?? {};
+        const values = paths.map((path) => own[path]?.value ?? null);
+        return [id, title, values, { help, colour, versions: values.map(versionOf) }];
+      }),
+      total: rows.length,
+    };
+  }
+
+  #regionRows(): readonly TableRow[] {
+    return this.#regions().map((region) => {
+      const values = this.#data.values[keyOf({ ...REGIONS, object: region.id })] ?? {};
+      const [width, depth] = [0, 2].map(
+        (axis) => (region.to[axis] ?? 0) - (region.from[axis] ?? 0),
+      );
       return {
         id: region.id,
-        title: region.name,
         cells: {
           name: region.name,
           world: region.world,
-          priority: Number(values.priority?.value ?? 0),
-          owners: show({ kind: 'people', path: '', title: '' }, values.owners?.value ?? []),
-          size: `${width} × ${depth}`,
-          flags: set,
+          owners: texts(values.owners?.value)
+            .map((id) => NAMES.get(id) ?? id)
+            .join(', '),
+          size: `${(width ?? 0) + 1} × ${(depth ?? 0) + 1}`,
+          flags: flags.filter(({ path }) => (values[path]?.value ?? null) !== null).length,
+          priority: values.priority?.value ?? 0,
         },
       };
     });
-    const search = query.search.trim().toLowerCase();
+  }
+
+  #list(question: Fields): Fields {
+    const isRegions = text(question, 'page') === 'regions';
+    const all: readonly TableRow[] = isRegions ? this.#regionRows() : entries();
+    const search = (text(question, 'search') ?? '').trim().toLowerCase();
+    const where = Object.entries(map(question, 'where') ?? {});
     const found = all.filter(
-      ({ title, cells }) =>
-        (title.toLowerCase().includes(search) ||
-          String(cells.owners).toLowerCase().includes(search)) &&
-        Object.entries(query.where).every(([path, value]) => !value || cells[path] === value),
+      ({ cells }) =>
+        `${textOf(cells.name)} ${textOf(cells.owners ?? cells.owner)}`
+          .toLowerCase()
+          .includes(search) && where.every(([path, value]) => cells[path] === value),
     );
-    const { sort, descending } = query;
-    if (sort) {
+    const sort = map(question, 'sort');
+    const by = sort && text(sort, 'by');
+    if (by !== undefined) {
+      const order = new Intl.Collator('en').compare;
       found.sort((a, b) => {
-        const [x = '', y = ''] = [a.cells[sort], b.cells[sort]];
-        const order =
-          typeof x === 'number' && typeof y === 'number'
-            ? x - y
-            : String(x).localeCompare(String(y));
-        return descending ? -order : order;
+        const [x = null, y = null] = [a.cells[by], b.cells[by]];
+        return typeof x === 'number' && typeof y === 'number' ? x - y : order(textOf(x), textOf(y));
       });
+      if (sort && at(sort, 'down') === true) found.reverse();
     }
-    const first = (query.page - 1) * query.size;
-    return { rows: found.slice(first, first + query.size), total: found.length, all: all.length };
+    const from = Math.max(0, number(question, 'from') ?? 0);
+    const count = Math.min(250, Math.max(1, number(question, 'count') ?? 25));
+    return {
+      ...tableOf(found.slice(from, from + count), isRegions ? REGION_COLUMNS : ENTRY_COLUMNS),
+      total: found.length,
+      all: all.length,
+      more: from + count < found.length,
+    };
   }
 
-  async people(text: string, signal: AbortSignal): Promise<readonly Option[]> {
-    await this.#way(undefined, signal);
-    const search = text.toLowerCase();
-    return people.filter(({ label }) => label.toLowerCase().includes(search));
+  #options(question: Fields): Fields {
+    const typed = (text(question, 'text') ?? '').toLowerCase();
+    const { plugin, object } = readPlace(question);
+    const world = object?.split('/')[0];
+    const all =
+      plugin === 'shop'
+        ? knownItems.filter(({ value }) => !this.#data.items.some(({ id }) => id === value))
+        : text(question, 'path') === 'parent'
+          ? this.#regions()
+              .filter((region) => region.world === world && region.id !== object)
+              .map(({ id, name }) => ({ value: id, label: name }))
+          : people;
+    return {
+      options: all
+        .filter(({ value, label }) => `${label} ${value}`.toLowerCase().includes(typed))
+        .slice(0, 50)
+        .map(({ value, label, ...rest }) => ({ word: value, title: label, ...rest })),
+    };
   }
 
-  async find(): Promise<readonly Hit[]> {
-    await this.#way();
-    const { plugins } = await this.start();
-    return plugins.flatMap(({ id: plugin, title, pages }) =>
-      pages.flatMap(({ id: page, title: name }): Hit[] => {
-        const place = { plugin, page };
-        const settings = page === 'settings' ? SETTINGS[plugin] : undefined;
-        return [
-          { place, title: name, group: title },
-          ...(settings ? fieldsOf(settings) : []).map((field) => ({
-            place,
-            path: field.path,
-            title: field.title,
-            ...(field.help && { help: field.help }),
-            group: title,
-          })),
-        ];
-      }),
-    );
+  #find(typed: string): Fields {
+    const search = typed.toLowerCase().split(/\s+/);
+    const hits: Fields[] = [];
+    const settings = [...SETTINGS].map(([plugin, page]) => ({ plugin, id: 'settings', page }));
+    const others = this.on.has('many')
+      ? crowd
+          .slice(1)
+          .flatMap(({ id: plugin }) =>
+            crowdPages.map(({ id }) => ({ plugin, id, page: crowdSettings(plugin, id) })),
+          )
+      : [];
+    const look = (hit: Fields, ...parts: readonly (string | undefined)[]) => {
+      const all = parts.join(' ').toLowerCase();
+      if (hits.length < 50 && search.every((word) => all.includes(word))) hits.push(hit);
+    };
+    const pages = this.#start().plugins as readonly Fields[];
+    for (const plugin of pages) {
+      for (const page of maps(plugin, 'pages')) {
+        const [id, title, group] = [text(plugin, 'id'), text(page, 'title'), text(plugin, 'title')];
+        look(given({ plugin: id, page: text(page, 'id'), title, group }), title, group);
+      }
+    }
+    for (const { plugin, id: page, page: description } of [...settings, ...others]) {
+      const group = TITLES[plugin] ?? crowd.find(({ id }) => id === plugin)?.title ?? plugin;
+      for (const { path, title, help } of fieldsOf(description)) {
+        look(given({ plugin, page, path, title, help, group }), title, help, path, group);
+      }
+    }
+    return { hits };
   }
 
-  async remove(place: Place): Promise<void> {
-    await this.#way(place.plugin);
-    if (!place.object) return;
-    this.#data.gone.push(place.object);
-    this.#log(
-      'You',
-      `${place.object.split('/').at(-1) ?? ''}: deleted`,
-      'SoulGuard, Regions, in the browser',
-    );
-    this.#keep();
-    this.#tell({ kind: 'gone', place });
-  }
-
-  /** Somebody deletes an object while its page is open. */
-  removeFromOutside(place: Place): void {
-    if (place.object) this.#data.gone.push(place.object);
-    this.#keep();
-    this.#tell({ kind: 'gone', place });
-  }
-
-  end(): void {
-    this.#phase({ phase: 'ended', reason: 'here' });
-  }
+  // ---- Saving
 
   #write(place: Place, path: string, kept: Kept): void {
     (this.#data.values[keyOf(place)] ??= {})[path] = kept;
   }
 
-  #field({ place, path }: Change): Field | undefined {
-    if (place.plugin === 'shop' && place.page === 'items') {
-      return itemFields.find((field) => field.path === path);
-    }
-    if (place.page === 'regions') return flags.find((field) => field.path === path);
-    const settings = SETTINGS[place.plugin];
-    return settings && fieldsOf(settings).find((field) => field.path === path);
+  #field({ plugin, page }: Place, path: string): Sketch | undefined {
+    if (plugin === 'shop' && page === 'items') return itemFields.find((one) => one.path === path);
+    if (page === 'regions') return regionFields.find((one) => one.path === path);
+    const settings = SETTINGS.get(plugin);
+    return settings && fieldsOf(settings).find((one) => one.path === path);
   }
 
-  async save(
-    changes: readonly Change[],
-    tell: (step: SaveStep) => void,
-  ): Promise<readonly SaveResult[]> {
+  async #save(id: string, changes: readonly Fields[]): Promise<Fields> {
     const next = this.nextSave;
     this.setNextSave(undefined);
-    await this.#way();
+    const step = (word: string, plugin?: string) =>
+      this.host.tell(given({ news: 'work', id, step: word, plugin }));
     if (next === 'slow') await wait(4000);
 
-    const byPlugin = Map.groupBy(changes, ({ place }) => place.plugin);
-    const checked = [...byPlugin].map(([plugin, list]) => ({
-      plugin,
-      list,
-      no: this.#check(list),
-    }));
+    const byPlugin = Map.groupBy(
+      changes.map((change, index) => ({ change, index, place: readPlace(change) })),
+      ({ place }) => place.plugin,
+    );
+    const checked = [...byPlugin].map(([plugin, own]) => ({ plugin, own, no: this.#check(own) }));
     if (checked.some(({ no }) => no)) {
       // One refuses before anything has happened: nothing is sent to any of them.
-      return checked.map(
-        ({ plugin, no }): SaveResult =>
-          no ?? { plugin, result: 'refused', text: 'Not sent, because of the other plugin.' },
-      );
+      return {
+        plugins: checked.map(
+          ({ plugin, no }) =>
+            no ?? { plugin, result: 'refused', text: 'Not sent, because of the other plugin.' },
+        ),
+      };
     }
 
-    const power = changes.filter((change) => this.#field(change)?.mark === 'power');
+    const power = changes.flatMap((change, index) => {
+      const place = readPlace(change);
+      return Object.keys(map(change, 'set') ?? {})
+        .filter((path) => this.#field(place, path)?.mark === 'power')
+        .map((path) => ({ place, path, index, wanted: valueIn(change, path) }));
+    });
     if (power.length) {
-      tell({ step: 'asked' });
+      step('asked');
       const yes = await new Promise<boolean>((done) => {
         this.#answer = done;
-        this.asked = power.map((change) => this.#question(change));
+        this.asked = power.map((one) => this.#question(one.place, one.path, one.wanted));
         this.#touch();
       });
       if (!yes) {
-        const at = Object.fromEntries(power.map(({ key }) => [key, 'You refused it in the game.']));
-        return checked.map(({ plugin }) => ({
-          plugin,
-          result: 'refused',
-          text: 'You refused it in the game.',
-          at,
-        }));
+        const why = 'You refused it in the game.';
+        const reasons = power.map(({ index, path }) => ({ change: index, path, text: why }));
+        return {
+          plugins: checked.map(({ plugin }) => ({
+            plugin,
+            result: 'refused',
+            text: why,
+            at: reasons.filter(({ change }) => readPlace(changes[change] ?? {}).plugin === plugin),
+          })),
+        };
       }
     }
 
-    tell({ step: 'saving' });
+    step('saving');
     await wait(350);
     if (next === 'lost') {
-      this.#tell({ kind: 'online', online: false });
-      tell({ step: 'looking' });
-      await wait(3500);
-      this.#tell({ kind: 'online', online: true });
-      await wait(700);
+      this.host.cut(true);
+      setTimeout(() => this.host.cut(false), 3000);
     }
-    const results: SaveResult[] = [];
-    for (const { plugin, list } of checked) {
-      this.#apply(list);
-      tell({ step: 'in-force', plugin });
-      await wait(650);
-      results.push(
+    const plugins: Fields[] = [];
+    for (const { plugin, own } of checked) {
+      this.#apply(own);
+      step('in-force', plugin);
+      await wait(this.delay ? 650 : 0);
+      const full = 'The disk of your server is full. The plugin goes on trying.';
+      plugins.push(
         next === 'disk-full'
-          ? {
-              plugin,
-              result: 'in-force',
-              text: 'The disk of your server is full. The plugin goes on trying.',
-            }
+          ? { plugin, result: 'in-force', text: full }
           : { plugin, result: 'saved' },
       );
     }
-    return results;
+    return { plugins };
   }
 
-  #question(change: Change): string {
-    const { place, path, was, value } = change;
-    const field = this.#field(change);
+  #question(place: Place, path: string, wanted: Value): string {
     const where = place.object ? `region ${place.object.split('/').at(-1) ?? ''} · ` : '';
-    const words = field ? `${show(field, was)} → ${show(field, value)}` : '';
-    const title =
-      { soulguard: 'SoulGuard', souledit: 'SoulEdit', shop: 'Shop' }[place.plugin] ?? place.plugin;
-    return `${title} · ${where}${path}: ${words}`;
+    const before = this.#data.values[keyOf(place)]?.[path]?.value ?? null;
+    const [from, to] = path.includes('token') ? ['•••', '•••'] : [words(before), words(wanted)];
+    return `${TITLES[place.plugin] ?? place.plugin} · ${where}${path}: ${from} → ${to}`;
   }
 
   /** What only the plugin can judge, and versions. */
-  #check(list: readonly Change[]): SaveResult | undefined {
-    const plugin = list[0]?.place.plugin ?? '';
-    for (const { place, path, version } of list) {
-      const now = this.#data.values[keyOf(place)]?.[path];
-      const merged = path === '@order' || path === 'owners' || path === 'members';
-      if (now && !merged && versionOf(now.value) !== version) {
-        this.#tellChanged(place, [path]);
-        return { plugin, result: 'conflict', text: 'Somebody else has changed the same value.' };
+  #check(own: readonly Step[]): Fields | undefined {
+    const plugin = own[0]?.place.plugin ?? '';
+    const conflicts: Fields[] = [];
+    const wrong: Fields[] = [];
+    for (const { change, index, place } of own) {
+      const values = this.#data.values[keyOf(place)] ?? {};
+      for (const [path, one] of Object.entries(map(change, 'set') ?? {})) {
+        if (!isFields(one)) continue;
+        const present = values[path] ?? { value: null };
+        const value = at(one, 'value') ?? null;
+        const isOld = text(one, 'version') !== versionOf(present.value);
+        if (isOld && !same(present.value, value)) {
+          conflicts.push({ change: index, path, now: this.#stamped(path, present) });
+        }
+        const no = this.#judge(place, path, value);
+        if (no) wrong.push({ change: index, path, text: no });
+      }
+      const order = this.#order();
+      const moving = map(change, 'move');
+      if (moving && placeOf(order, place.object ?? '')?.group !== text(moving, 'from')) {
+        conflicts.push({ change: index });
+      }
+      const versions = map(change, 'remove');
+      for (const [path, version] of Object.entries((versions && map(versions, 'versions')) ?? {})) {
+        const present = values[path];
+        if (present && versionOf(present.value) !== version)
+          conflicts.push({ change: index, path });
       }
     }
-    const at: Record<string, string> = {};
-    for (const { key, path, value, place } of list) {
-      if (path === 'wand.item' && typeof value === 'string' && !tools.test(value)) {
-        at[key] = `This server has no item “${value}”.`;
-      }
-      if (path === 'parent' && typeof value === 'string') {
-        const above = this.#data.values[keyOf({ ...place, object: value })]?.parent?.value;
-        if (above === place.object) at[key] = 'That region already has this one as its parent.';
-      }
+    if (wrong.length) {
+      return { plugin, result: 'refused', text: text(wrong[0] ?? {}, 'text') ?? '', at: wrong };
     }
-    const [text] = Object.values(at);
-    return text ? { plugin, result: 'refused', text, at } : undefined;
+    if (!conflicts.length) return undefined;
+    const why = 'Somebody else has changed the same value.';
+    return { plugin, result: 'conflict', text: why, at: conflicts };
   }
 
-  #apply(list: readonly Change[]): void {
-    const by = { name: 'You', how: 'in the browser', at: Date.now() };
-    const places = new Map<string, { place: Place; paths: string[] }>();
-    for (const change of list) {
-      const { place, path, value, was } = change;
-      const now = this.#data.values[keyOf(place)]?.[path];
-      let wanted = value;
-      if (path === '@removed' && place.object) {
-        const { object } = place;
-        this.#data.items = this.#data.items.filter(({ id }) => id !== object);
-        this.#order((order) =>
-          Object.fromEntries(
-            Object.entries(order).map(([g, ids]) => [g, ids.filter((id) => id !== object)]),
-          ),
-        );
-        continue;
-      }
-      if (path === '@new' && place.object) {
-        const { title, group, ...values } = record(value);
-        const id = place.object;
-        this.#data.items.push({
-          id,
-          title: textOf(title),
-          help: `minecraft:${id}`,
-          colour: '#a7a7a7',
-        });
-        for (const [name, one] of Object.entries(values))
-          this.#write(place, name, { value: one, by });
-        this.#order((order) =>
-          placeOf(order, id)
-            ? order
-            : { ...order, [textOf(group)]: [...(order[textOf(group)] ?? []), id] },
-        );
-        continue;
-      }
-      if (path === '@order') {
-        const mine = arrangement(value);
-        const present = arrangement(now?.value);
-        const joined = rebase(arrangement(was), mine, present);
-        // New objects stand where they were put.
-        wanted = Object.fromEntries(
-          Object.entries(joined).map(([group, ids]) => {
-            const known = new Set(Object.values(joined).flat());
-            const all = [...ids];
-            (mine[group] ?? []).forEach((id, index) => {
-              if (!known.has(id)) all.splice(index, 0, id);
-            });
-            return [group, all];
-          }),
-        );
-      }
-      if ((path === 'owners' || path === 'members') && now) {
-        const old = texts(was);
-        const mine = texts(value);
-        wanted = [
-          ...texts(now.value).filter((id) => mine.includes(id) || !old.includes(id)),
-          ...mine.filter((id) => !old.includes(id) && !texts(now.value).includes(id)),
-        ];
-      }
-      const field = this.#field(change);
-      const live = field?.counts === 'restart' ? (now?.live ?? was) : undefined;
-      this.#write(place, path, {
-        value: wanted,
-        by,
-        ...(live !== undefined && !same(live, wanted) && { live }),
-      });
-      const key = keyOf(place);
-      const entry = places.get(key) ?? { place, paths: [] };
+  #judge(place: Place, path: string, value: Value): string | undefined {
+    if (path === 'wand.item' && typeof value === 'string' && !tools.test(value)) {
+      return `This server has no item “${value}”.`;
+    }
+    if (path === 'parent' && typeof value === 'string') {
+      const above = this.#data.values[keyOf({ ...place, object: value })]?.parent?.value;
+      if (above === place.object) return 'That region already has this one as its parent.';
+    }
+    return undefined;
+  }
+
+  #order = (): Arrangement => arrangement(this.#data.values[keyOf(ITEMS)]?.order?.value);
+
+  #apply(own: readonly Step[]): void {
+    const by = { name: 'You', how: 'in the browser', at: now() };
+    const changed = new Map<string, { place: Place; paths: string[] }>();
+    const note = (place: Place, path: string) => {
+      const entry = changed.get(keyOf(place)) ?? { place, paths: [] };
       entry.paths.push(path);
-      places.set(key, entry);
+      changed.set(keyOf(place), entry);
+    };
+    const reorder = (next: Arrangement) => {
+      this.#write(ITEMS, 'order', { value: next, by });
+      note(ITEMS, 'order');
+    };
+    let count = 0;
+    let isListed = false;
+    for (const { change, place } of own) {
+      const { object = '' } = place;
+      const values = this.#data.values[keyOf(place)] ?? {};
+      for (const path of Object.keys(map(change, 'set') ?? {})) {
+        const before = values[path];
+        const value = valueIn(change, path);
+        const isLater = this.#field(place, path)?.counts === 'restart';
+        const live = isLater ? (before?.live ?? before?.value) : undefined;
+        const waits = live !== undefined && !same(live, value);
+        this.#write(place, path, { value, by, ...(waits && { live }) });
+        note(place, path);
+        count++;
+      }
+      const [add, take] = [map(change, 'add') ?? {}, map(change, 'take') ?? {}];
+      for (const path of new Set([...Object.keys(add), ...Object.keys(take)])) {
+        const present = items(values[path]?.value);
+        const [more, less] = [list(add, path), list(take, path)];
+        const has = (all: readonly Value[], one: Value) => all.some((other) => same(one, other));
+        const value = [
+          ...present.filter((one) => !has(less, one)),
+          ...more.filter((one) => !has(present, one)),
+        ];
+        this.#write(place, path, { value, by });
+        note(place, path);
+        count++;
+      }
+      const making = map(change, 'make');
+      if (making) {
+        const title = text(making, 'title') ?? object;
+        const colour = '#a7a7a7';
+        this.#data.items.push({ id: object, title, help: `minecraft:${object}`, colour });
+        for (const [path, value] of Object.entries(map(making, 'set') ?? {})) {
+          this.#write(place, path, { value, by });
+        }
+        const group = text(making, 'group') ?? '';
+        const last = this.#order()[group]?.at(-1) ?? null;
+        const behind = at(making, 'behind');
+        reorder(
+          put(this.#order(), object, group, behind === undefined ? last : textOrNull(behind)),
+        );
+      }
+      const moving = map(change, 'move');
+      if (moving) {
+        const group = text(moving, 'group') ?? '';
+        reorder(put(this.#order(), object, group, textOrNull(at(moving, 'behind'))));
+      }
+      if (map(change, 'remove')) {
+        if (place.plugin === 'shop') {
+          this.#data.items = this.#data.items.filter(({ id }) => id !== object);
+          reorder(
+            Object.fromEntries(
+              Object.entries(this.#order()).map(([g, ids]) => [
+                g,
+                ids.filter((id) => id !== object),
+              ]),
+            ),
+          );
+        } else {
+          this.#data.gone.push(object);
+          this.host.tell({ news: 'gone', ...placeFields(place) });
+        }
+      }
+      if (making ?? moving ?? map(change, 'remove')) {
+        count++;
+        isListed = true;
+      }
     }
-    for (const { place, paths } of places.values()) this.#tellChanged(place, paths);
-    const plugin = list[0]?.place.plugin ?? '';
-    const title = { soulguard: 'SoulGuard', souledit: 'SoulEdit', shop: 'Shop' }[plugin] ?? plugin;
-    this.#log(
-      'You',
-      `${list.length === 1 ? '1 value' : `${list.length} values`} in ${title}`,
-      'In the browser',
-    );
+    for (const { place, paths } of changed.values()) this.#tellChanged(place, paths);
+    const plugin = own[0]?.place.plugin ?? '';
+    const what = `${count === 1 ? '1 value' : `${count} values`} in ${TITLES[plugin] ?? plugin}`;
+    this.#log('You', what, 'In the browser');
     this.#keep();
-    if (list.some(({ path }) => path.startsWith('@'))) this.#tell({ kind: 'pages' });
+    if (isListed) this.host.tell({ news: 'pages' });
   }
+}
 
-  #order(change: (order: Arrangement) => Arrangement): void {
-    const place = { plugin: 'shop', page: 'items' };
-    const now = this.#data.values[keyOf(place)]?.['@order'];
-    this.#write(place, '@order', { value: change(arrangement(now?.value)) });
-  }
+type Step = { readonly change: Fields; readonly index: number; readonly place: Place };
+type TableRow = { readonly id: string; readonly cells: Readonly<Record<string, Cbor>> };
+
+const REGION_COLUMNS = ['name', 'world', 'owners', 'size', 'flags', 'priority'];
+const ENTRY_COLUMNS = ['name', 'world', 'owner', 'price', 'visits', 'since'];
+
+const NAMES: ReadonlyMap<string, string> = new Map([
+  ...people.map(({ value, label }) => [value, label] as const),
+  ...regions.map(({ id, name }) => [id, name] as const),
+]);
+
+const tableOf = (rows: readonly TableRow[], paths: readonly string[]): Fields => ({
+  paths,
+  rows: rows.map(({ id, cells }) => [
+    id,
+    textOf(cells.name),
+    paths.map((path) => cells[path] ?? null),
+  ]),
+});
+
+function valueIn(change: Fields, path: string): Value {
+  const one = at(map(change, 'set') ?? {}, path);
+  return isFields(one) ? (at(one, 'value') ?? null) : null;
+}
+
+const textOrNull = (value: Cbor | undefined): string | null =>
+  typeof value === 'string' ? value : null;
+
+/** Behind something that stands elsewhere by now it goes to the end. */
+function put(order: Arrangement, id: string, group: string, behind: string | null): Arrangement {
+  const known = placeOf(order, id) ? order : { ...order, [group]: [...(order[group] ?? []), id] };
+  const isThere = behind === null || known[group]?.includes(behind);
+  const last = known[group]?.findLast((one) => one !== id) ?? null;
+  return move(known, [id], group, isThere ? behind : last);
+}
+
+const emptyOrder = (): Fields => Object.fromEntries(groups.map(({ value }) => [value, []]));
+
+/** A value for people, as the game would say it. */
+function words(value: Value): string {
+  if (value === null) return 'not set';
+  if (typeof value === 'boolean') return value ? 'on' : 'off';
+  const plain = typedNumber(textOf(value));
+  return typeof plain === 'number' ? plain.toLocaleString('en') : textOf(value);
 }
 
 const tools =
   /^minecraft:(wooden|stone|iron|golden|diamond|netherite)_(axe|hoe|shovel|pickaxe)$|^minecraft:(stick|blaze_rod|bone)$/;
 
-function fieldsOf(page: PageDescription): readonly Field[] {
-  return page.blocks.flatMap((block) => (block.kind === 'section' ? block.fields : []));
-}
-
-const regionList: PageDescription = {
-  title: 'Regions',
-  help: 'Protected places. New ones are made in the game: select two corners and type /rg define.',
+const itemsPage: Fields = {
+  title: 'Items',
+  help: 'What the shop buys and sells, in the order players see in its menu.',
   blocks: [
     {
-      kind: 'table',
-      id: 'regions',
-      noun: { one: 'region', many: 'regions' },
-      columns: [
-        { path: 'name', title: 'Name', sort: true, phone: true },
-        { path: 'world', title: 'World', sort: true },
-        { path: 'owners', title: 'Owners' },
-        { path: 'size', title: 'Size', numeric: true },
-        { path: 'flags', title: 'Flags set', sort: true, numeric: true },
-        { path: 'priority', title: 'Priority', sort: true, numeric: true },
-      ],
-      filters: [
-        {
-          path: 'world',
-          field: {
-            kind: 'choice',
-            path: 'world',
-            title: 'World',
-            none: 'All worlds',
-            options: ['world', 'world_nether', 'world_the_end', 'creative'].map((value) => ({
-              value,
-              label: value,
-            })),
-          },
-        },
-      ],
+      kind: 'ordered-table',
+      id: 'items',
+      noun: { one: 'item', many: 'items' },
+      'group-noun': { one: 'category', many: 'categories' },
+      empty: 'Players see this category as soon as something is in it.',
+      add: 'item',
+      order: {
+        kind: 'order',
+        path: 'order',
+        title: 'Order',
+        mark: 'normal',
+        groups: groups.map(({ value, label }) => ({ word: value, title: label })),
+      },
+      blocks: itemFields.map((one) => field(one)),
     },
   ],
 };
-
-const many: readonly PluginInfo[] = Array.from({ length: 40 }, (_, index) => {
-  const kinds = [
-    'Chat',
-    'Homes',
-    'Jobs',
-    'Quests',
-    'Votes',
-    'Pets',
-    'Kits',
-    'Warps',
-    'Mail',
-    'Ranks',
-  ];
-  const kind = kinds[index % kinds.length] ?? 'Chat';
-  const title = `${['Better', 'Simple', 'Ultra', 'My'][Math.floor(index / 10)] ?? ''}${kind}`;
-  return {
-    id: title.toLowerCase(),
-    title,
-    version: '1.0',
-    help: 'Made up, to fill the menu',
-    pages: [
-      { id: 'settings', title: 'Settings' },
-      { id: 'texts', title: 'Texts' },
-      { id: 'list', title: kind, count: index * 7 },
-    ],
-  };
-});

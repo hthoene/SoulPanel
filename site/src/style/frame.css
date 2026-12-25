@@ -205,7 +205,7 @@ html {
 }
 
 /* Above the save bar, whose buttons it must not cover. */
-.s2g-app-shell:has(.sp-bar-place:not(:empty)) ~ .sp-toast {
+.sp-toast[data-bar] {
   inset-block-end: 6rem;
 
   @media (width < 45rem) {
@@ -528,4 +528,15 @@ html {
   display: grid;
   gap: var(--s2g-space-5);
   margin-block-start: var(--s2g-space-4);
+}
+
+/* What is usually over in a moment appears late, so that it does not flash. */
+.sp-late {
+  animation: sp-late 0s 400ms backwards;
+}
+
+@keyframes sp-late {
+  from {
+    visibility: hidden;
+  }
 }

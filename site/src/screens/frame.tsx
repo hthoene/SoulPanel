@@ -6,7 +6,7 @@ import { SearchField } from '@slop2gether/react/search-field';
 import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { SkipLink } from '@slop2gether/react/skip-link';
 import { Toast } from '@slop2gether/react/toast';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Logo, SearchIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { chosenMode, type Mode, setMode } from '../parts/mode.ts';
@@ -19,6 +19,9 @@ import { SaveBar } from './save-bar.tsx';
 import { Search } from './search.tsx';
 import { StartScreen } from './start.tsx';
 
+/** How a session ends: `forget` also removes everything this browser has kept. */
+type Way = 'end' | 'forget';
+
 /** With more plugins than this only the one at hand is unfolded, and a filter helps. */
 const FEW = 6;
 
@@ -30,17 +33,22 @@ export function Frame() {
   const unsaved = usePart((state) => state.drafts.size > 0);
   const { place } = useRoute();
   const search = useRef<HTMLDialogElement>(null);
-  const [ending, setEnding] = useState(false);
+  const hasBar = usePart(
+    ({ drafts, saving, outcome }) =>
+      drafts.size > 0 || saving !== undefined || outcome !== undefined,
+  );
+  const [ending, setEnding] = useState<Way>();
+  const canFind = panel.connection.can.has('find-1');
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
-      if (!document.querySelector('dialog[open]')) search.current?.showModal();
+      if (canFind && !document.querySelector('dialog[open]')) search.current?.showModal();
     };
     addEventListener('keydown', press);
     return () => removeEventListener('keydown', press);
-  }, []);
+  }, [canFind]);
 
   const key = place ? keyOf(place) : '';
   useEffect(() => {
@@ -75,22 +83,26 @@ export function Frame() {
               </span>
             </a>
             <div className="sp-header-tools">
-              <Button
-                className="sp-search-button"
-                aria-haspopup="dialog"
-                onClick={() => search.current?.showModal()}
-              >
-                <SearchIcon />
-                <span>Search settings</span>
-                <kbd>Ctrl K</kbd>
-              </Button>
+              {canFind && (
+                <Button
+                  className="sp-search-button"
+                  aria-haspopup="dialog"
+                  onClick={() => search.current?.showModal()}
+                >
+                  <SearchIcon />
+                  <span>Search settings</span>
+                  <kbd>Ctrl K</kbd>
+                </Button>
+              )}
               <span className="sp-connection" data-online={online ? '' : undefined} role="status">
                 <span className="sp-dot" aria-hidden="true" />
                 <span>{online ? 'Connected' : 'No connection'}</span>
               </span>
               <SessionMenu
                 start={start}
-                onEnd={() => (unsaved ? setEnding(true) : panel.connection.end())}
+                onEnd={(way) =>
+                  unsaved || way === 'forget' ? setEnding(way) : panel.connection.end()
+                }
               />
             </div>
           </>
@@ -111,7 +123,7 @@ export function Frame() {
         {place ? <PageScreen key={key} place={place} /> : <StartScreen />}
       </AppShell>
       <Search dialog={search} />
-      <div className="sp-toast">
+      <div className="sp-toast" data-bar={hasBar ? '' : undefined}>
         <Toast
           open={toast !== undefined}
           messageKey={toast?.id}
@@ -129,7 +141,7 @@ export function Frame() {
           {toast?.text ?? ''}
         </Toast>
       </div>
-      {ending && <EndDialog onClose={() => setEnding(false)} />}
+      {ending && <EndDialog way={ending} onClose={() => setEnding(undefined)} />}
     </>
   );
 }
@@ -139,13 +151,13 @@ function SessionMenu({
   onEnd,
 }: {
   readonly start: Start | undefined;
-  readonly onEnd: () => void;
+  readonly onEnd: (way: Way) => void;
 }) {
   const [mode, setShown] = useState<Mode>(chosenMode);
   return (
     <ActionMenu
       className="sp-session"
-      label={start ? `${start.person} · ${start.role}` : 'Session'}
+      label={start ? [start.person, start.role].filter(Boolean).join(' · ') : 'Session'}
       items={[
         {
           value: 'mode',
@@ -158,9 +170,10 @@ function SessionMenu({
           ],
         },
         { value: 'end', label: 'End session', separatorBefore: true },
+        { value: 'forget', label: 'Forget this browser …' },
       ]}
       onAction={(action) => {
-        if (action === 'end') onEnd();
+        if (action === 'end' || action === 'forget') onEnd(action);
         else if (action === 'system' || action === 'light' || action === 'dark') {
           setMode(action);
           setShown(action);
@@ -170,25 +183,39 @@ function SessionMenu({
   );
 }
 
-function EndDialog({ onClose }: { readonly onClose: () => void }) {
-  const { connection } = usePanel();
+function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () => void }) {
+  const panel = usePanel();
   const entries = useEntries();
+  const kept = usePart((state) => state.kept) && way !== 'forget';
+  const isForget = way === 'forget';
+  const them = entries.length === 1 ? 'it' : 'them';
   return (
     <Modal
-      title="End the session?"
-      action="End session"
+      title={isForget ? 'Forget this browser?' : 'End the session?'}
+      action={isForget ? 'Forget and end session' : 'End session'}
       danger
       back="Stay"
       onClose={onClose}
       onSubmit={() => {
         onClose();
-        connection.end();
+        if (isForget) void panel.forget();
+        else panel.connection.end();
       }}
     >
-      <p>
-        {count(entries.length, { one: 'change is', many: 'changes are' })} not saved yet. You can
-        still read and copy {entries.length === 1 ? 'it' : 'them'} afterwards, but not save.
-      </p>
+      {isForget && (
+        <p>
+          The session ends, and everything SoulPanel has kept in this browser is removed. The next
+          link needs a code again.
+        </p>
+      )}
+      {entries.length > 0 && (
+        <p>
+          {count(entries.length, { one: 'change is', many: 'changes are' })} not saved yet.{' '}
+          {kept
+            ? `This browser keeps ${them} sealed. With a new link you find ${them} again and can save.`
+            : `You can still read and copy ${them} afterwards, but not save.`}
+        </p>
+      )}
     </Modal>
   );
 }
@@ -197,9 +224,11 @@ function Menu({ start }: { readonly start: Start }) {
   const { place } = useRoute();
   const entries = useEntries();
   const [filter, setFilter] = useState('');
-  const many = start.plugins.length > FEW;
+  // Plugins without pages have nothing to lead to.
+  const usable = start.plugins.filter(({ pages }) => pages.length);
+  const many = usable.length > FEW;
   const words = filter.trim().toLowerCase();
-  const plugins = start.plugins.filter(({ title }) => title.toLowerCase().includes(words));
+  const plugins = usable.filter(({ title }) => title.toLowerCase().includes(words));
   const changed = (plugin: string, page?: string) =>
     entries.some(
       ({ draft }) =>
@@ -214,33 +243,62 @@ function Menu({ start }: { readonly start: Start }) {
       {many && (
         <SearchField
           aria-label="Find a plugin"
-          placeholder={`Find one of ${start.plugins.length}`}
+          placeholder={`Find one of ${usable.length}`}
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
       )}
       {plugins.map(({ id, title, pages }) => (
-        <Disclosure
+        <Group
           key={id}
-          className="sp-menu-group"
-          summary={title}
+          title={title}
           dirty={changed(id)}
           open={!many || place?.plugin === id || (words !== '' && plugins.length <= 3)}
         >
-          {pages.map((page) => (
-            <SidebarItem
-              key={page.id}
-              href={addressOf({ plugin: id, page: page.id })}
-              aria-current={place?.plugin === id && place.page === page.id ? 'page' : undefined}
-              count={page.count?.toLocaleString('en')}
-            >
-              {page.title}
-              {changed(id, page.id) && <span className="sp-hidden">, not saved yet</span>}
-            </SidebarItem>
-          ))}
-        </Disclosure>
+          {() =>
+            pages.map((page) => (
+              <SidebarItem
+                key={page.id}
+                href={addressOf({ plugin: id, page: page.id })}
+                aria-current={place?.plugin === id && place.page === page.id ? 'page' : undefined}
+                count={page.count?.toLocaleString('en')}
+              >
+                {page.title}
+                {changed(id, page.id) && <span className="sp-hidden">, not saved yet</span>}
+              </SidebarItem>
+            ))
+          }
+        </Group>
       ))}
-      {plugins.length === 0 && <p className="sp-help">No plugin has this name.</p>}
+      {plugins.length === 0 && (
+        <p className="sp-help">{words ? 'No plugin has this name.' : 'No plugin has pages yet.'}</p>
+      )}
     </>
+  );
+}
+
+/** A plugin with its pages, which are only made once it is unfolded: there may be hundreds. */
+function Group({
+  title,
+  dirty,
+  open,
+  children,
+}: {
+  readonly title: string;
+  readonly dirty: boolean;
+  readonly open: boolean;
+  readonly children: () => ReactNode;
+}) {
+  const [unfolded, setUnfolded] = useState(open);
+  return (
+    <Disclosure
+      className="sp-menu-group"
+      summary={title}
+      dirty={dirty}
+      open={open}
+      onToggle={(event) => setUnfolded(event.currentTarget.open)}
+    >
+      {(unfolded || open) && children()}
+    </Disclosure>
   );
 }

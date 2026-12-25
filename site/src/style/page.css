@@ -351,8 +351,7 @@
   }
 }
 
-.sp-shape,
-.sp-table-shape {
+.sp-shape {
   animation: sp-appear 150ms 200ms both;
 }
 

@@ -1,6 +1,6 @@
 # SoulPanel: architecture plan
 
-Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3) and the service (PA4, section 9.1).
+Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3), the service (PA4, section 9.1) and the frame of the website (PA6, section 9.2).
 
 | Mark | Meaning |
 |---|---|
@@ -128,7 +128,7 @@ Draft 0. Encoding, refusals, orders as in SoulKit's architecture 13. **`describe
 | `page` | `page`, `language` | the blocks (4.2) |
 | `read` | `page`, `object?`, `fields?` | `values` (4.3), `next?` |
 | `list` | `page`, `after?` or `from?`, `count`, `search?`, `where?`, `sort?`, `only?` | `rows`, `next?`, `total?`, `state` |
-| `options` | `page`, `field`, `text`, `with?` (other fields) | up to 50 words with names |
+| `options` | `page`, `path`, `text`, `with?` (other fields) | up to 50 words with names |
 | `check` | as `apply` | the same answer, nothing happens |
 | `apply` | `id`, `changes`, `asked?` | 4.4 |
 | `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?`: as in `docs/tools.md` 1.1 |
@@ -143,10 +143,12 @@ Each request has `_by`: `name`, `player?` (UUID), `kind` (`player`, `console`, `
 
 ```text
 { id, kind, title?, help?, mark?, when?, else?, state?, …of this kind }
-field: + { field, path, shape, default?, counts: now | reload | restart, from-above?, tell? }
+field: + { path, shape, default?, counts: now | reload | restart, from-above?, tell? }
 ```
 
-`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from,to}`, `decimal {from,to,decimals}`, `text {least,most,letters}`, `word {words}`, `list {of,most}`, `record {fields}`, `map {names,of,most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. `secret` is no shape but stands beside one, so that a new password can still be checked for its length. So SoulPanel can check a value whose block it does not know, and a site can show it. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the value as the text of the file, whatever its type, and asks the owner with `check`. `none: <value>` beside the shape is the value that means "none".
+`path` alone names a field: the key in the file, for ever. A second name beside it, as first planned, would only be one more thing to keep.
+
+`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from,to}`, `decimal {from,to,decimals}`, `text {least,most}`, `word {words}`, `list {of,most}`, `record {fields}`, `map {names,of,most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. `secret` is no shape but stands beside one, so that a new password can still be checked for its length. So SoulPanel can check a value whose block it does not know, and a site can show it. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the value as the text of the file, whatever its type, and asks the owner with `check`. **No patterns for texts:** a pattern from a plugin could keep the browser busy for minutes, so the owner checks letters. `none: <value>` beside the shape is the value that means "none".
 
 ### 4.3 Values
 
@@ -157,7 +159,7 @@ values: { "<path>": { value, version, stored?, counts?, from?, state? } }
 | Field | Says |
 |---|---|
 | `value` | what is live; missing with `secret`, then `set: true or false` |
-| `version` | up to 32 letters, understood only by the owner. SoulKit: 12 bytes of SHA-256 over the canonical CBOR of the value; "not there" is a version, too |
+| `version` | up to 32 letters, understood only by the owner. SoulKit: 12 bytes of SHA-256 over the canonical CBOR of the value; "not there" is a version, too: the empty text, so a value that is missing in an answer needs no words |
 | `stored`, `counts` | what the file has, if it differs, and when it counts |
 | `from` | `default`, `above`, or nothing: set here |
 | `state` | `saving`, `not-saved` with a text |
@@ -169,7 +171,7 @@ values: { "<path>": { value, version, stored?, counts?, from?, state? } }
 ```text
 changes: [ { page, object?, set?: { "<path>": { value, version } },
              add?/take?: { "<path>": [ … ] },
-             make?: { … }, remove?: { versions }, move?: { behind, version } } ]
+             make?: { … }, remove?: { versions }, move?: { from, group, behind } } ]
 ```
 
 | Answer | |
@@ -181,6 +183,8 @@ changes: [ { page, object?, set?: { "<path>": { value, version } },
 | `{ refused: "invalid", at: [ { change, path, text } ] }` | nothing changed |
 | `{ refused: "file" / "limit" / "busy" / "stopping" / "off" / "not-found", text }` | nothing changed |
 | `{ ask: "confirm", text }` | nothing changed; the plugin wants a person's yes for this value. Repeated with `asked` |
+
+**`move` names where the object was and what it goes behind, not a version.** With one version for the whole order two people could not sort at the same time, although they mostly move different things. It is a conflict only if the object is no longer in `from`.
 
 Rules for the owner, all taken over by SoulKit: look for the `id` among the last 1,024; compare versions; check everything; change everything in one step; answer; write; report. `before` holds the old values for log and undo.
 
@@ -198,20 +202,24 @@ CBOR, the same encoding as between plugins, so nothing is converted on the game 
 
 ### 5.2 Questions
 
+Every message with its fields: [messages.md](messages.md). In short:
+
 | Browser asks | Goes to |
 |---|---|
 | `start` | short list: answers of all `describe`, reduced to what the person may see |
-| `page {plugin, page, have: hash}` | description if the hash differs, and values or first rows in the same answer |
+| `page {plugin, page, object?, have: hash}` | description if the hash differs, and values and first rows in the same answer. All objects of a page share one description |
+| `leave` | nobody looks at that page any more, so its news stop |
 | `list`, `options`, `check`, `save`, `do`, `file` | the owner, after rights and limits |
+| `saved {id}` | what became of a save whose answer was lost |
 | `find {text}` | search in SoulPanel (specification 18.5) |
 | `drop {question}` | an answer nobody wants any more |
 | `proposals`, `log`, `undo`, `work` | SoulPanel |
 
-News from the server: `changed` (fields with new values, only for open pages), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
+News from the server: `changed` (fields with new values, only for open pages), `rows`, `gone`, `work` (steps of a save), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
 
 - **The page description is reduced on the server,** before its hash is made: what somebody may not see is not in it.
 - **The hash** is made of the reduced description and the language. The key for the browser's store comes from SoulPanel's own secret, the browser's key and the person; it is sent after the code (specification 18.2).
-- A save goes out **once** with a number the browser makes up; after reconnecting it asks for that number.
+- A save goes out **once** with a number the browser makes up; after reconnecting it asks for that number. `not-found` means that it never arrived.
 
 ### 5.3 What follows from speed
 
@@ -397,7 +405,12 @@ Image `ghcr.io/hthoene/soulpanel`, tagged with version; a release publishes chec
 
 ### 9.2 Website
 
-TypeScript with React and `@slop2gether/react`, built with esbuild; no router or state library. Parts: connection and sealing (`src/wire`; WebCrypto and unpacking work beside the page by themselves, so no worker is needed), store of open pages and unsaved changes, frame, **register of blocks** (one folder for each block: component, fallback, test, example), heavy blocks as files of their own.
+TypeScript with React and `@slop2gether/react`, built with esbuild; no router or state library. Parts: connection and sealing (`src/wire`; WebCrypto and unpacking work beside the page by themselves, so no worker is needed), store of open pages and unsaved changes, frame, **registers of fields and blocks** (`src/fields/register.ts`, `src/blocks/register.ts`: one file and one line for each kind; reading, drawing, showing as text, checking and joining stand together), heavy blocks as files of their own, fetched while the code is shown.
+
+**Built (PA6):** all of this with settings, objects, tables, an order by hand, a map, summary, conflicts, refusals and the search. The game server is made up (`src/demo/`), but speaks the real protocol, in the browser for trying out and in Node for tests.
+
+- **Unsaved changes** are kept sealed in IndexedDB after each change and come back after reloading, or with the next link of the same person in the same browser. **Secrets are not kept,** not even sealed: the browser asks before the page is closed instead.
+- **`check` is not used yet:** the owner checks when saving, and rules that can be told (range, length, words) are checked while typing.
 
 **Missing in the theme, built by us and offered to it:** row with origin of a value (`inherit`), preview for texts of the game, choice of block or item with properties, item grid, map of areas, dragging in trees, number with special value, position. Position and duration are put together from parts that exist.
 

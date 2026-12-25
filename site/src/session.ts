@@ -1,0 +1,461 @@
+import { type Connection, NoAnswer } from './connection.ts';
+import { forgetKept, KeptStore } from './kept.ts';
+import type {
+  News,
+  Page,
+  PageAnswer,
+  Phase,
+  Place,
+  Query,
+  Rows,
+  SaveResult,
+  SaveStep,
+  Start,
+} from './protocol.ts';
+import {
+  readAllRows,
+  readCan,
+  readChoices,
+  readHits,
+  readLog,
+  readPlace,
+  readResults,
+  readRows,
+  readStart,
+  readStep,
+  readValues,
+} from './read/answers.ts';
+import { readPage, TooMuch } from './read/page.ts';
+import { at, flag, given, isFields, map, text } from './read/parts.ts';
+import { forgetBrowser } from './wire/browser-key.ts';
+import type { Bytes } from './wire/bytes.ts';
+import { type Cbor, decode, encode } from './wire/cbor.ts';
+import { Client, type Ear, type Heard, type Wire } from './wire/client.ts';
+import type { Link } from './wire/link.ts';
+import type { Details, Fields } from './wire/news.ts';
+
+/** Longer than the game server waits for a plugin, so that its reason comes first. */
+const ANSWER_MS = 12_000;
+const DRAFTS = 'drafts';
+
+/** Sentences for reasons, where the server gives none. */
+const REASONS: Readonly<Record<string, string>> = {
+  'not-found': 'This does not exist, or you may not see it.',
+  'no-answer': 'The plugin has not answered in time. Others are not affected.',
+  off: 'The plugin is switched off.',
+  busy: 'The plugin is busy. Try again in a moment.',
+  stopping: 'Your server is stopping.',
+  limit: 'That was too much at once. Try again in a few seconds.',
+};
+const LOST = 'There is no connection to your server.';
+
+/** What this site can do. Whoever talks to it leaves out what is not named here. */
+export const CAN = ['base-1', 'find-1', 'log-1', 'ordered-table-1', 'map-1'] as const;
+
+type Question = {
+  readonly done: (answer: Fields) => void;
+  readonly failed: (error: NoAnswer) => void;
+};
+
+export type SessionSetup = {
+  /** `null`: the page was opened without one. */
+  readonly link: Link | null | 'damaged';
+  readonly key: () => Promise<CryptoKeyPair>;
+  readonly details: Omit<Details, 'can'>;
+  readonly connect: (ear: Ear) => Wire;
+  /** The session is over for good: the link is worth nothing any more. */
+  readonly over?: () => void;
+};
+
+/** A session with a game server: asks questions, waits for answers and hears news. */
+export class Session implements Connection {
+  phase: Phase;
+  can: ReadonlySet<string> = new Set();
+  readonly #setup: SessionSetup;
+  readonly #ears = new Set<(news: News) => void>();
+  readonly #questions = new Map<number, Question>();
+  readonly #steps = new Map<string, (step: SaveStep) => void>();
+  /** Who waits for the connection to come back. */
+  #waiting: (() => void)[] = [];
+  #client: Client | undefined;
+  #isOpen = false;
+  #number = 0;
+  #store: KeptStore | undefined;
+  /** Descriptions that were read already, by plugin and page. */
+  readonly #pages = new Map<string, { readonly hash: Cbor; readonly page: Page }>();
+
+  constructor(setup: SessionSetup) {
+    this.#setup = setup;
+    const { link } = setup;
+    if (link === null || link === 'damaged') {
+      this.phase = { phase: 'no-link', damaged: link === 'damaged' };
+      return;
+    }
+    this.phase = { phase: 'connecting', again: false };
+    void this.#begin(link);
+  }
+
+  async #begin(link: Link): Promise<void> {
+    const { key, details, connect } = this.#setup;
+    const browser = await key();
+    if (this.phase.phase === 'ended') return;
+    this.#client = new Client({
+      link,
+      key: browser,
+      details: { ...details, can: CAN },
+      connect,
+      hear: (heard) => this.#heard(heard),
+    });
+  }
+
+  listen(hear: (news: News) => void): () => void {
+    this.#ears.add(hear);
+    return () => this.#ears.delete(hear);
+  }
+
+  #tell(news: News): void {
+    for (const hear of this.#ears) hear(news);
+  }
+
+  #enter(phase: Phase): void {
+    this.phase = phase;
+    this.#tell({ kind: 'phase', phase });
+  }
+
+  // ---- What is heard
+
+  #heard(heard: Heard): void {
+    switch (heard.kind) {
+      case 'code':
+        this.#enter({ phase: 'code', code: heard.code });
+        break;
+      case 'open': {
+        this.can = new Set(heard.can);
+        this.#isOpen = true;
+        if (this.phase.phase === 'open') this.#tell({ kind: 'online', online: true });
+        else this.#enter({ phase: 'open' });
+        const waiting = this.#waiting;
+        this.#waiting = [];
+        for (const go of waiting) go();
+        break;
+      }
+      case 'lost':
+        this.#lose();
+        if (this.phase.phase === 'open') this.#tell({ kind: 'online', online: false });
+        else this.#enter({ phase: 'connecting', again: true });
+        break;
+      case 'end':
+        this.#finish(heard.reason);
+        break;
+      case 'answer':
+        this.#answered(heard.number, heard.body);
+        break;
+      case 'news':
+        this.#news(heard.news);
+        break;
+      case 'refused':
+        console.warn(heard.error.message);
+        break;
+    }
+  }
+
+  #lose(): void {
+    this.#isOpen = false;
+    const questions = [...this.#questions.values()];
+    this.#questions.clear();
+    for (const { failed } of questions) failed(new NoAnswer(LOST));
+  }
+
+  #finish(reason: (Phase & { phase: 'ended' })['reason']): void {
+    if (this.phase.phase === 'ended') return;
+    this.#lose();
+    this.#setup.over?.();
+    this.#enter({ phase: 'ended', reason });
+    // Whoever still waits is told that nothing will come.
+    const waiting = this.#waiting;
+    this.#waiting = [];
+    for (const go of waiting) go();
+  }
+
+  #answered(number: number, body: Bytes): void {
+    const question = this.#questions.get(number);
+    if (!question) return; // Nobody waits any more.
+    this.#questions.delete(number);
+    let answer: Cbor;
+    try {
+      answer = decode(body);
+    } catch {
+      answer = null;
+    }
+    if (!isFields(answer)) {
+      question.failed(new NoAnswer('Your server gave an answer this site does not understand.'));
+      return;
+    }
+    const refused = at(answer, 'refused');
+    if (refused === undefined) {
+      question.done(answer);
+      return;
+    }
+    const word = typeof refused === 'string' ? refused : '';
+    const said = text(answer, 'text') ?? (Object.hasOwn(REASONS, word) ? REASONS[word] : undefined);
+    question.failed(
+      new NoAnswer(
+        said ?? 'Your server did not say why this is not possible.',
+        word === 'not-found' ? 'not-found' : 'other',
+      ),
+    );
+  }
+
+  #news(news: Fields & { readonly news: string }): void {
+    const place = readPlace(news);
+    switch (news.news) {
+      case 'changed':
+        this.#tell({ kind: 'changed', place, values: readValues(map(news, 'values')) });
+        break;
+      case 'rows':
+        this.#tell({ kind: 'rows', place, rows: readRows(news).rows, order: flag(news, 'order') });
+        break;
+      case 'gone':
+        this.#tell({ kind: 'gone', place });
+        break;
+      case 'pages':
+      case 'rights':
+        this.#tell({ kind: 'pages' });
+        break;
+      case 'work': {
+        const step = readStep(news);
+        if (step) this.#steps.get(text(news, 'id') ?? '')?.(step);
+        break;
+      }
+      // Others are of a newer version. The next question gets the truth.
+    }
+  }
+
+  // ---- Questions
+
+  #ask(
+    question: Fields,
+    { signal, limit = ANSWER_MS }: { signal?: AbortSignal; limit?: number } = {},
+  ): Promise<Fields> {
+    const client = this.#client;
+    if (!client || !this.#isOpen) return Promise.reject(new NoAnswer(LOST));
+    const number = ++this.#number;
+    return new Promise<Fields>((done, failed) => {
+      const give = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', drop);
+        this.#questions.delete(number);
+      };
+      const drop = () => {
+        give();
+        this.#say({ ask: 'drop', question: number });
+        failed(new NoAnswer('Nobody waits for this any more.'));
+      };
+      const timer =
+        limit === Infinity
+          ? undefined
+          : setTimeout(() => {
+              give();
+              failed(new NoAnswer('Your server has not answered in time.'));
+            }, limit);
+      this.#questions.set(number, {
+        done: (answer) => {
+          give();
+          done(answer);
+        },
+        failed: (error) => {
+          give();
+          failed(error);
+        },
+      });
+      if (signal?.aborted) {
+        drop();
+        return;
+      }
+      signal?.addEventListener('abort', drop);
+      client.ask(number, encode(question)).catch(() => {
+        give();
+        failed(new NoAnswer(LOST));
+      });
+    });
+  }
+
+  /** Something that needs no answer. */
+  #say(message: Fields): void {
+    if (this.#isOpen) this.#client?.ask(++this.#number, encode(message)).catch(() => undefined);
+  }
+
+  async start(): Promise<Start> {
+    const answer = await this.#ask({ ask: 'start' });
+    const secret = at(answer, 'keep');
+    if (!this.#store && secret instanceof Uint8Array) {
+      this.#store = await KeptStore.open(secret.slice());
+    }
+    return readStart(answer);
+  }
+
+  async log() {
+    return readLog(await this.#ask({ ask: 'log', count: 8 }));
+  }
+
+  async page(place: Place): Promise<PageAnswer> {
+    const { plugin, page: id } = place;
+    const name = `page ${plugin} ${id}`;
+    let known = this.#pages.get(name);
+    if (!known) {
+      const kept = await this.#store?.read(name);
+      const raw = kept && map(kept, 'page');
+      const page = raw && tolerant(raw);
+      if (kept && page) known = { hash: at(kept, 'hash') ?? null, page };
+    }
+    const answer = await this.#ask({
+      ask: 'page',
+      ...placeFields(place),
+      ...(known && { have: known.hash }),
+    });
+    const raw = map(answer, 'description');
+    let page = known?.page;
+    if (raw) {
+      try {
+        page = readPage(raw);
+      } catch (error) {
+        if (!(error instanceof TooMuch)) throw error;
+        throw new NoAnswer('The plugin describes more on this page than SoulPanel shows.');
+      }
+      const hash = at(answer, 'hash') ?? null;
+      known = { hash, page };
+      void this.#store?.write(name, { hash, page: raw });
+    }
+    if (!page || !known) throw new NoAnswer('Your server did not say what is on this page.');
+    this.#pages.set(name, known);
+    const head = map(answer, 'object');
+    return {
+      page,
+      values: readValues(map(answer, 'values')),
+      can: readCan(answer),
+      rows: readAllRows(map(answer, 'rows')),
+      ...(head && {
+        head: {
+          title: text(head, 'title') ?? place.object ?? '',
+          ...given({ help: text(head, 'help') }),
+        },
+      }),
+    };
+  }
+
+  leave(place: Place): void {
+    this.#say({ ask: 'leave', ...placeFields(place) });
+  }
+
+  async list(place: Place, block: string, query: Query, signal: AbortSignal): Promise<Rows> {
+    const { search, where, sort, descending, page, size } = query;
+    const filters = Object.entries(where).filter(([, value]) => value);
+    return readRows(
+      await this.#ask(
+        {
+          ask: 'list',
+          ...placeFields(place),
+          block,
+          from: (page - 1) * size,
+          count: size,
+          ...(search && { search }),
+          ...(filters.length > 0 && { where: Object.fromEntries(filters) }),
+          ...(sort && { sort: { by: sort, down: descending } }),
+        },
+        { signal },
+      ),
+    );
+  }
+
+  async options(place: Place, path: string, typed: string, signal: AbortSignal) {
+    const question = { ask: 'options', ...placeFields(place), path, text: typed };
+    return readChoices(await this.#ask(question, { signal }));
+  }
+
+  async find(typed: string, signal: AbortSignal) {
+    return readHits(await this.#ask({ ask: 'find', text: typed }, { signal }));
+  }
+
+  /**
+   * Goes out once. If the connection breaks before the answer, only its number is asked about: the
+   * game server knows what became of it, or that it never came.
+   */
+  async save(
+    changes: readonly Fields[],
+    tell: (step: SaveStep) => void,
+  ): Promise<readonly SaveResult[]> {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    if (!this.#isOpen) throw new NoAnswer(LOST);
+    this.#steps.set(id, tell);
+    try {
+      let question: Fields = { ask: 'save', id, changes };
+      for (;;) {
+        try {
+          // The question in the game may take its time, so there is no limit while connected.
+          return readResults(await this.#ask(question, { limit: Infinity }));
+        } catch (error) {
+          if (!(error instanceof NoAnswer)) throw error;
+          const isAgain = question.ask === 'saved';
+          if (isAgain && error.why === 'not-found') {
+            throw new NoAnswer('It did not reach your server. Nothing was changed. Save again.');
+          }
+          // An answer, and not a lost connection.
+          if (this.#hears()) throw error;
+          tell({ step: 'looking' });
+          await this.#untilOpen();
+          question = { ask: 'saved', id };
+        }
+      }
+    } finally {
+      this.#steps.delete(id);
+    }
+  }
+
+  /** Asked anew after waiting, which the types cannot know. */
+  readonly #hears = (): boolean => this.#isOpen;
+
+  async #untilOpen(): Promise<void> {
+    if (this.phase.phase !== 'ended' && !this.#isOpen) {
+      await new Promise<void>((done) => this.#waiting.push(done));
+    }
+    // It may have ended meanwhile.
+    if (!this.#hears()) {
+      throw new NoAnswer('The session ended before your server said whether this was saved.');
+    }
+  }
+
+  end(): void {
+    this.#say({ ask: 'end' });
+    // The game server answers with the end. Without a connection it cannot, and nobody waits.
+    if (this.#isOpen) return;
+    this.#client?.close();
+    this.#finish('here');
+  }
+
+  async forget(): Promise<void> {
+    this.end();
+    this.#store?.close();
+    this.#store = undefined;
+    await Promise.all([forgetBrowser(), forgetKept()]);
+  }
+
+  readonly kept = {
+    read: async () => (await this.#store?.read(DRAFTS)) ?? null,
+    // After the end another tab may go on with them.
+    write: async (content: Fields | null) =>
+      this.phase.phase === 'open' && this.#store ? this.#store.write(DRAFTS, content) : false,
+  };
+}
+
+const placeFields = ({ plugin, page, object }: Place) => given({ plugin, page, object });
+
+/** A kept description that cannot be read is asked for again. */
+function tolerant(raw: Fields): Page | undefined {
+  try {
+    return readPage(raw);
+  } catch {
+    return undefined;
+  }
+}
