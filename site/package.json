@@ -17,13 +17,14 @@
     "test": "node --import ./tests/tsx.mjs --test 'tests/*.test.ts'"
   },
   "dependencies": {
-    "@slop2gether/react": "https://github.com/hthoene/slop2gether-theme/releases/download/v0.1.1/slop2gether-react-0.1.1.tgz",
-    "@slop2gether/theme": "https://github.com/hthoene/slop2gether-theme/releases/download/v0.1.1/slop2gether-theme-0.1.1.tgz",
+    "@slop2gether/react": "https://github.com/hthoene/slop2gether-theme/releases/download/v0.2.0/slop2gether-react-0.2.0.tgz",
+    "@slop2gether/theme": "https://github.com/hthoene/slop2gether-theme/releases/download/v0.2.0/slop2gether-theme-0.2.0.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@types/node": "22.19.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
@@ -31,7 +32,6 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0",
-    "@types/node": "22.19.0"
+    "typescript-eslint": "8.77.0"
   }
 }

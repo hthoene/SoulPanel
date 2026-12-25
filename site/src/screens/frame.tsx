@@ -33,10 +33,6 @@ export function Frame() {
   const unsaved = usePart((state) => state.drafts.size > 0);
   const { place } = useRoute();
   const search = useRef<HTMLDialogElement>(null);
-  const hasBar = usePart(
-    ({ drafts, saving, outcome }) =>
-      drafts.size > 0 || saving !== undefined || outcome !== undefined,
-  );
   const [ending, setEnding] = useState<Way>();
   const canFind = panel.connection.can.has('find-1');
 
@@ -123,24 +119,23 @@ export function Frame() {
         {place ? <PageScreen key={key} place={place} /> : <StartScreen />}
       </AppShell>
       <Search dialog={search} />
-      <div className="sp-toast" data-bar={hasBar ? '' : undefined}>
-        <Toast
-          open={toast !== undefined}
-          messageKey={toast?.id}
-          onDismiss={() => panel.dismissToast()}
-          action={
-            toast?.undo && {
-              label: 'Undo',
-              onClick: () => {
-                toast.undo?.();
-                panel.dismissToast();
-              },
-            }
+      <Toast
+        fixed
+        open={toast !== undefined}
+        messageKey={toast?.id}
+        onDismiss={() => panel.dismissToast()}
+        action={
+          toast?.undo && {
+            label: 'Undo',
+            onClick: () => {
+              toast.undo?.();
+              panel.dismissToast();
+            },
           }
-        >
-          {toast?.text ?? ''}
-        </Toast>
-      </div>
+        }
+      >
+        {toast?.text ?? ''}
+      </Toast>
       {ending && <EndDialog way={ending} onClose={() => setEnding(undefined)} />}
     </>
   );

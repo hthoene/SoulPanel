@@ -1,5 +1,6 @@
 import { Button } from '@slop2gether/react/button';
-import { memo, useMemo } from 'react';
+import { SettingRow } from '@slop2gether/react/setting-row';
+import { memo, type ReactNode, useMemo } from 'react';
 import { LockIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
@@ -63,15 +64,6 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     isPower && !locked && <span key="mark">Asks for your yes in the game</span>,
   ].filter(Boolean);
   const problem = entry && (entry.issue === 'mistake' || entry.issue === 'refused');
-  const describedBy = [
-    field.help && `${id}-help`,
-    notes.length > 0 && `${id}-notes`,
-    problem && `${id}-problem`,
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  const Title = kind?.named?.(field) || locked ? 'span' : 'label';
   return (
     <div
       className="sp-field"
@@ -80,39 +72,34 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       data-wide={kind?.wide && !locked ? '' : undefined}
       data-kind={field.kind}
     >
-      <div className="sp-field-text">
-        <div className="sp-field-title">
-          <Title id={`${id}-title`} {...(Title === 'label' && { htmlFor: id })}>
-            {field.title}
-          </Title>
-          {entry && entry.issue !== 'conflict' && (
-            <span className="sp-was">
-              <span>{kind?.parts ? 'Changed' : `was ${entry.was}`}</span>
-              <TextButton label={`Undo the change of ${field.title}`} onClick={entry.undo}>
+      <SettingRow
+        label={<span id={`${id}-title`}>{field.title}</span>}
+        status={
+          entry &&
+          entry.issue !== 'conflict' && (
+            <>
+              <span className="sp-was">{kind?.parts ? 'Changed' : `was ${entry.was}`}</span>
+              {' · '}
+              <Button aria-label={`Undo the change of ${field.title}`} onClick={entry.undo}>
                 Undo
-              </TextButton>
-            </span>
-          )}
-        </div>
-        {field.help && (
-          <p className="sp-help" id={`${id}-help`}>
-            {field.help}
-          </p>
-        )}
-        {notes.length > 0 && (
-          <p className="sp-notes" id={`${id}-notes`}>
-            {notes}
-          </p>
-        )}
-      </div>
-      <div className="sp-field-control">
+              </Button>
+            </>
+          )
+        }
+        description={
+          (field.help !== undefined || notes.length > 0) && (
+            <>
+              {field.help}
+              {notes.length > 0 && <span className="sp-notes">{notes}</span>}
+            </>
+          )
+        }
+        error={problem ? entry.text : undefined}
+      >
         {locked ? (
-          <span className="sp-locked">
-            <LockIcon />
-            <span>
-              {kind?.secret ? (now?.isSet ? 'Is set' : 'Not set') : show(field, value, names)}
-            </span>
-          </span>
+          <Locked>
+            {kind?.secret ? (now?.isSet ? 'Is set' : 'Not set') : show(field, value, names)}
+          </Locked>
         ) : (
           <Control
             field={field}
@@ -122,22 +109,25 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
             names={names}
             set={set}
             id={id}
-            describedBy={describedBy || undefined}
-            invalid={problem ?? false}
           />
         )}
-      </div>
-      {problem && (
-        <p className="sp-problem" id={`${id}-problem`}>
-          {entry.text}
-        </p>
-      )}
+      </SettingRow>
       {entry?.issue === 'conflict' && (
         <Conflict entry={entry} keep={() => panel.keepMine(key)} take={() => panel.undo(key)} />
       )}
     </div>
   );
 });
+
+/** A value that cannot be changed here. */
+function Locked({ children }: { readonly children: ReactNode }) {
+  return (
+    <span className="sp-locked">
+      <LockIcon />
+      <span>{children}</span>
+    </span>
+  );
+}
 
 /** Somebody else was faster: both values, and one press decides. */
 export function Conflict({

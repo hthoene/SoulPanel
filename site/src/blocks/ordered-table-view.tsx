@@ -288,6 +288,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                 )}
                 {editable && (
                   <TableSelectionCell
+                    role="columnheader"
                     selectedIds={selected}
                     onSelectionChange={setSelected}
                     visibleIds={shown.map(({ id }) => id)}
@@ -347,6 +348,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                   choose={
                     editable && (
                       <TableSelectionCell
+                        role="cell"
                         selectedIds={selected}
                         onSelectionChange={setSelected}
                         rowId={line.id}

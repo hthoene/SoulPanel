@@ -1,6 +1,7 @@
 import { Button } from '@slop2gether/react/button';
+import { FormSaveBar } from '@slop2gether/react/form-save-bar';
 import { IconButton } from '@slop2gether/react/icon-button';
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Conflict } from '../fields/row.tsx';
 import { anchorOf } from '../fields/use-field.ts';
 import { isOrder } from '../fields/objects.ts';
@@ -28,7 +29,7 @@ export function focusField(id: string): boolean {
   if (!row) return false;
   row.scrollIntoView({ block: 'center' });
   const control = row.querySelector<HTMLElement>(
-    '.sp-field-control :is(input, textarea, select, button)',
+    '.s2g-setting-row-control :is(input, textarea, select, button)',
   );
   control?.focus({ preventScroll: true });
   row.dataset.found = '';
@@ -94,82 +95,77 @@ export function SaveBar() {
     !online && 'saving waits for the connection',
   ].filter(Boolean);
 
-  let content: ReactNode = null;
-  if (saving) {
-    content = (
-      <Status kind="busy">
-        <strong>{saying(saving, (plugin) => panel.title(plugin))}</strong>
-      </Status>
-    );
-  } else if (outcome && (!calm || !entries.length)) {
-    content = <Result outcome={outcome} />;
-  }
   const places = [...new Set(entries.map(({ draft }) => panel.title(draft.place.plugin)))];
+  const dirty = entries.length > 0;
 
   return (
     <>
       <div className="sp-bar-place" role="status">
-        {content}
-        {!saving && entries.length > 0 && (
-          <div className="sp-bar">
-            <Status kind={decide || wrong || stuck ? 'attention' : 'changed'}>
-              <strong>{count(entries.length, CHANGES)}</strong>{' '}
-              <span className="sp-bar-places">in {places.join(', ')}</span>
-              {remarks.length > 0 && <span className="sp-bar-remark">{remarks.join(', ')}</span>}
-            </Status>
-            <div className="sp-bar-actions">
-              <Button onClick={() => panel.discard()}>Discard</Button>
-              <Button variant="primary" onClick={() => setOpen(true)}>
-                Review and save
-              </Button>
-            </div>
-          </div>
+        {outcome && !calm && !saving && <Troubles outcome={outcome} />}
+        {(saving !== undefined || dirty || calm) && (
+          <FormSaveBar
+            dirty={dirty || saving !== undefined}
+            saving={saving !== undefined}
+            unsavedLabel={count(entries.length, CHANGES)}
+            savingLabel={saving && saying(saving, (plugin) => panel.title(plugin))}
+            savedLabel="Saved"
+            note={
+              saving ? (
+                ''
+              ) : dirty ? (
+                <>
+                  in {places.join(', ')}
+                  {remarks.length > 0 && (
+                    <span className="sp-bar-remark"> · {remarks.join(', ')}</span>
+                  )}
+                </>
+              ) : (
+                outcome?.saved.join(', ')
+              )
+            }
+            saveLabel="Review and save"
+            onDiscard={() => panel.discard()}
+            onSave={() => setOpen(true)}
+          />
         )}
       </div>
-      {open && entries.length > 0 && <Summary entries={entries} onClose={() => setOpen(false)} />}
+      {open && dirty && <Summary entries={entries} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function Status({
-  kind,
-  children,
-}: {
-  readonly kind: 'changed' | 'attention' | 'busy' | 'saved';
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="sp-status" data-kind={kind}>
-      {kind === 'saved' ? <CheckIcon /> : <span className="sp-dot" aria-hidden="true" />}
-      <p>{children}</p>
-    </div>
-  );
-}
-
-function Result({ outcome }: { readonly outcome: Outcome }) {
+/** What was not saved, or not completely, until somebody closes it. */
+function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome: Outcome }) {
   const panel = usePanel();
-  const { saved, waiting, problems } = outcome;
-  const calm = !waiting.length && !problems.length;
   return (
-    <div className="sp-bar sp-bar-result">
-      <div className="sp-results">
+    <div className="sp-troubles">
+      <div>
         {saved.length > 0 && (
-          <Status kind="saved">
-            <strong>Saved</strong> <span>{saved.join(', ')}</span>
-          </Status>
+          <p>
+            <CheckIcon />
+            <span>
+              <strong>Saved</strong> {saved.join(', ')}
+            </span>
+          </p>
         )}
         {waiting.map(({ title, text }) => (
-          <Status key={title} kind="attention">
-            <strong>{title}: in force, but not on the disk yet.</strong> <span>{text}</span>
-          </Status>
+          <p key={title}>
+            <span className="sp-dot" aria-hidden="true" />
+            <span>
+              <strong>{title}: in force, but not on the disk yet.</strong> {text}
+            </span>
+          </p>
         ))}
         {problems.map(({ title, text }) => (
-          <Status key={title} kind="attention">
-            <strong>{title}: not saved.</strong> <span>{text}</span>
-          </Status>
+          <p key={title}>
+            <span className="sp-dot" aria-hidden="true" />
+            <span>
+              <strong>{title}: not saved.</strong> {text}
+            </span>
+          </p>
         ))}
       </div>
-      {!calm && <Button onClick={() => panel.dismissOutcome()}>Close</Button>}
+      <Button onClick={() => panel.dismissOutcome()}>Close</Button>
     </div>
   );
 }

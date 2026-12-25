@@ -4,7 +4,7 @@ import { EmptyState } from '@slop2gether/react/empty-state';
 import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
 import { TableOfContents } from '@slop2gether/react/table-of-contents';
-import { type MouseEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Shape } from '../blocks/shape.tsx';
 import { Items } from '../blocks/item.tsx';
 import { anchorOf } from '../fields/use-field.ts';
@@ -119,15 +119,6 @@ export function PageScreen({ place }: { readonly place: Place }) {
   );
 }
 
-/** Follows links inside the page without touching its address. */
-function jump(event: MouseEvent<HTMLElement>) {
-  const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
-  const id = link?.getAttribute('href')?.slice(1);
-  if (!id || id.startsWith('/')) return;
-  event.preventDefault();
-  document.getElementById(id)?.scrollIntoView({ block: 'start' });
-}
-
 function Content({
   answer,
   place,
@@ -176,7 +167,8 @@ function Content({
       ) : sections.length > 2 ? (
         <TableOfContents
           className="sp-contents"
-          onClickCapture={jump}
+          // The address holds the page.
+          onNavigate={(_, event) => event.preventDefault()}
           items={sections.map(({ id, title: text }) => ({ href: `#${id}` as const, label: text }))}
         >
           {main}

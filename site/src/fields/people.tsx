@@ -4,12 +4,12 @@ import { useRef } from 'react';
 import type { Value } from '../protocol.ts';
 import { items, nameOf, same, texts, withTexts } from '../values.ts';
 import { shapeOf } from '../read/parts.ts';
-import { type ControlProps, fieldKind } from './kind.ts';
+import { attributes, type ControlProps, fieldKind } from './kind.ts';
 import { useOptions } from './use-options.ts';
 
 const has = (list: readonly Value[], one: Value) => list.some((other) => same(one, other));
 
-function PeopleControl({ field, place, value, names, set, id, describedBy }: ControlProps) {
+function PeopleControl({ field, place, value, names, set, ...props }: ControlProps) {
   const search = useRef<HTMLInputElement>(null);
   const { load, choose } = useOptions(place, field.path, set);
   const people = texts(value);
@@ -31,9 +31,8 @@ function PeopleControl({ field, place, value, names, set, id, describedBy }: Con
       />
       <Combobox
         ref={search}
-        id={id}
         aria-label={`Add to ${field.title}`}
-        aria-describedby={describedBy}
+        {...attributes(props)}
         placeholder="Add player or group"
         options={[]}
         loadOptions={load}
@@ -71,7 +70,6 @@ export const people = fieldKind({
     add: items(mine).filter((one) => !has(items(was), one)),
     take: items(was).filter((one) => !has(items(mine), one)),
   }),
-  named: () => true,
   wide: true,
   Control: PeopleControl,
 });
