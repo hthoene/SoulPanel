@@ -32,6 +32,8 @@ export class Chromium {
   #next = 1;
   /** What pages complain about, among it everything their policy has stopped. */
   readonly complaints: string[] = [];
+  /** Told about events, for measurements. */
+  onEvent: ((method: string, params: Record<string, unknown>) => void) | undefined;
 
   private constructor(process: ChildProcess, profile: string, socket: WebSocket) {
     this.#process = process;
@@ -44,7 +46,7 @@ export class Chromium {
         const text = JSON.stringify(said.params);
         // A service that is restarting is not there for a moment, as it should be.
         if (!text.includes('"source":"network"')) this.complaints.push(text);
-      }
+      } else if (said.method) this.onEvent?.(said.method, said.params ?? {});
     };
   }
 

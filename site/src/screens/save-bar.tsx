@@ -3,7 +3,7 @@ import { FormSaveBar } from '@slop2gether/react/form-save-bar';
 import { IconButton } from '@slop2gether/react/icon-button';
 import { useEffect, useState } from 'react';
 import { Conflict } from '../fields/row.tsx';
-import { anchorOf } from '../fields/use-field.ts';
+import { anchorOf, controlOf } from '../fields/use-field.ts';
 import { isOrder } from '../fields/objects.ts';
 import { CheckIcon, UndoIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
@@ -24,14 +24,17 @@ export function showField({ draft: { place, home, field } }: Pick<Entry, 'draft'
   requestAnimationFrame(() => focusField(anchorOf(place, path)));
 }
 
+/** After a decision in the summary: the next one, or saving. */
+function focusNext(): void {
+  const next = 'dialog[open] :is(.sp-conflict button, .s2g-dialog-actions button:last-child)';
+  document.querySelector<HTMLElement>(next)?.focus();
+}
+
 export function focusField(id: string): boolean {
   const row = document.getElementById(`${id}-row`);
   if (!row) return false;
   row.scrollIntoView({ block: 'center' });
-  const control = row.querySelector<HTMLElement>(
-    '.s2g-setting-row-control :is(input, textarea, select, button)',
-  );
-  control?.focus({ preventScroll: true });
+  controlOf(id)?.focus({ preventScroll: true });
   row.dataset.found = '';
   setTimeout(() => delete row.dataset.found, 1600);
   return true;
@@ -245,6 +248,7 @@ function Summary({
                 entry={entry}
                 keep={() => panel.keepMine(entry.key)}
                 take={() => panel.undo(entry.key)}
+                after={() => setTimeout(focusNext)}
               />
             ) : (
               entry.issue && (

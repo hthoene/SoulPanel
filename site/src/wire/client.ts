@@ -41,7 +41,8 @@ export type Heard =
 
 export type Setup = {
   readonly link: Link;
-  readonly key: CryptoKeyPair;
+  /** Making or finding it takes a moment, and connecting need not wait for it. */
+  readonly key: CryptoKeyPair | Promise<CryptoKeyPair>;
   readonly details: Details;
   readonly connect: (ear: Ear) => Wire;
   readonly hear: (heard: Heard) => void;
@@ -195,7 +196,7 @@ export class Client {
     }
     if (line.begun) {
       const { key, details } = this.#setup;
-      const { channel, greeting } = await line.begun.greet(said.bytes.slice(), key, details);
+      const { channel, greeting } = await line.begun.greet(said.bytes.slice(), await key, details);
       line.begun = null;
       line.channel = channel;
       if (line === this.#line) line.wire.send(passOn(greeting));

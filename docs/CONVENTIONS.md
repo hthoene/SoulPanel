@@ -199,7 +199,7 @@ similar_names = "allow"
 - **Strict Content-Security-Policy:** no inline script or style in the HTML, nothing from elsewhere.
 - **Every state is drawn:** loading, empty, error, no right, changed, conflict, waiting. Nothing jumps when one follows another.
 - **Keyboard and touch are equal to the mouse:** targets of 44 px on touch, focus always visible and never lost, every drag has buttons. Pages work at 360 px and in light and dark.
-- **Small first load:** the build fails above the budget in `site/build.mjs`. Heavy blocks are files of their own.
+- **Small first load:** the build fails above the budgets in `site/build.mjs`, one until the code and one until the start page. What the code does without belongs behind `src/inside.tsx`, heavy blocks are files of their own. `scripts/speed.sh` measures the times, on request.
 - `scripts/quick-check.sh` covers the site: formatting, ESLint, types, tests, build and its size.
 
 ## The protocol

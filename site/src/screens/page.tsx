@@ -20,6 +20,7 @@ import { focusField } from './save-bar.tsx';
 export function PageScreen({ place }: { readonly place: Place }) {
   const panel = usePanel();
   const page: Loaded | undefined = usePart((state) => state.pages[keyOf(place)]);
+  const isRemoving = usePart((state) => state.removing === keyOf(place));
   const plugin = usePart((state) => state.start?.plugins.find(({ id }) => id === place.plugin));
   const info = plugin?.pages.find(({ id }) => id === place.page);
   const { query } = useRoute();
@@ -90,7 +91,8 @@ export function PageScreen({ place }: { readonly place: Place }) {
           <Button onClick={() => void panel.load(place)}>Try again</Button>
         </Notice>
       )}
-      {page?.state === 'gone' && (
+      {page?.state === 'gone' && isRemoving && <p role="status">Being deleted …</p>}
+      {page?.state === 'gone' && !isRemoving && (
         <EmptyState
           heading={`${name} is not there any more`}
           description="Somebody deleted it, or you may not see it any more. What you had typed here is still in the list of changes, to read and copy."

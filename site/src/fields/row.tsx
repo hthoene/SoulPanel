@@ -6,7 +6,7 @@ import { type Entry, usePanel } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
 import { same } from '../values.ts';
 import { kindOf, show } from './register.ts';
-import { anchorOf, useField, type Where } from './use-field.ts';
+import { anchorOf, controlOf, useField, type Where } from './use-field.ts';
 
 type Props = Where & {
   readonly field: Field;
@@ -35,11 +35,8 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const kind = kindOf(field);
   const Control = kind?.Control;
   const isPower = field.mark === 'power';
-  const locked =
-    fixed === true ||
-    field.missing !== undefined ||
-    field.mark === 'locked' ||
-    Control === undefined;
+  const isBarred = fixed === true || field.missing !== undefined || field.mark === 'locked';
+  const locked = isBarred || Control === undefined;
   const notes = [
     !bare && <code key="path">{field.path}</code>,
     field.default !== undefined && !entry && now && !same(now.value, field.default) && (
@@ -60,7 +57,10 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       </span>
     ),
     field.mark === 'locked' && <span key="locked">Can only be changed in its file</span>,
-    !kind && <span key="unknown">Needs a newer SoulPanel site to be changed here</span>,
+    // Whoever may not change it anyway gains nothing by a newer site.
+    !kind && !isBarred && (
+      <span key="unknown">Needs a newer SoulPanel site to be changed here</span>
+    ),
     isPower && !locked && <span key="mark">Asks for your yes in the game</span>,
   ].filter(Boolean);
   const problem = entry && (entry.issue === 'mistake' || entry.issue === 'refused');
@@ -113,7 +113,12 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
         )}
       </SettingRow>
       {entry?.issue === 'conflict' && (
-        <Conflict entry={entry} keep={() => panel.keepMine(key)} take={() => panel.undo(key)} />
+        <Conflict
+          entry={entry}
+          keep={() => panel.keepMine(key)}
+          take={() => panel.undo(key)}
+          after={() => controlOf(id)?.focus()}
+        />
       )}
     </div>
   );
@@ -134,12 +139,19 @@ export function Conflict({
   entry,
   keep,
   take,
+  after,
 }: {
   readonly entry: Entry;
   readonly keep: () => void;
   readonly take: () => void;
+  /** Its buttons are gone then, and somebody at the keyboard needs a new place. */
+  readonly after: () => void;
 }) {
   const { draft, theirs, text, now, title } = entry;
+  const decide = (choose: () => void) => {
+    choose();
+    after();
+  };
   return (
     <div className="sp-conflict" role="group" aria-label={`Decide about ${title}`}>
       <p>
@@ -149,7 +161,7 @@ export function Conflict({
         <div>
           <dt>Yours</dt>
           <dd>{now}</dd>
-          <Button onClick={keep}>Keep mine</Button>
+          <Button onClick={() => decide(keep)}>Keep mine</Button>
         </div>
         <div>
           <dt>Now on the server</dt>
@@ -158,7 +170,7 @@ export function Conflict({
               ? 'Another one'
               : show(draft.field, theirs?.value, theirs?.names)}
           </dd>
-          <Button onClick={take}>Take theirs</Button>
+          <Button onClick={() => decide(take)}>Take theirs</Button>
         </div>
       </dl>
     </div>
