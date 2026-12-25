@@ -8,27 +8,30 @@ import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Conflict, TextButton } from '../fields/row.tsx';
+import type { NumberField } from '../fields/number.tsx';
+import { make, NEW, removal, REMOVED } from '../fields/objects.ts';
+import { mistake, show } from '../fields/register.ts';
 import { useField, type Where } from '../fields/use-field.ts';
 import { move, placeOf } from '../order.ts';
 import { GripIcon } from '../parts/icons.tsx';
 import { useDrag } from '../parts/use-drag.ts';
-import { type Entry, NEW, REMOVED, useEntries, usePanel, usePart } from '../panel.ts';
-import type { Arrangement, Field, Place, Row, Value } from '../protocol.ts';
+import { type Entry, useEntries, usePanel, usePart } from '../panel.ts';
+import type { Arrangement, Place, Row, Value } from '../protocol.ts';
 import { addressOf, useRoute } from '../route.ts';
-import { arrangement, count, keyOf, record, show, textOf, typedNumber } from '../values.ts';
+import { arrangement, count, keyOf, record, same, textOf, typedNumber } from '../values.ts';
 import { AddRow, ChangeNumbers } from './ordered-table-dialogs.tsx';
-import type { BlockProps } from './register.tsx';
+import type { BlockProps } from './kind.ts';
+import type { OrderedTableBlock } from './ordered-table.ts';
 
-type NumberField = Field & { readonly kind: 'number' };
 type Change = Parameters<ReturnType<typeof usePanel>['change']>[0];
 type Line = Row & { readonly state?: 'new' | 'removed' };
 
-const make: Field = { kind: 'make', path: NEW, title: 'New' };
-const removal: Field = { kind: 'remove', path: REMOVED, title: 'Removed' };
+const NOTHING: readonly Row[] = [];
 
 /** Objects in groups, edited where they stand and moved by dragging, keys or the menu of a row. */
-export default function OrderedTable({ block, can, ...where }: BlockProps<'ordered-table'>) {
-  const { groups, fields, noun } = block;
+export default function OrderedTable({ block, can, ...where }: BlockProps<OrderedTableBlock>) {
+  const { fields, noun, groupNoun } = block;
+  const { groups } = block.order;
   const { place, home } = where;
   const panel = usePanel();
   const { query } = useRoute();
@@ -40,12 +43,18 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
   const [adding, setAdding] = useState(false);
   const [changing, setChanging] = useState(false);
   const body = useRef<HTMLTableSectionElement>(null);
+  const title = groupNoun.many.charAt(0).toUpperCase() + groupNoun.many.slice(1);
 
-  const editable = can.includes('edit');
+  const rows = usePart((state) => {
+    const page = state.pages[keyOf(home)];
+    return page?.state === 'ready' ? page.answer.rows.get(block.id)?.rows : undefined;
+  });
+  const editable = can.has('edit');
+  const canMake = can.has('make') && block.add !== undefined;
   const group = groups.find(({ value }) => value === query.get('group')) ?? groups[0];
 
   // ---- What is there: the rows of the server, with what is new and removed here
-  const lines = new Map<string, Line>(block.rows.map((row) => [row.id, row]));
+  const lines = new Map<string, Line>((rows ?? NOTHING).map((row) => [row.id, row]));
   const made = [...drafts.values()].filter(
     (draft) => draft.field.path === NEW && keyOf(draft.home) === keyOf(home),
   );
@@ -53,7 +62,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
   for (const { place: at, value, where: title } of made) {
     const id = at.object ?? '';
     const own = textOf(record(value).group);
-    lines.set(id, { id, title, help: `minecraft:${id}`, state: 'new' });
+    lines.set(id, { id, title, cells: new Map(), state: 'new' });
     if (!placeOf(wanted, id)) wanted = { ...wanted, [own]: [...(wanted[own] ?? []), id] };
   }
   for (const [id, line] of lines) {
@@ -174,8 +183,8 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
 
   return (
     <div className="sp-ordered">
-      <nav className="sp-groups" aria-label={block.groupTitle}>
-        <h2>{block.groupTitle}</h2>
+      <nav className="sp-groups" aria-label={title}>
+        <h2>{title}</h2>
         <ul>
           {groups.map(({ value, label }) => (
             <li
@@ -199,7 +208,9 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
           ))}
         </ul>
         {sortable && shown.length > 0 && (
-          <p className="sp-help sp-wide-only">Drag a row onto a category to move it there.</p>
+          <p className="sp-help sp-wide-only">
+            Drag a row onto a {groupNoun.one} to move it there.
+          </p>
         )}
       </nav>
 
@@ -211,7 +222,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
-          {can.includes('make') && (shown.length > 0 || words) && (
+          {canMake && (shown.length > 0 || words) && (
             <Button onClick={() => setAdding(true)}>{`Add ${noun.one}`}</Button>
           )}
         </div>
@@ -235,7 +246,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
             ) : (
               <p className="sp-help">
                 {words ? (
-                  'The order can be changed inside a category, without a search.'
+                  `The order can be changed inside a ${groupNoun.one}, without a search.`
                 ) : (
                   <>
                     Drag a row by its handle to move it.
@@ -251,17 +262,13 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
           <EmptyState
             heading={words ? `No ${noun.one} fits` : `No ${noun.many} here yet`}
             description={
-              words
-                ? `Nothing in any category is called “${search.trim()}”.`
-                : 'Players see this category as soon as something is in it.'
+              words ? `Nothing in any ${groupNoun.one} is called “${search.trim()}”.` : block.empty
             }
             action={
               words ? (
                 <Button onClick={() => setSearch('')}>Clear search</Button>
               ) : (
-                can.includes('make') && (
-                  <Button onClick={() => setAdding(true)}>{`Add ${noun.one}`}</Button>
-                )
+                canMake && <Button onClick={() => setAdding(true)}>{`Add ${noun.one}`}</Button>
               )
             }
           />
@@ -378,7 +385,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
                               : []),
                             {
                               value: 'move',
-                              label: 'Move to category',
+                              label: `Move to ${groupNoun.one}`,
                               children: targets(line.id),
                             },
                             {
@@ -410,9 +417,11 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
             : count(drag.ids.length, noun)}
         </div>
       )}
-      {adding && group && (
+      {adding && group && block.add !== undefined && (
         <AddRow
           block={block}
+          add={block.add}
+          place={place}
           group={group.value}
           taken={new Set(lines.keys())}
           onClose={() => setAdding(false)}
@@ -432,6 +441,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
       )}
       {changing && (
         <ChangeNumbers
+          noun={noun}
           fields={fields}
           lines={chosen.flatMap((id) => {
             const line = lines.get(id);
@@ -442,7 +452,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<'order
                     title: line.title,
                     value: (path: string) =>
                       valueOf(panel.state.drafts, at(line).place, path) ??
-                      panel.state.values[keyOf(at(line).place)]?.[path]?.value,
+                      panel.state.values[keyOf(at(line).place)]?.get(path)?.value,
                   },
                 ]
               : [];
@@ -603,12 +613,18 @@ function NumberCell({
   const made = useField(where, make);
   const [typing, setTyping] = useState<string>();
   const value = isNew ? (record(made.value)[field.path] ?? null) : own.value;
-  const plain = { ...field, unit: undefined } as NumberField;
-  const special = field.special?.value === value ? field.special.label : undefined;
-  const calm = special !== undefined ? '' : typeof value === 'string' ? value : show(plain, value);
+  const { unit: _, ...plain } = field;
+  const none =
+    field.none !== undefined && same(value, field.none) ? (field.noneTitle ?? 'None') : undefined;
+  const calm =
+    none !== undefined || value === null
+      ? ''
+      : typeof value === 'string'
+        ? value
+        : show(plain, value);
 
   function set(text: string) {
-    const next = text.trim() === '' && field.special ? field.special.value : typedNumber(text);
+    const next = text.trim() === '' && field.none !== undefined ? field.none : typedNumber(text);
     if (isNew)
       panel.change({ ...where, field: make, value: { ...record(made.value), [field.path]: next } });
     else own.set(next);
@@ -628,13 +644,15 @@ function NumberCell({
           inputMode={field.decimals ? 'decimal' : 'numeric'}
           autoComplete="off"
           aria-label={`${field.title} of ${where.where}`}
-          aria-invalid={entry?.issue === 'mistake' || undefined}
-          placeholder={special ?? field.special?.label}
+          aria-invalid={
+            entry?.issue === 'mistake' || (isNew && Boolean(mistake(field, value))) || undefined
+          }
+          placeholder={none ?? field.noneTitle}
           value={typing ?? calm}
           onFocus={(event) => {
             const input = event.currentTarget;
             // At once for the first key, and again because a press sets the caret afterwards.
-            flushSync(() => setTyping(special !== undefined ? '' : textOf(value)));
+            flushSync(() => setTyping(none !== undefined ? '' : textOf(value)));
             input.select();
             requestAnimationFrame(() => input.select());
           }}

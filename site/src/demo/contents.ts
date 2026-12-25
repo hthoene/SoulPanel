@@ -1,4 +1,5 @@
-import type { Field, Option, Row, Value } from '../protocol.ts';
+import type { Cbor } from '../wire/cbor.ts';
+import type { Choice, Sketch } from './describe.ts';
 import { type Region, words } from './pages.ts';
 
 /** Regions, people and items of the made-up server. The same at each start. */
@@ -65,7 +66,7 @@ const names = [
   'Tomasz',
 ];
 
-export const people: readonly Option[] = [
+export const people: readonly Choice[] = [
   ...['admin', 'builder', 'moderator', 'default'].map((name) => ({
     value: `group:${name}`,
     label: `Group ${name}`,
@@ -74,7 +75,7 @@ export const people: readonly Option[] = [
   ...names.map((name) => ({ value: `player:${name}`, label: name, help: 'Player' })),
 ];
 
-export function regionValues({ name }: Region, index: number): Record<string, Value> {
+export function regionValues({ name }: Region, index: number): Record<string, Cbor> {
   if (name === 'spawn') {
     return {
       owners: ['player:Alex', 'group:admin'],
@@ -143,14 +144,21 @@ const items: Readonly<Record<string, readonly Item[]>> = {
   ],
 };
 
-export const groups: readonly Option[] = Object.keys(items).map((id) => ({
+export const groups: readonly Choice[] = Object.keys(items).map((id) => ({
   value: id,
   label: words(id),
 }));
 
-export const itemRows: readonly (Row & {
+export type ItemRow = {
+  readonly id: string;
+  readonly title: string;
+  readonly help: string;
+  readonly colour: string;
+};
+
+export const itemRows: readonly (ItemRow & {
   readonly group: string;
-  readonly start: Record<string, Value>;
+  readonly start: Record<string, Cbor>;
 })[] = Object.entries(items).flatMap(([group, list]) =>
   list.map(([name, colour, buy, sell, limit]) => ({
     id: name,
@@ -162,7 +170,7 @@ export const itemRows: readonly (Row & {
   })),
 );
 
-export const knownItems: readonly Option[] = [
+export const knownItems: readonly Choice[] = [
   'amethyst_shard',
   'arrow',
   'bookshelf',
@@ -180,7 +188,7 @@ export const knownItems: readonly Option[] = [
   'torch',
 ].map((name) => ({ value: name, label: words(name), help: `minecraft:${name}` }));
 
-const price = (path: string, title: string, help: string): Field & { kind: 'number' } => ({
+const price = (path: string, title: string, help: string): Sketch => ({
   kind: 'number',
   path,
   title,
@@ -191,7 +199,7 @@ const price = (path: string, title: string, help: string): Field & { kind: 'numb
   unit: 'coins',
 });
 
-export const itemFields: readonly (Field & { kind: 'number' })[] = [
+export const itemFields: readonly Sketch[] = [
   price('buy', 'Buy', 'What a player pays.'),
   price('sell', 'Sell', 'What a player gets.'),
   {
@@ -201,6 +209,7 @@ export const itemFields: readonly (Field & { kind: 'number' })[] = [
     help: 'How many a player can sell in a day.',
     from: 0,
     to: 10_000,
-    special: { value: 0, label: 'No limit' },
+    none: 0,
+    noneTitle: 'No limit',
   },
 ];

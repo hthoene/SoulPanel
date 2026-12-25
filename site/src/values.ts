@@ -1,9 +1,17 @@
-import type { Arrangement, Field, Place, Value } from './protocol.ts';
+import type { Arrangement, Names, Place, Value } from './protocol.ts';
 
 /** The same content, whatever object holds it. */
 export function same(a: Value, b: Value): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (a instanceof Uint8Array || b instanceof Uint8Array) {
+    return (
+      a instanceof Uint8Array &&
+      b instanceof Uint8Array &&
+      a.length === b.length &&
+      a.every((byte, index) => byte === b[index])
+    );
+  }
   if (isList(a) || isList(b)) {
     return (
       isList(a) && isList(b) && a.length === b.length && a.every((x, i) => same(x, b[i] ?? null))
@@ -12,7 +20,7 @@ export function same(a: Value, b: Value): boolean {
   const names = Object.keys(a);
   return (
     names.length === Object.keys(b).length &&
-    names.every((name) => name in b && same(a[name] ?? null, b[name] ?? null))
+    names.every((name) => Object.hasOwn(b, name) && same(a[name] ?? null, b[name] ?? null))
   );
 }
 
@@ -20,13 +28,27 @@ function isList(value: Value): value is readonly Value[] {
   return Array.isArray(value);
 }
 
-/** The texts of a list; anything else is no list and has none. */
-export function texts(value: Value | undefined): readonly string[] {
-  return value !== undefined && isList(value) ? value.filter((x) => typeof x === 'string') : [];
+export function items(value: Value | undefined): readonly Value[] {
+  return value !== undefined && isList(value) ? value : [];
 }
 
+/** The texts of a list; anything else is no list and has none. */
+export const texts = (value: Value | undefined): readonly string[] =>
+  items(value).filter((x) => typeof x === 'string');
+
+/** A list with other texts. What stood in it and is no text, because it is newer, stays. */
+export const withTexts = (value: Value, next: readonly string[]): Value => [
+  ...next,
+  ...items(value).filter((x) => typeof x !== 'string'),
+];
+
 export function record(value: Value | undefined): Readonly<Record<string, Value>> {
-  return typeof value === 'object' && value !== null && !isList(value) ? value : {};
+  return typeof value === 'object' &&
+    value !== null &&
+    !isList(value) &&
+    !(value instanceof Uint8Array)
+    ? value
+    : {};
 }
 
 export function arrangement(value: Value | undefined): Arrangement {
@@ -40,102 +62,40 @@ export function keyOf({ plugin, page, object = '' }: Place, path?: string): stri
   return [plugin, page, object, ...(path === undefined ? [] : [path])].join('\n');
 }
 
-const number = new Intl.NumberFormat('en', { maximumFractionDigits: 6 });
+export const numbers = new Intl.NumberFormat('en', { maximumFractionDigits: 6 });
 
 export function count(
   value: number,
   noun: { readonly one: string; readonly many: string },
 ): string {
-  return `${number.format(value)} ${value === 1 ? noun.one : noun.many}`;
+  return `${numbers.format(value)} ${value === 1 ? noun.one : noun.many}`;
 }
 
-/** Players and groups are named `player:Alex` and `group:builder`. */
-export function personName(id: string): string {
-  return id.startsWith('group:') ? `Group ${id.slice(6)}` : id.replace(/^player:/, '');
-}
-
-/** A value in words, for summaries. */
-export function show(field: Field, value: Value | undefined): string {
-  if (value === undefined || value === null) {
-    return 'none' in field && field.none ? field.none : 'not set';
-  }
-  switch (field.kind) {
-    case 'switch':
-      return value === true ? 'on' : 'off';
-    case 'secret':
-      return 'a new one';
-    case 'number': {
-      if (typeof value !== 'number') return `“${JSON.stringify(value)}”`;
-      if (field.special?.value === value) return field.special.label;
-      const text = value.toLocaleString('en', {
-        minimumFractionDigits: field.decimals ?? 0,
-        maximumFractionDigits: Math.max(field.decimals ?? 0, 6),
-      });
-      return field.unit ? `${text} ${field.unit}` : text;
-    }
-    case 'choice':
-      return field.options.find((option) => option.value === value)?.label ?? textOf(value);
-    case 'choices':
-      return (
-        texts(value)
-          .map((one) => field.options.find((option) => option.value === one)?.label ?? one)
-          .join(', ') || 'none'
-      );
-    case 'people':
-      return texts(value).map(personName).join(', ') || 'nobody';
-    default:
-      return textOf(value) || 'empty';
-  }
-}
+export const nameOf = (id: string, names?: Names): string => names?.get(id) ?? id;
 
 /** A value as text; what is none as its content. */
 export function textOf(value: Value | undefined): string {
   if (value === undefined || value === null) return '';
-  return typeof value === 'string' ? value : JSON.stringify(value);
-}
-
-/** What is wrong with a value, as far as the description says. The owner checks it again. */
-export function mistake(field: Field, value: Value): string | undefined {
-  if (value === null) return undefined;
-  switch (field.kind) {
-    case 'number': {
-      const { from = -Infinity, to = Infinity, decimals = 0, special } = field;
-      if (typeof value === 'number' && value === special?.value) return undefined;
-      const fits =
-        typeof value === 'number' &&
-        value >= from &&
-        value <= to &&
-        Math.abs(value - Number(value.toFixed(decimals))) < 1e-9;
-      return fits ? undefined : `Type ${rangeText(field)}.`;
-    }
-    case 'text': {
-      const text = typeof value === 'string' ? value : '';
-      if (field.most !== undefined && text.length > field.most) {
-        return `At most ${number.format(field.most)} characters, now ${number.format(text.length)}.`;
-      }
-      if (field.pattern && !new RegExp(field.pattern.source, 'u').test(text)) {
-        return `Type ${field.pattern.words}.`;
-      }
-      return undefined;
-    }
-    default:
-      return undefined;
-  }
-}
-
-export function rangeText(field: Field & { readonly kind: 'number' }): string {
-  const { from, to, decimals = 0 } = field;
-  const kind = decimals ? 'a number' : 'a whole number';
-  if (from !== undefined && to !== undefined) {
-    return `${kind} from ${number.format(from)} to ${number.format(to)}`;
-  }
-  if (from !== undefined) return `${kind}, ${number.format(from)} or more`;
-  if (to !== undefined) return `${kind}, ${number.format(to)} or less`;
-  return kind;
+  if (typeof value === 'string') return value;
+  if (value instanceof Uint8Array) return `${value.length} bytes`;
+  return JSON.stringify(value, (_, part: unknown) =>
+    typeof part === 'bigint' ? String(part) : part,
+  );
 }
 
 /** What somebody has typed as a number, or the text itself while it is none. */
 export function typedNumber(text: string): Value {
   const plain = text.trim().replaceAll(',', '');
+  if (/^-?\d+$/.test(plain) && !Number.isSafeInteger(Number(plain))) return BigInt(plain);
   return plain !== '' && Number.isFinite(Number(plain)) ? Number(plain) : text;
+}
+
+/** How long ago something was, `at` in seconds since 1970. */
+export function ago(at: number, now = Date.now()): string {
+  const minutes = Math.round((now / 1000 - at) / 60);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  return `${numbers.format(Math.round(hours / 24))} days ago`;
 }

@@ -1,5 +1,6 @@
-// Builds the site into dist/. With --serve it also serves it with the headers of the service and
-// builds again after each change. PORT names the port, 5173 by default.
+// Builds the site into dist/. With --demo it builds the demo instead, into dist-demo/: the same site
+// with a made-up game server in the page. With --serve it serves the demo with the headers of the
+// service and builds again after each change; PORT names the port, 5173 by default.
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -7,7 +8,11 @@ import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 
 const serve = process.argv.includes('--serve');
-const out = new URL('dist/', import.meta.url).pathname;
+const demo = serve || process.argv.includes('--demo');
+const folder = demo ? 'dist-demo' : 'dist';
+const out = new URL(`${folder}/`, import.meta.url).pathname;
+const start = demo ? 'src/demo/main.tsx' : 'src/main.tsx';
+const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 
 // Goal G7 of the specification: what the start page loads, compressed, without the font.
 const FIRST_LOAD_KB = 180;
@@ -18,35 +23,39 @@ const page = {
     build.onEnd(async ({ errors, metafile }) => {
       if (errors.length) return;
       const entries = Object.entries(metafile.outputs);
-      const [main, { cssBundle }] = entries.find(
-        ([, { entryPoint }]) => entryPoint === 'src/main.tsx',
-      );
+      const [main, { cssBundle }] = entries.find(([, { entryPoint }]) => entryPoint === start);
       const [mode] = entries.find(([, { entryPoint }]) => entryPoint === 'src/mode.ts');
-      const name = (path) => path.replace('dist/', '');
-      const html = (await readFile('src/index.html', 'utf8'))
-        .replace('%mode%', name(mode))
-        .replace('%style%', name(cssBundle))
-        .replace('%main%', name(main));
-      await writeFile(join(out, 'index.html'), html);
-
+      const name = (path) => path.replace(`${folder}/`, '');
       const first = new Set([main, mode, cssBundle]);
       for (const path of first) {
         for (const { path: next, kind } of metafile.outputs[path].imports) {
           if (kind === 'import-statement') first.add(next);
         }
       }
+      // Known at once, they come side by side instead of after the file that names them.
+      const parts = [...first]
+        .filter((path) => path.endsWith('.js') && path !== main && path !== mode)
+        .map((path) => `<link rel="modulepreload" href="./${name(path)}" />`);
+      const html = (await readFile('src/index.html', 'utf8'))
+        .replace('%mode%', name(mode))
+        .replace('%style%', name(cssBundle))
+        .replace('%main%', name(main))
+        .replace('%parts%', parts.join('\n    '));
+      await writeFile(join(out, 'index.html'), html);
+
       let bytes = gzipSync(html).length;
       for (const path of first) bytes += gzipSync(await readFile(path)).length;
       const size = Math.round(bytes / 1024);
+      if (demo) return;
       console.log(`First load: ${size} of ${FIRST_LOAD_KB} kB compressed, without the font`);
-      if (size > FIRST_LOAD_KB && !serve) process.exitCode = 1;
+      if (size > FIRST_LOAD_KB) process.exitCode = 1;
     });
   },
 };
 
 const options = {
-  entryPoints: ['src/main.tsx', 'src/mode.ts'],
-  outdir: 'dist',
+  entryPoints: { main: start, mode: 'src/mode.ts' },
+  outdir: folder,
   absWorkingDir: new URL('.', import.meta.url).pathname,
   bundle: true,
   splitting: true,
@@ -60,7 +69,7 @@ const options = {
   chunkNames: 'part-[hash]',
   assetNames: '[name]-[hash]',
   loader: { '.woff2': 'file' },
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', SITE_VERSION: JSON.stringify(version) },
   legalComments: 'none',
   logLevel: 'info',
   plugins: [page],
@@ -105,7 +114,7 @@ if (serve) {
     } catch {
       response.writeHead(404).end();
     }
-  }).listen(port, '0.0.0.0', () => console.log(`SoulPanel draft: http://localhost:${port}/`));
+  }).listen(port, '0.0.0.0', () => console.log(`SoulPanel demo: http://localhost:${port}/`));
 } else {
   await esbuild.build(options);
 }

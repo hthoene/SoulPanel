@@ -1,26 +1,37 @@
 import { Card } from '@slop2gether/react/card';
 import { Combobox } from '@slop2gether/react/combobox';
 import { useState } from 'react';
-import { FieldRow } from '../fields/row.tsx';
 import { anchorOf } from '../fields/use-field.ts';
 import { usePart } from '../panel.ts';
+import { type Block, type Field, isField, type Noun } from '../protocol.ts';
+import { readNoun } from '../read/parts.ts';
 import { keyOf } from '../values.ts';
-import type { BlockProps } from './register.tsx';
+import { Items } from './item.tsx';
+import { blockKind, type BlockProps } from './kind.ts';
 
-/** Many settings of which few are set: only those are shown, the others are found by searching. */
-export function Flags({ block, can, ...where }: BlockProps<'flags'>) {
+type FlagsBlock = Block & { readonly fields: readonly Field[]; readonly noun: Noun };
+
+function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
   const { place } = where;
+  const { noun } = block;
   const values = usePart((state) => state.values[keyOf(place)]);
   const drafts = usePart((state) => state.drafts);
   const [added, setAdded] = useState<readonly string[]>([]);
 
   const shown = block.fields.filter(
     ({ path }) =>
-      (values?.[path]?.value ?? null) !== null ||
+      (values?.get(path)?.value ?? null) !== null ||
       drafts.has(keyOf(place, path)) ||
       added.includes(path),
   );
-  const rest = block.fields.filter((field) => !shown.includes(field));
+  // What cannot be set here is not offered.
+  const rest = block.fields.filter(
+    (field) =>
+      !shown.includes(field) &&
+      field.kind !== 'unknown' &&
+      field.missing === undefined &&
+      field.mark !== 'locked',
+  );
   const options = rest.map(({ path, title, help, mark }) => ({
     value: path,
     label: title,
@@ -41,28 +52,38 @@ export function Flags({ block, can, ...where }: BlockProps<'flags'>) {
 
   return (
     <Card id={block.id} className="sp-section" heading={block.title} headingAs="h2">
+      {block.help && <p className="sp-help">{block.help}</p>}
       {shown.length > 0 && (
         <div className="sp-fields">
-          {shown.map((field) => (
-            <FieldRow key={field.path} {...where} field={field} bare />
-          ))}
+          <Items items={shown} can={can} {...where} bare />
         </div>
       )}
-      {can.includes('edit') && rest.length > 0 && (
+      {can.has('edit') && rest.length > 0 && (
         <div className="sp-add">
-          <label htmlFor={`${block.id}-add`}>Set another flag</label>
+          <label htmlFor={`${block.id}-add`}>Set another {noun.one}</label>
           <Combobox
             id={`${block.id}-add`}
-            placeholder={`Search ${rest.length} flags`}
+            placeholder={`Search ${rest.length} ${noun.many}`}
             options={options}
             searchMode="words"
-            emptyMessage="There is no such flag, or it is already set."
+            emptyMessage={`There is no such ${noun.one}, or it is already set.`}
             value=""
             onValueChange={add}
           />
         </div>
       )}
-      {!can.includes('edit') && shown.length === 0 && <p className="sp-help">No flag is set.</p>}
+      {!can.has('edit') && shown.length === 0 && <p className="sp-help">No {noun.one} is set.</p>}
     </Card>
   );
 }
+
+/** Many settings of which few are set: only those are shown, the others are found by searching. */
+export const flags = blockKind<FlagsBlock>({
+  read: (raw, base, read) => ({
+    ...base,
+    fields: read(raw, 'blocks').filter(isField),
+    noun: readNoun(raw, 'noun', { one: 'setting', many: 'settings' }),
+  }),
+  items: ({ fields }) => fields,
+  Draw: Flags,
+});

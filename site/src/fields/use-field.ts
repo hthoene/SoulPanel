@@ -1,5 +1,5 @@
-import type { Field, Place, Stamped, Value } from '../protocol.ts';
-import { type Draft, type Entry, useEntries, usePanel, usePart } from '../panel.ts';
+import type { Field, Names, Place, Stamped, Value } from '../protocol.ts';
+import { type Draft, type Entry, useEntry, usePanel, usePart } from '../panel.ts';
 import { keyOf } from '../values.ts';
 
 /** Where a field stands: its values, the page that brings them, and how to name it. */
@@ -9,23 +9,25 @@ export type FieldState = {
   readonly key: string;
   readonly value: Value;
   readonly now: Stamped | undefined;
+  readonly draft: Draft | undefined;
   /** The unsaved change, if there is one. */
   readonly entry: Entry | undefined;
-  readonly set: (value: Value) => void;
+  readonly set: (value: Value, names?: Names) => void;
 };
 
 export function useField({ place, home, where }: Where, field: Field): FieldState {
   const panel = usePanel();
   const key = keyOf(place, field.path);
-  const now = usePart((state) => state.values[keyOf(place)]?.[field.path]);
+  const now = usePart((state) => state.values[keyOf(place)]?.get(field.path));
   const draft = usePart((state) => state.drafts.get(key));
-  const entry = useEntries().find((one) => one.key === key);
   return {
     key,
     value: draft ? draft.value : (now?.value ?? null),
     now,
-    entry,
-    set: (value) => panel.change({ place, home, where, field, value }),
+    draft,
+    entry: useEntry(key),
+    set: (value, names) =>
+      panel.change({ place, home, where, field, value, ...(names?.size && { names }) }),
   };
 }
 

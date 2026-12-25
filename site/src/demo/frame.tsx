@@ -3,10 +3,10 @@ import { Dialog } from '@slop2gether/react/dialog';
 import { Switch } from '@slop2gether/react/switch';
 import { SettingRow } from '@slop2gether/react/setting-row';
 import { type ReactNode, useRef, useSyncExternalStore } from 'react';
-import type { Panel } from '../panel.ts';
-import type { Field, Place, Value } from '../protocol.ts';
+import { fieldsOf, type Panel } from '../panel.ts';
+import type { Place, Value } from '../protocol.ts';
 import { addressOf, go } from '../route.ts';
-import { flags, souledit } from './pages.ts';
+import { keyOf } from '../values.ts';
 import type { MadeUpServer, NextSave, Situation } from './server.ts';
 
 /**
@@ -24,35 +24,36 @@ export function DemoFrame({
 }) {
   const drawer = useRef<HTMLDialogElement>(null);
   useSyncExternalStore(server.watch, server.revision);
-  const { phase, asked } = server;
+  const { asked, code } = server;
+  const phase = useSyncExternalStore(panel.subscribe, () => panel.state.phase.phase);
   const active = server.on.size + (server.nextSave ? 1 : 0);
 
   return (
     <div className="demo">
-      <aside className="demo-strip" aria-label="Draft">
+      <aside className="demo-strip" aria-label="Demo">
         <div className="demo-row">
           <p>
-            <strong>Draft</strong>
+            <strong>Demo</strong>
             <span> with made-up data</span>
           </p>
-          {phase.phase === 'open' && (
+          {phase === 'open' && (
             <Button aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
               {active ? `Try situations (${active})` : 'Try situations'}
             </Button>
           )}
-          {(phase.phase === 'link-over' || phase.phase === 'ended') && (
-            <Button onClick={() => server.restart()}>Open a new link</Button>
+          {(phase === 'ended' || phase === 'no-link') && (
+            <Button onClick={() => void openNew(server, false)}>Open a new link</Button>
           )}
         </div>
-        {phase.phase === 'code' && (
+        {phase === 'code' && code !== null && (
           <div className="demo-game">
             <p>
-              <span>In the game you would type now</span> <code>/soulpanel yes {phase.code}</code>
+              <span>In the game you would type now</span> <code>/soulpanel yes {code}</code>
             </p>
             <div>
-              <Button onClick={() => server.typeCode()}>Type it for me</Button>
-              <Button onClick={() => server.refuseCode()}>Refuse</Button>
-              <Button onClick={() => server.expire()}>Wait 10 minutes</Button>
+              <Button onClick={() => void server.typeCode()}>Type it for me</Button>
+              <Button onClick={() => void server.end('refused')}>Refuse</Button>
+              <Button onClick={() => void server.end('expired')}>Wait 10 minutes</Button>
             </div>
           </div>
         )}
@@ -79,6 +80,11 @@ export function DemoFrame({
   );
 }
 
+/** Opens the link in this tab, as a click in the game would. */
+async function openNew(server: MadeUpServer, all: boolean) {
+  location.hash = await server.renew(all);
+}
+
 /** What Steve types. It differs each time, or the second try would change nothing. */
 const greetings = ['Good to see you, %player%!', 'Hello %player%!', 'Hi there, %player%!'];
 
@@ -96,7 +102,16 @@ const toggles: readonly { id: Situation; title: string; help: string }[] = [
   },
   { id: 'silent', title: 'Shop does not answer', help: 'All other plugins still work.' },
   { id: 'empty', title: 'Shop without items', help: 'What an empty page looks like.' },
-  { id: 'many', title: '40 more plugins', help: 'How the menu and the overview look then.' },
+  {
+    id: 'many',
+    title: '100 more plugins',
+    help: 'Each has 5 pages of 50 settings; Chat has a table of 10,000 rows.',
+  },
+  {
+    id: 'newer',
+    title: 'A plugin from the future',
+    help: 'Timekeeper sends things this site does not know yet.',
+  },
 ];
 
 const saves: readonly { id: NextSave; title: string; help: string }[] = [
@@ -121,25 +136,17 @@ function Situations({
   const spawn: Place = { plugin: 'soulguard', page: 'regions', object: 'world/spawn' };
 
   /** Opens a page, types something there, and lets something happen. */
-  async function play(place: Place, field: Field | undefined, value: Value, then?: () => void) {
+  async function play(place: Place, path: string, value: Value, then?: () => void) {
     drawer.current?.close();
-    go(addressOf(place, new URLSearchParams(field && { at: field.path })));
+    go(addressOf(place, new URLSearchParams({ at: path })));
     await panel.load(place);
-    if (field)
-      panel.change({
-        place,
-        home: place,
-        where: place.object ? 'spawn' : 'Settings',
-        field,
-        value,
-      });
+    const page = panel.state.pages[keyOf(place)];
+    const field = page?.state === 'ready' ? fieldsOf(page.answer, place).get(path) : undefined;
+    if (!field) return;
+    const where = place.object ? 'spawn' : 'Settings';
+    panel.change({ place, home: place, where, field, value });
     if (then) setTimeout(then, 1200);
   }
-
-  const flag = (path: string) => flags.find((field) => field.path === path);
-  const wand = souledit.blocks
-    .flatMap((block) => (block.kind === 'section' ? block.fields : []))
-    .find(({ path }) => path === 'wand.item');
 
   return (
     <Dialog
@@ -162,7 +169,7 @@ function Situations({
             title="Somebody is faster than me"
             help="You type a greeting for spawn, and Steve changes the same one."
             onClick={() =>
-              void play(spawn, flag('greeting'), 'Welcome, %player%!', () =>
+              void play(spawn, 'greeting', 'Welcome, %player%!', () =>
                 server.changeFromOutside(
                   spawn,
                   {
@@ -178,22 +185,33 @@ function Situations({
             title="The plugin refuses a value"
             help="A wand that does not exist. Press “Review and save”."
             onClick={() =>
-              void play({ plugin: 'souledit', page: 'settings' }, wand, 'minecraft:wooden_ax')
+              void play(
+                { plugin: 'souledit', page: 'settings' },
+                'wand.item',
+                'minecraft:wooden_ax',
+              )
             }
           />
           <Story
             title="A change that gives power"
             help="A command for the console. Press “Review and save”; the question appears up here."
-            onClick={() =>
-              void play(spawn, flag('console-command-on-entry'), 'give %player% bread')
-            }
+            onClick={() => void play(spawn, 'console-command-on-entry', 'give %player% bread')}
           />
           <Story
             title="The region is deleted"
             help="Steve deletes shops while you change it."
             onClick={() => {
               const shops = { ...spawn, object: 'world/shops' };
-              void play(shops, flag('pvp'), 'allow', () => server.removeFromOutside(shops));
+              void play(shops, 'pvp', 'allow', () => server.removeFromOutside(shops));
+            }}
+          />
+          <Story
+            title="The server restarts"
+            help="Type something first. The page finds back by itself, and nothing is lost."
+            onClick={() => {
+              drawer.current?.close();
+              server.set('offline', true);
+              setTimeout(() => server.set('offline', false), 4000);
             }}
           />
           <Story
@@ -201,7 +219,7 @@ function Situations({
             help="With /soulpanel end in the game. Type something first to see what stays."
             onClick={() => {
               drawer.current?.close();
-              server.endFromGame('game');
+              void server.end('game');
             }}
           />
           <Story
@@ -209,7 +227,7 @@ function Situations({
             help="Back to the link, with all data as at the beginning."
             onClick={() => {
               drawer.current?.close();
-              server.restart();
+              void openNew(server, true);
             }}
           />
         </section>

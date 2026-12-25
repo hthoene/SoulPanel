@@ -3,6 +3,7 @@ import { IconButton } from '@slop2gether/react/icon-button';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Conflict } from '../fields/row.tsx';
 import { anchorOf } from '../fields/use-field.ts';
+import { isOrder } from '../fields/objects.ts';
 import { CheckIcon, UndoIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { type Entry, type Outcome, useEntries, usePanel, usePart } from '../panel.ts';
@@ -15,9 +16,9 @@ const CHANGES = { one: 'change', many: 'changes' };
 
 /** Leads to the field of a change and puts the focus into it. */
 export function showField({ draft: { place, home, field } }: Pick<Entry, 'draft'>): void {
-  const path = field.path.startsWith('@') ? '' : field.path;
+  const path = isOrder(field) || field.path.startsWith('@') ? '' : field.path;
   const query = new URLSearchParams(path && { at: path });
-  go(addressOf(home.object === undefined && place.object !== undefined ? home : place, query));
+  go(addressOf(home, query));
   // The page may be here already.
   requestAnimationFrame(() => focusField(anchorOf(place, path)));
 }
@@ -232,8 +233,16 @@ function Summary({
                 <UndoIcon />
               </IconButton>
             </span>
-            {entry.draft.field.counts === 'restart' && (
-              <span className="sp-change-note">Counts after a restart</span>
+            {entry.draft.field.counts !== 'now' && (
+              <span className="sp-change-note">
+                {
+                  {
+                    restart: 'Counts after a restart',
+                    reload: 'Counts after the plugin is reloaded',
+                    unknown: 'It is not known when this counts',
+                  }[entry.draft.field.counts]
+                }
+              </span>
             )}
             {entry.issue === 'conflict' ? (
               <Conflict

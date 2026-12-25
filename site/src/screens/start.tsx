@@ -1,17 +1,25 @@
 import { ActivityTimeline } from '@slop2gether/react/activity-timeline';
 import { Card } from '@slop2gether/react/card';
+import { EmptyState } from '@slop2gether/react/empty-state';
 import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
 import { Skeleton } from '@slop2gether/react/skeleton';
 import { TextLink } from '@slop2gether/react/text-link';
-import { usePart } from '../panel.ts';
+import { useEffect } from 'react';
+import { usePanel, usePart } from '../panel.ts';
 import { addressOf } from '../route.ts';
-import { count } from '../values.ts';
+import { ago, count } from '../values.ts';
 
 /** What waits, what there is, and what was done last. */
 export function StartScreen() {
+  const panel = usePanel();
   const start = usePart((state) => state.start);
-  const { waiting = [], plugins = [], log = [] } = start ?? {};
+  const log = usePart((state) => state.log) ?? [];
+  const { waiting = [], plugins = [] } = start ?? {};
+  const isKnown = start !== undefined;
+  useEffect(() => {
+    if (isKnown) void panel.loadLog();
+  }, [panel, isKnown]);
   return (
     <>
       <PageHeader
@@ -22,7 +30,7 @@ export function StartScreen() {
         }
         description={
           start
-            ? `${count(plugins.length, { one: 'plugin', many: 'plugins' })} of ${start.server} can be set up here.`
+            ? `${count(plugins.filter(({ pages }) => pages.length).length, { one: 'plugin', many: 'plugins' })} of ${start.server} can be set up here.`
             : 'Asking your server …'
         }
       />
@@ -44,12 +52,17 @@ export function StartScreen() {
       )}
       <div className="sp-start">
         <section aria-label="Plugins" className="sp-plugins">
+          {start && !plugins.length && (
+            <EmptyState
+              heading="No plugin has pages yet"
+              description="Plugins that can be set up here appear by themselves as soon as they are on your server."
+            />
+          )}
           {!start && [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />)}
-          {plugins.map(({ id, title, version, help, pages }) => (
+          {plugins.map(({ id, title, version, help, state, pages }) => (
             <Card key={id} heading={title} headingAs="h2">
-              <p className="sp-help">
-                {help} · {version}
-              </p>
+              <p className="sp-help">{[help, version].filter(Boolean).join(' · ')}</p>
+              {state && <p>{state}</p>}
               <ul className="sp-page-links">
                 {pages.map((page) => (
                   <li key={page.id}>
@@ -67,10 +80,10 @@ export function StartScreen() {
           <section className="sp-log">
             <h2>Last changes</h2>
             <ActivityTimeline
-              items={log.map(({ id, time, text, detail }) => ({
+              items={log.map(({ id, at, text, detail }) => ({
                 id,
-                dateTime: '',
-                time,
+                dateTime: new Date(at * 1000).toISOString(),
+                time: ago(at),
                 event: text,
                 details: detail,
               }))}

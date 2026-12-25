@@ -28,10 +28,6 @@
   }
 }
 
-.sp-table-shape {
-  min-block-size: 30rem;
-}
-
 .sp-table-rows {
   min-inline-size: 0;
 }

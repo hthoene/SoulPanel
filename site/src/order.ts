@@ -72,6 +72,25 @@ export function moves(before: Arrangement, after: Arrangement): Move[] {
   });
 }
 
+/** One step of a new order: a known object that moves, or a new one, which has no `from`. */
+export type Placement = Omit<Move, 'from'> & { readonly from?: Move['from'] };
+
+/**
+ * The same with the objects that are new in `after`, in an order in which each can be put behind its
+ * neighbour. The neighbour is there by then.
+ */
+export function placements(before: Arrangement, after: Arrangement): Placement[] {
+  const moved = new Map(moves(before, after).map((one) => [one.id, one]));
+  return Object.entries(after).flatMap(([group, ids]) =>
+    ids.flatMap((id, index): Placement[] => {
+      const known = moved.get(id);
+      if (known) return [known];
+      if (placeOf(before, id)) return [];
+      return [{ id, to: { group, place: index + 1 }, behind: ids[index - 1] ?? null }];
+    }),
+  );
+}
+
 /** Repeats the moves on an order somebody else has changed meanwhile. */
 export function rebase(before: Arrangement, after: Arrangement, now: Arrangement): Arrangement {
   return moves(before, after).reduce((order, { id, to, behind }) => {

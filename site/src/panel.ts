@@ -1,42 +1,34 @@
 import { createContext, use, useCallback, useSyncExternalStore } from 'react';
+import { blockKinds } from './blocks/register.ts';
 import { type Connection, NoAnswer } from './connection.ts';
-import { moves, rebase, undoMove } from './order.ts';
-import type {
-  Arrangement,
-  Change,
-  Field,
-  News,
-  PageAnswer,
-  Phase,
-  Place,
-  SaveResult,
-  SaveStep,
-  Stamped,
-  Start,
-  Value,
-  Values,
+import { type Draft, type Drafts, orderOf, readDrafts, writeDrafts } from './drafts.ts';
+import { isOrder, NEW, REMOVED } from './fields/objects.ts';
+import { kindOf, mistake, show } from './fields/register.ts';
+import { moves, undoMove } from './order.ts';
+import {
+  type Condition,
+  type Field,
+  isField,
+  type Item,
+  type LogEntry,
+  type Names,
+  type News,
+  type PageAnswer,
+  type Phase,
+  type Place,
+  type SaveResult,
+  type SaveStep,
+  type Stamped,
+  type Start,
+  type Value,
+  type Values,
 } from './protocol.ts';
-import { arrangement, keyOf, mistake, personName, same, show, texts } from './values.ts';
+import { ago, arrangement, keyOf, nameOf, record, same } from './values.ts';
 
-/** The path of an order, of a new object and of a removed one. */
-export const ORDER = '@order';
-export const NEW = '@new';
-export const REMOVED = '@removed';
+export type { Draft } from './drafts.ts';
 
-/** A change nobody has saved yet. It carries what it needs to be read without its page. */
-export type Draft = {
-  readonly place: Place;
-  /** The page that brings the values of `place`. */
-  readonly home: Place;
-  /** Where it is, in words: "spawn", "Settings". */
-  readonly where: string;
-  readonly field: Field;
-  readonly was: Value;
-  readonly version: string;
-  readonly value: Value;
-  /** Why the owner did not take it. */
-  readonly refused?: string;
-};
+/** Pages nobody looks at are kept up to this number, for Back. */
+const KEPT_PAGES = 20;
 
 export type Loaded =
   | { readonly state: 'loading' }
@@ -55,9 +47,12 @@ export type State = {
   readonly phase: Phase;
   readonly online: boolean;
   readonly start?: Start;
+  readonly log?: readonly LogEntry[];
   readonly pages: Readonly<Record<string, Loaded>>;
   readonly values: Readonly<Record<string, Values>>;
-  readonly drafts: ReadonlyMap<string, Draft>;
+  readonly drafts: Drafts;
+  /** Whether all of `drafts` survive a reload of the page. */
+  readonly kept: boolean;
   readonly saving?: SaveStep;
   readonly outcome?: Outcome;
   /** A short message with a way back. */
@@ -88,6 +83,11 @@ export class Panel {
   readonly #ears = new Set<() => void>();
   #toasts = 0;
   #entries: { state: State; list: readonly Entry[] } | undefined;
+  /** Pages somebody looks at, with how often they are drawn. */
+  readonly #visits = new Map<string, { place: Place; count: number }>();
+  /** The drafts this browser had kept are read once. */
+  #restored = false;
+  #writes = 0;
 
   constructor(connection: Connection) {
     this.connection = connection;
@@ -96,7 +96,8 @@ export class Panel {
       online: true,
       pages: {},
       values: {},
-      drafts: readDrafts(connection.kept.read()),
+      drafts: new Map(),
+      kept: true,
     };
     connection.listen((news) => this.#hear(news));
     if (connection.phase.phase === 'open') void this.#open();
@@ -111,11 +112,24 @@ export class Panel {
     return () => this.#ears.delete(ear);
   };
 
-  #set(part: Partial<State>): void {
-    const drafts = this.#state.drafts;
+  #set(part: { readonly [K in keyof State]?: State[K] | undefined }): void {
+    const { drafts } = this.#state;
     this.#state = { ...this.#state, ...part };
-    if (this.#state.drafts !== drafts) this.connection.kept.write(writeDrafts(this.#state.drafts));
+    if (this.#state.drafts !== drafts) this.#keep();
     for (const ear of this.#ears) ear();
+  }
+
+  #keep(): void {
+    // Before the old ones are read, writing would replace them.
+    if (!this.#restored) return;
+    const { drafts } = this.#state;
+    const hasSecret = [...drafts.values()].some(({ field }) => kindOf(field)?.secret);
+    const write = ++this.#writes;
+    this.#state = { ...this.#state, kept: drafts.size === 0 };
+    void this.connection.kept.write(writeDrafts(drafts)).then((done) => {
+      // Only the last one says how it is now.
+      if (write === this.#writes && done && !hasSecret) this.#set({ kept: true });
+    });
   }
 
   // ---- What the game server says
@@ -125,25 +139,19 @@ export class Panel {
       case 'phase':
         this.#set({ phase: news.phase });
         if (news.phase.phase === 'open') void this.#open();
-        if (news.phase.phase === 'code') {
-          this.#set({
-            start: undefined,
-            pages: {},
-            values: {},
-            drafts: new Map(),
-            saving: undefined,
-          });
-        }
         break;
       case 'online':
         this.#set({ online: news.online });
-        if (news.online) void this.#refresh();
+        if (news.online) void this.#open();
         break;
       case 'changed':
         this.#take(news.place, news.values);
         break;
+      case 'rows':
+        for (const { id, cells } of news.rows) this.#take({ ...news.place, object: id }, cells);
+        break;
       case 'gone':
-        this.#set({ pages: { ...this.#state.pages, [keyOf(news.place)]: { state: 'gone' } } });
+        this.#page(news.place, { state: 'gone' });
         break;
       case 'pages':
         void this.#refresh();
@@ -152,101 +160,219 @@ export class Panel {
   }
 
   async #open(): Promise<void> {
-    try {
-      this.#set({ start: await this.connection.start() });
-    } catch {
-      return; // The next "online" asks again.
+    if (!(await this.#start())) return; // The next connection asks again.
+    if (!this.#restored) {
+      const kept = await this.connection.kept.read();
+      this.#restored = true;
+      // What was typed since then is newer.
+      if (kept) this.#set({ drafts: new Map([...readDrafts(kept), ...this.#state.drafts]) });
     }
-    // Unsaved changes from before a reload: their pages say whether they still fit.
-    const homes = new Map([...this.#state.drafts.values()].map(({ home }) => [keyOf(home), home]));
-    await Promise.all([...homes.values()].map((home) => this.load(home)));
+    await this.#refresh(false);
   }
 
-  async #refresh(): Promise<void> {
+  async #start(): Promise<boolean> {
+    try {
+      this.#set({ start: await this.connection.start() });
+      return true;
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) throw error;
+      return false;
+    }
+  }
+
+  /** The pages somebody looks at or has changed say again what they have; others when opened. */
+  async #refresh(withStart = true): Promise<void> {
+    const homes = [...this.#state.drafts.values()].map(({ home }) => home);
+    const places = [...[...this.#visits.values()].map(({ place }) => place), ...homes];
+    const each = new Map(places.map((place) => [keyOf(place), place]));
     await Promise.all([
-      this.connection.start().then(
-        (start) => this.#set({ start }),
-        () => undefined,
-      ),
-      ...Object.entries(this.#state.pages).map(([key, page]) => {
-        const [plugin = '', id = '', object = ''] = key.split('\n');
-        if (page.state === 'gone') return undefined;
-        return this.load({ plugin, page: id, ...(object && { object }) });
-      }),
+      withStart && this.#start(),
+      this.#state.log && this.loadLog(),
+      ...[...each.values()].map((place) => this.load(place)),
     ]);
   }
 
-  /** Asks for a page and its values. What is known stays visible until the answer is there. */
-  async load(place: Place): Promise<void> {
-    const key = keyOf(place);
-    const before = this.#state.pages[key];
-    if (before?.state !== 'ready') this.#page(key, { state: 'loading' });
+  async loadLog(): Promise<void> {
+    if (!this.connection.can.has('log-1')) return;
     try {
-      const answer = await this.connection.page(place);
-      this.#take(place, answer.values);
-      for (const block of answer.description.blocks) {
-        if (block.kind !== 'ordered-table') continue;
-        for (const row of block.rows) {
-          if (row.values) this.#take({ ...place, object: row.id }, row.values);
-        }
-      }
-      this.#page(key, { state: 'ready', answer });
+      this.#set({ log: await this.connection.log() });
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
-      const known = this.#state.pages[key];
-      if (known?.state === 'ready') this.#page(key, { ...known, stale: error.message });
-      else if (known?.state !== 'gone') this.#page(key, { state: 'error', text: error.message });
     }
   }
 
-  #page(key: string, page: Loaded): void {
-    this.#set({ pages: { ...this.#state.pages, [key]: page } });
+  /** Loads a page and keeps it up to date until the function it gives is called. */
+  visit(place: Place): () => void {
+    const key = keyOf(place);
+    const visit = this.#visits.get(key) ?? { place, count: 0 };
+    visit.count++;
+    this.#visits.set(key, visit);
+    void this.load(place);
+    return () => {
+      if (--visit.count > 0) return;
+      this.#visits.delete(key);
+      if (this.#isHome(key)) return;
+      this.connection.leave(place);
+      this.#tidy();
+    };
+  }
+
+  #isHome = (key: string): boolean =>
+    [...this.#state.drafts.values()].some(({ home }) => keyOf(home) === key);
+
+  #tidy(): void {
+    const old = Object.keys(this.#state.pages).filter(
+      (key) => !this.#visits.has(key) && !this.#isHome(key),
+    );
+    const drop = new Set(old.slice(0, -KEPT_PAGES));
+    if (!drop.size) return;
+    const pages = Object.fromEntries(
+      Object.entries(this.#state.pages).filter(([key]) => !drop.has(key)),
+    );
+    // Rows belong to the page they stand in.
+    const roots = Object.keys(pages).map((key) => key.split('\n').slice(0, 2).join('\n'));
+    const values = Object.fromEntries(
+      Object.entries(this.#state.values).filter(
+        ([key]) => !drop.has(key) && roots.some((root) => key.startsWith(`${root}\n`)),
+      ),
+    );
+    this.#set({ pages, values });
+  }
+
+  /** Asks for a page and its values. What is known stays visible until the answer is there. */
+  async load(place: Place): Promise<boolean> {
+    const key = keyOf(place);
+    const before = this.#state.pages[key]?.state;
+    if (before !== 'ready' && before !== 'gone') this.#page(place, { state: 'loading' });
+    try {
+      const answer = await this.connection.page(place);
+      this.#fit(place, answer);
+      this.#take(place, answer.values);
+      for (const { rows } of answer.rows.values()) {
+        for (const { id, cells } of rows) this.#take({ ...place, object: id }, cells);
+      }
+      this.#page(place, { state: 'ready', answer });
+      return true;
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) throw error;
+      const known = this.#state.pages[key];
+      if (error.why === 'not-found' && place.object !== undefined) {
+        this.#page(place, { state: 'gone' });
+      } else if (known?.state === 'ready') {
+        this.#page(place, { ...known, stale: error.message });
+      } else if (known?.state !== 'gone') {
+        this.#page(place, { state: 'error', text: error.message });
+      }
+      return false;
+    }
+  }
+
+  #page(place: Place, page: Loaded): void {
+    // The one asked for last stands last.
+    const { [keyOf(place)]: _, ...others } = this.#state.pages;
+    this.#set({ pages: { ...others, [keyOf(place)]: page } });
+  }
+
+  /** The plugin may be another version than when something was typed: finds the fields again. */
+  #fit(home: Place, answer: PageAnswer): void {
+    const fields = fieldsOf(answer, home);
+    const drafts = new Map<string, Draft>();
+    for (const [key, draft] of this.#state.drafts) {
+      const { path } = draft.field;
+      if (keyOf(draft.home) !== keyOf(home) || path === NEW || path === REMOVED) {
+        drafts.set(key, draft);
+        continue;
+      }
+      const field = fields.get(path) ?? [...fields.values()].find(({ was }) => was.includes(path));
+      const { lost: _, ...rest } = draft;
+      if (field === draft.field && draft.lost === undefined) drafts.set(key, draft);
+      else if (field) drafts.set(keyOf(draft.place, field.path), { ...rest, field });
+      else {
+        const why = answer.page.gone.get(path);
+        const lost = why
+          ? `This setting is no more: ${why}`
+          : 'This setting is not offered any more.';
+        drafts.set(key, draft.lost === lost ? draft : { ...draft, lost });
+      }
+    }
+    const { drafts: before } = this.#state;
+    if ([...drafts].some(([key, draft]) => before.get(key) !== draft)) this.#set({ drafts });
   }
 
   /** New values. A draft that can be joined with them is; any other becomes a conflict. */
   #take(place: Place, values: Values): void {
+    if (!values.size) return;
     const key = keyOf(place);
-    const known = { ...this.#state.values[key], ...values };
     const drafts = new Map(this.#state.drafts);
-    for (const [path, now] of Object.entries(values)) {
+    let isChanged = false;
+    for (const [path, now] of values) {
       const draft = drafts.get(keyOf(place, path));
       if (!draft || draft.version === now.version) continue;
-      const joined = join(draft, now.value);
-      if (same(joined ?? draft.value, now.value)) drafts.delete(keyOf(place, path));
-      else if (joined !== undefined) {
-        drafts.set(keyOf(place, path), {
-          ...draft,
-          value: joined,
-          was: now.value,
-          version: now.version,
-        });
-      }
+      const kind = kindOf(draft.field);
+      const joined = kind?.join?.(draft.was, draft.value, now.value);
+      // A password is never sent, so it cannot turn out to be the same.
+      if (!kind?.secret && same(joined ?? draft.value, now.value)) {
+        drafts.delete(keyOf(place, path));
+      } else if (joined !== undefined) {
+        const next = { ...draft, value: joined, was: now.value, version: now.version };
+        drafts.set(keyOf(place, path), next);
+      } else continue;
+      isChanged = true;
     }
+    const known = new Map([...(this.#state.values[key] ?? []), ...values]);
     this.#set({
       values: { ...this.#state.values, [key]: known },
-      ...(changed(this.#state.drafts, drafts) && { drafts }),
+      ...(isChanged && { drafts }),
     });
   }
 
   // ---- What the person does
 
+  /** What a field has now, with what was typed. */
+  valueOf(place: Place, path: string): Value {
+    const draft = this.#state.drafts.get(keyOf(place, path));
+    return draft ? draft.value : (this.#state.values[keyOf(place)]?.get(path)?.value ?? null);
+  }
+
+  /** Whether the other values of its page let something be seen. */
+  isShown({ when }: Item, place: Place): boolean {
+    const holds = (one: Condition): boolean => {
+      if ('field' in one)
+        return one.is.some((value) => same(value, this.valueOf(place, one.field)));
+      if ('all' in one) return one.all.every(holds);
+      if ('any' in one) return one.any.some(holds);
+      return !holds(one.not);
+    };
+    return !when || holds(when);
+  }
+
   /** Notes a change. One that leads back to the present value is none. */
-  change(draft: Pick<Draft, 'place' | 'home' | 'where' | 'field' | 'value'>): void {
-    const { place, field, value } = draft;
+  change(change: Pick<Draft, 'place' | 'home' | 'where' | 'field' | 'value' | 'names'>): void {
+    this.#set({ drafts: this.#with(this.#state.drafts, change), outcome: undefined });
+  }
+
+  #with(drafts: Drafts, change: Parameters<Panel['change']>[0]): Drafts {
+    const { place, home, where, field, value } = change;
     const key = keyOf(place, field.path);
-    const drafts = new Map(this.#state.drafts);
-    const before = drafts.get(key);
-    const now = this.#state.values[keyOf(place)]?.[field.path];
+    const next = new Map(drafts);
+    const before = next.get(key);
+    const now = this.#state.values[keyOf(place)]?.get(field.path);
     const was = before?.was ?? now?.value ?? null;
-    if (same(value, was) || (now && same(value, now.value))) drafts.delete(key);
-    else drafts.set(key, { ...draft, was, version: before?.version ?? now?.version ?? '' });
-    this.#set({ drafts, outcome: undefined });
+    if (same(value, was) || (now && same(value, now.value))) next.delete(key);
+    else {
+      const version = before?.version ?? now?.version ?? '';
+      const names: Names = new Map([...(before?.names ?? []), ...(change.names ?? [])]);
+      const isNamed = names.size > 0 && { names };
+      next.set(key, { place, home, where, field, value, was, version, ...isNamed });
+    }
+    return next;
   }
 
   /** Several changes at once, with one way back for all. */
   changeAll(list: readonly Parameters<Panel['change']>[0][], text: string): void {
-    const drafts = this.#state.drafts;
-    for (const draft of list) this.change(draft);
+    const { drafts } = this.#state;
+    const next = list.reduce((all, change) => this.#with(all, change), drafts);
+    this.#set({ drafts: next, outcome: undefined });
     this.toast(text, () => this.#set({ drafts }));
   }
 
@@ -256,17 +382,17 @@ export class Panel {
     drafts.delete(key);
     if (draft?.field.path === NEW) {
       // The order may already name the new object.
-      for (const [other, { field, value, place }] of drafts) {
-        if (field.path !== ORDER || place.plugin !== draft.place.plugin) continue;
-        const id = draft.place.object;
-        const rest = Object.entries(arrangement(value)).map(([group, ids]) => [
-          group,
-          ids.filter((one) => one !== id),
-        ]);
-        const order = Object.fromEntries(rest) as Arrangement;
-        const change = drafts.get(other);
-        if (change && !same(order, change.was)) drafts.set(other, { ...change, value: order });
-        else drafts.delete(other);
+      const { object } = draft.place;
+      for (const [other, change] of drafts) {
+        if (!isOrder(change.field) || keyOf(change.home) !== keyOf(draft.home)) continue;
+        const order = Object.fromEntries(
+          Object.entries(arrangement(change.value)).map(([group, ids]) => [
+            group,
+            ids.filter((one) => one !== object),
+          ]),
+        );
+        if (same(order, change.was)) drafts.delete(other);
+        else drafts.set(other, { ...change, value: order });
       }
     }
     this.#set({ drafts, outcome: undefined });
@@ -275,7 +401,7 @@ export class Panel {
   /** The person has seen the present value and wants theirs all the same. */
   keepMine(key: string): void {
     const draft = this.#state.drafts.get(key);
-    const now = draft && this.#state.values[keyOf(draft.place)]?.[draft.field.path];
+    const now = draft && this.#state.values[keyOf(draft.place)]?.get(draft.field.path);
     if (!draft || !now) return;
     const drafts = new Map(this.#state.drafts);
     drafts.set(key, { ...draft, was: now.value, version: now.version });
@@ -291,6 +417,13 @@ export class Panel {
     );
   }
 
+  /** Ends the session and removes everything from this browser, unsaved changes as well. */
+  async forget(): Promise<void> {
+    this.#writes++; // An older one that is still under way must not say that they are kept.
+    this.#set({ kept: false });
+    await this.connection.forget();
+  }
+
   toast(text: string, undo?: () => void): void {
     this.#set({ toast: { id: ++this.#toasts, text, ...(undo && { undo }) } });
   }
@@ -303,177 +436,260 @@ export class Panel {
     this.#set({ outcome: undefined });
   }
 
-  forget(place: Place): void {
-    const prefix = keyOf(place);
-    const drafts = new Map([...this.#state.drafts].filter(([key]) => !key.startsWith(prefix)));
-    this.#set({ drafts });
-  }
-
   // ---- Saving
 
-  /** All changes in words, in the order of plugins and places. */
+  /**
+   * All changes in words, in the order of plugins and places. An entry stays the same object as long
+   * as nothing in it is different, so that only its row is drawn again.
+   */
   entries(): readonly Entry[] {
     if (this.#entries?.state === this.#state) return this.#entries.list;
-    const list = [...this.#state.drafts].flatMap(([key, draft]) => this.#entriesOf(key, draft));
+    const before = new Map(this.#entries?.list.map((entry) => [entry.key, entry]));
+    const next = [...this.#state.drafts]
+      // What the values of others hide is kept, but neither shown nor sent.
+      .filter(([, { field, place }]) => this.isShown(field, place))
+      .flatMap(([key, draft]) => this.#entriesOf(key, draft))
+      .map((entry) => {
+        const old = before.get(entry.key);
+        return old && isSame(old, entry) ? old : entry;
+      });
+    const known = this.#entries?.list ?? [];
+    const isOld = known.length === next.length && next.every((entry, i) => entry === known[i]);
+    const list = isOld ? known : next;
     this.#entries = { state: this.#state, list };
     return list;
   }
 
   #entriesOf(key: string, draft: Draft): Entry[] {
     const { field, place, value, was } = draft;
-    const now = this.#state.values[keyOf(place)]?.[field.path];
+    const now = this.#state.values[keyOf(place)]?.get(field.path);
+    const names: Names = new Map([...(now?.names ?? []), ...(draft.names ?? [])]);
+    const kind = kindOf(field);
     const entry: Entry = {
       key,
       draft,
       title: field.title,
-      was: show(field, was),
-      now: show(field, value),
+      was: kind?.secret ? (now?.isSet ? 'set' : 'not set') : show(field, was, names),
+      now: show(field, value, names),
       undo: () => this.undo(key),
       ...this.#issue(draft, now),
     };
-    switch (field.kind) {
-      case 'order': {
-        const before = arrangement(was);
-        const groupName = (id: string) =>
-          field.groups.find((group) => group.value === id)?.label ?? id;
-        return moves(before, arrangement(value)).map(({ id, from, to }) => ({
-          ...entry,
-          key: `${key}\n${id}`,
-          title: `Place of ${this.#rowTitle(draft.home, id)}`,
-          was:
-            from.group === to.group
-              ? String(from.place)
-              : `${groupName(from.group)}, ${from.place}`,
-          now: from.group === to.group ? String(to.place) : `${groupName(to.group)}, ${to.place}`,
-          undo: () => this.change({ ...draft, value: undoMove(before, arrangement(value), id) }),
-        }));
-      }
-      case 'make':
-        return [{ ...entry, title: draft.where, was: '', now: 'new' }];
-      case 'remove':
-        return [{ ...entry, title: draft.where, was: '', now: 'removed' }];
-      case 'people': {
-        const [old, wanted] = [texts(was), texts(value)];
-        const added = wanted.filter((id) => !old.includes(id)).map(personName);
-        const taken = old.filter((id) => !wanted.includes(id)).map(personName);
-        return [
-          {
-            ...entry,
-            was: '',
-            now: [
-              added.length && `add ${added.join(', ')}`,
-              taken.length && `take away ${taken.join(', ')}`,
-            ]
-              .filter(Boolean)
-              .join('; '),
-          },
-        ];
-      }
-      default:
-        return [entry];
+    if (isOrder(field)) {
+      const before = arrangement(was);
+      const groupName = (id: string) =>
+        field.groups.find((group) => group.value === id)?.label ?? id;
+      return moves(before, arrangement(value)).map(({ id, from, to }) => ({
+        ...entry,
+        key: `${key}\n${id}`,
+        title: `Place of ${this.#rowTitle(draft.home, id)}`,
+        was:
+          from.group === to.group ? String(from.place) : `${groupName(from.group)}, ${from.place}`,
+        now: from.group === to.group ? String(to.place) : `${groupName(to.group)}, ${to.place}`,
+        undo: () => this.change({ ...draft, value: undoMove(before, arrangement(value), id) }),
+      }));
     }
+    if (field.path === NEW || field.path === REMOVED) {
+      return [{ ...entry, title: draft.where, was: '' }];
+    }
+    if (kind?.parts) {
+      const { add, take } = kind.parts(was, value);
+      const named = (list: readonly Value[]) =>
+        list.map((one) => (typeof one === 'string' ? nameOf(one, names) : 'one')).join(', ');
+      const words = [add.length && `add ${named(add)}`, take.length && `take away ${named(take)}`];
+      return [{ ...entry, was: '', now: words.filter(Boolean).join('; ') }];
+    }
+    return [entry];
   }
 
   #rowTitle(home: Place, id: string): string {
     const page = this.#state.pages[keyOf(home)];
     if (page?.state !== 'ready') return id;
-    for (const block of page.answer.description.blocks) {
-      if (block.kind !== 'ordered-table') continue;
-      const row = block.rows.find((one) => one.id === id);
+    for (const { rows } of page.answer.rows.values()) {
+      const row = rows.find((one) => one.id === id);
       if (row) return row.title;
     }
     return id;
   }
 
   #issue(draft: Draft, now: Stamped | undefined): Pick<Entry, 'issue' | 'text' | 'theirs'> {
-    const { field, value, version, refused, home } = draft;
+    const { field, value, version, refused, lost, home } = draft;
     const page = this.#state.pages[keyOf(home)];
     if (page?.state === 'gone') {
       return { issue: 'gone', text: `${draft.where} was deleted on the server.` };
     }
+    if (lost !== undefined) return { issue: 'gone', text: lost };
     if (page?.state === 'ready') {
-      const missing = missingRight(page.answer, draft);
+      const missing = whyLocked(page.answer, field);
       if (missing) return { issue: 'locked', text: missing };
     }
     if (now && now.version !== version) {
       const { by } = now;
-      const who = by ? `${by.name} changed it ${by.how}, ${by.time}.` : 'It was changed meanwhile.';
+      const who = by
+        ? `${[by.name, 'changed it', by.how].filter(Boolean).join(' ')}${by.at === undefined ? '' : `, ${ago(by.at)}`}.`
+        : 'It was changed meanwhile.';
       return { issue: 'conflict', text: who, theirs: now };
     }
-    const text = mistake(field, value);
+    const text = this.#mistake(draft, value);
     if (text) return { issue: 'mistake', text };
     return refused ? { issue: 'refused', text: refused } : {};
   }
 
+  /** A new object is right when each of its values is. */
+  #mistake({ field, home }: Draft, value: Value): string | undefined {
+    if (field.path !== NEW) return mistake(field, value);
+    const page = this.#state.pages[keyOf(home)];
+    if (page?.state !== 'ready') return undefined;
+    const fields = fieldsOf(page.answer, home);
+    for (const [path, one] of Object.entries(record(value))) {
+      const cell = fields.get(path);
+      const text = cell && mistake(cell, one);
+      if (text) return `${cell.title}: ${text}`;
+    }
+    return undefined;
+  }
+
   /** Saves everything that can be saved. What may not be changed any more stays as it is. */
   async save(): Promise<void> {
-    if (this.#state.saving) return;
-    const blocked = new Set(
-      this.entries()
-        .filter(({ issue }) => issue === 'locked' || issue === 'gone')
+    const entries = this.entries();
+    const sendable = new Set(
+      entries
+        .filter(({ issue }) => issue !== 'locked' && issue !== 'gone')
         .map(({ draft }) => draft),
     );
-    const sent = [...this.#state.drafts].filter(([, draft]) => !blocked.has(draft));
-    if (!sent.length) return;
-    const changes: Change[] = sent.map(([key, { place, field, version, was, value }]) => ({
-      key,
-      place,
-      path: field.path,
-      version,
-      was,
-      value,
-    }));
+    const sent = new Map([...this.#state.drafts].filter(([, draft]) => sendable.has(draft)));
+    if (!sent.size) return;
+    const { changes, keyFor } = orderOf(sent, (place) => this.#versions(place));
+    const results = await this.#send(changes);
+    if (results) await this.#settle(sent, results, keyFor);
+  }
+
+  /** Deletes the object of a page at once. Gives the reason if that was not possible. */
+  async remove(place: Place): Promise<string | undefined> {
+    const { plugin, page, object } = place;
+    if (object === undefined) return undefined;
+    const remove = { versions: this.#versions(place) };
+    const results = await this.#send([{ plugin, page, object, remove }]);
+    const [result] = results ?? [];
+    const problem = this.#state.outcome?.problems[0]?.text;
+    this.#set({ outcome: undefined });
+    if (!result) return problem ?? 'Your server did not answer.';
+    if (result.result !== 'saved' && result.result !== 'in-force') {
+      void this.load(place);
+      return result.text ?? 'Somebody has just changed it. Look at it again first.';
+    }
+    const prefix = `${keyOf(place)}\n`;
+    const drafts = [...this.#state.drafts].filter(([key]) => !key.startsWith(prefix));
+    this.#set({ drafts: new Map(drafts) });
+    void this.#start();
+    return undefined;
+  }
+
+  #versions(place: Place): Readonly<Record<string, string>> {
+    const values = this.#state.values[keyOf(place)] ?? new Map<string, Stamped>();
+    return Object.fromEntries(
+      [...values].flatMap(([path, { version }]) => (version ? [[path, version]] : [])),
+    );
+  }
+
+  async #send(changes: Parameters<Connection['save']>[0]) {
+    if (this.#state.saving) return undefined;
     this.#set({ saving: { step: 'checking' }, outcome: undefined });
     try {
-      const results = await this.connection.save(changes, (saving) => this.#set({ saving }));
-      this.#settle(new Map(sent), results);
+      return await this.connection.save(changes, (saving) => this.#set({ saving }));
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
-      this.#set({
-        outcome: {
-          saved: [],
-          waiting: [],
-          problems: [{ title: 'Not saved', text: error.message }],
-        },
-      });
+      const problems = [{ title: 'Not saved', text: error.message }];
+      this.#set({ outcome: { saved: [], waiting: [], problems } });
+      return undefined;
     } finally {
       this.#set({ saving: undefined });
     }
   }
 
-  #settle(sent: ReadonlyMap<string, Draft>, results: readonly SaveResult[]): void {
-    const drafts = new Map(this.#state.drafts);
+  async #settle(
+    sent: Drafts,
+    results: readonly SaveResult[],
+    keyFor: ReturnType<typeof orderOf>['keyFor'],
+  ): Promise<void> {
     const outcome = { saved: [], problems: [], waiting: [] } as {
       saved: string[];
       problems: { title: string; text: string }[];
       waiting: { title: string; text: string }[];
     };
-    for (const { plugin, result, text = '', at = {} } of results) {
+    const done = new Set<string>();
+    const refused = new Map<string, string>();
+    for (const { plugin, result, text = '', at } of results) {
       const title = this.title(plugin);
       if (result === 'saved') outcome.saved.push(title);
       else if (result === 'in-force') outcome.waiting.push({ title, text });
-      else outcome.problems.push({ title, text });
-      for (const [key, draft] of sent) {
-        const present = drafts.get(key);
-        if (draft.place.plugin !== plugin || !present) continue;
-        if (result === 'saved' || result === 'in-force') {
-          // Somebody may have typed on while it was saved.
-          if (same(present.value, draft.value)) drafts.delete(key);
-          else drafts.set(key, { ...present, was: draft.value, version: this.#version(draft) });
-        } else if (at[key]) drafts.set(key, { ...present, refused: at[key] });
+      else {
+        const known = {
+          conflict: 'Somebody else has changed the same value.',
+          unknown: 'It is not certain whether this was saved. Look at the values again.',
+          refused: 'The plugin did not take it.',
+        }[result];
+        outcome.problems.push({ title, text: text || known });
+      }
+      if (result === 'saved' || result === 'in-force') done.add(plugin);
+      for (const { change, path, text: reason, now } of at) {
+        const key = keyFor(change, path);
+        const draft = key === undefined ? undefined : sent.get(key);
+        if (key === undefined || !draft) continue;
+        if (now) this.#take(draft.place, new Map([[draft.field.path, now]]));
+        if (reason) refused.set(key, reason);
       }
     }
-    this.#set({ drafts, outcome });
-    if (outcome.saved.length || outcome.waiting.length) {
-      void this.connection.start().then(
-        (start) => this.#set({ start }),
-        () => undefined,
-      );
-    }
-  }
 
-  #version({ place, field, version }: Draft): string {
-    return this.#state.values[keyOf(place)]?.[field.path]?.version ?? version;
+    // Somebody may have typed on while it was saved.
+    const typed = new Set(
+      [...sent]
+        .filter(([key, { value }]) => {
+          const present = this.#state.drafts.get(key);
+          return present && !same(present.value, value);
+        })
+        .map(([key]) => key),
+    );
+    // What was saved, and what is not certain, is looked at again, so that the truth is shown.
+    const ask = new Map(
+      [...sent.values()]
+        .filter(({ place: { plugin } }) => {
+          const result = results.find((one) => one.plugin === plugin)?.result;
+          return done.has(plugin) || result === 'unknown';
+        })
+        .map(({ home }) => [keyOf(home), home]),
+    );
+    const loaded = new Set<string>();
+    await Promise.all(
+      [...ask].map(async ([key, home]) => (await this.load(home)) && loaded.add(key)),
+    );
+
+    const drafts = new Map(this.#state.drafts);
+    const values = { ...this.#state.values };
+    for (const [key, draft] of sent) {
+      const present = drafts.get(key);
+      const { place, field } = draft;
+      const reason = refused.get(key);
+      if (reason && present) drafts.set(key, { ...present, refused: reason });
+      if (!done.has(place.plugin)) continue;
+      if (!loaded.has(keyOf(draft.home)) && !field.path.startsWith('@')) {
+        // The connection is gone again: what was saved is what is there.
+        const known = values[keyOf(place)] ?? new Map<string, Stamped>();
+        const saved = { ...known.get(field.path), value: draft.value, version: '' };
+        values[keyOf(place)] = new Map([...known, [field.path, saved]]);
+      }
+      if (!present) continue;
+      if (!typed.has(key)) drafts.delete(key);
+      else if (!kindOf(field)?.join) {
+        const now = values[keyOf(place)]?.get(field.path);
+        const [was, version] = [now?.value ?? draft.value, now?.version ?? ''];
+        drafts.set(key, { ...present, was, version });
+      }
+    }
+    this.#set({ drafts, values, outcome });
+    if (done.size) {
+      void this.#start();
+      if (this.#state.log) void this.loadLog();
+    }
   }
 
   title(plugin: string): string {
@@ -481,43 +697,40 @@ export class Panel {
   }
 }
 
-/** Joins a change with a new present value, where both can hold. */
-function join({ field, was, value }: Draft, now: Value): Value | undefined {
-  if (field.kind === 'order') return rebase(arrangement(was), arrangement(value), arrangement(now));
-  if (field.kind !== 'people') return undefined;
-  const [old, wanted, present] = [texts(was), texts(value), texts(now)];
-  return [
-    ...present.filter((id) => wanted.includes(id) || !old.includes(id)),
-    ...wanted.filter((id) => !old.includes(id) && !present.includes(id)),
-  ];
+const isSame = (a: Entry, b: Entry): boolean =>
+  a.draft === b.draft &&
+  a.title === b.title &&
+  a.was === b.was &&
+  a.now === b.now &&
+  a.issue === b.issue &&
+  a.text === b.text &&
+  a.theirs === b.theirs;
+
+const known = new WeakMap<object, ReadonlyMap<string, Field>>();
+
+/** All fields of a page, or of one object of it, by their path. */
+export function fieldsOf({ page }: PageAnswer, { object }: Place): ReadonlyMap<string, Field> {
+  const part = object === undefined ? page : (page.object ?? page);
+  const before = known.get(part);
+  if (before) return before;
+  const all = new Map<string, Field>();
+  const collect = (list: readonly Item[]) => {
+    for (const item of list) {
+      if (isField(item)) all.set(item.path, item);
+      else collect(blockKinds.get(item.kind)?.items?.(item) ?? []);
+    }
+  };
+  collect([...part.items, ...part.aside]);
+  known.set(part, all);
+  return all;
 }
 
-function missingRight({ description, can }: PageAnswer, { field }: Draft): string | undefined {
-  const verb = { [NEW]: 'make', [REMOVED]: 'remove' }[field.path] ?? 'edit';
-  const fields = [...description.blocks, ...(description.aside ?? [])].flatMap((block) =>
-    'fields' in block ? block.fields : [],
-  );
-  const missing = fields.find(({ path }) => path === field.path)?.missing;
-  if (missing) return `You may not change this any more. Missing right: ${missing}`;
-  return can.some((one) => one === verb) ? undefined : 'You may not change this any more.';
-}
-
-function changed(a: ReadonlyMap<string, Draft>, b: ReadonlyMap<string, Draft>): boolean {
-  return a.size !== b.size || [...a].some(([key, draft]) => b.get(key) !== draft);
-}
-
-function writeDrafts(drafts: ReadonlyMap<string, Draft>): string | null {
-  const list = [...drafts].filter(([, { field }]) => field.kind !== 'secret');
-  return list.length ? JSON.stringify(list) : null;
-}
-
-function readDrafts(text: string | null): ReadonlyMap<string, Draft> {
-  if (text === null) return new Map();
-  try {
-    return new Map(JSON.parse(text) as [string, Draft][]);
-  } catch {
-    return new Map();
-  }
+function whyLocked({ can }: PageAnswer, field: Field): string | undefined {
+  if (field.missing) return `You may not change this any more. Missing right: ${field.missing}`;
+  if (field.mark === 'locked') return 'This can only be changed in its file.';
+  if (field.kind === 'unknown') return 'This needs a newer SoulPanel site.';
+  const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : 'edit';
+  return can.has(verb) ? undefined : 'You may not change this any more.';
 }
 
 export const PanelContext = createContext<Panel | null>(null);
@@ -539,5 +752,13 @@ export function useEntries(): readonly Entry[] {
   return useSyncExternalStore(
     panel.subscribe,
     useCallback(() => panel.entries(), [panel]),
+  );
+}
+
+export function useEntry(key: string): Entry | undefined {
+  const panel = usePanel();
+  return useSyncExternalStore(
+    panel.subscribe,
+    useCallback(() => panel.entries().find((entry) => entry.key === key), [panel, key]),
   );
 }
