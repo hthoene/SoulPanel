@@ -1,3 +1,4 @@
+import type { Moved } from './by-hand.ts';
 import { kindOf } from './fields/register.ts';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
 import { placements } from './order.ts';
@@ -22,6 +23,8 @@ export type Draft = {
   readonly value: Value;
   /** Of ids that are new in the value. */
   readonly names?: Names;
+  /** Set if it came from moving an object in its table, instead of typing. */
+  readonly move?: Moved;
   /** Why the owner did not take it. */
   readonly refused?: string;
   /** Why there is no such field any more. */
@@ -37,7 +40,7 @@ export function writeDrafts(drafts: Drafts): Fields | null {
   const list = [...drafts.values()].filter(({ field }) => !kindOf(field)?.secret);
   if (!list.length) return null;
   return {
-    drafts: list.map(({ place, home, where, field, was, version, value, names }) => ({
+    drafts: list.map(({ place, home, where, field, was, version, value, names, move }) => ({
       place: placeFields(place),
       home: placeFields(home),
       where,
@@ -46,6 +49,7 @@ export function writeDrafts(drafts: Drafts): Fields | null {
       version,
       value,
       ...(names && { names: Object.fromEntries(names) }),
+      ...(move && { move }),
     })),
   };
 }
@@ -69,10 +73,17 @@ export function readDrafts(kept: Fields): Drafts {
         version: text(one, 'version') ?? NOT_THERE,
         value: at(one, 'value') ?? null,
         ...(names.length > 0 && { names: new Map(names) }),
+        ...given({ move: readMove(map(one, 'move')) }),
       };
       return [[keyOf(stands, item.path), draft]];
     }),
   );
+}
+
+function readMove(kept: Fields | undefined): Moved | undefined {
+  const kind = (['moved', 'group', 'shifted'] as const).find((one) => one === kept?.kind);
+  if (!kept || !kind) return undefined;
+  return { kind, was: text(kept, 'was') ?? '', now: text(kept, 'now') ?? '' };
 }
 
 /** Changes as they are sent, and which draft each of them came from. */

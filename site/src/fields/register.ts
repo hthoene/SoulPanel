@@ -2,6 +2,7 @@ import type { Field, Names, Value } from '../protocol.ts';
 import { at } from '../read/parts.ts';
 import { same, textOf } from '../values.ts';
 import type { Fields } from '../wire/news.ts';
+import { area } from './area.tsx';
 import { choice, choices, threeWay } from './choice.tsx';
 import type { FieldKind } from './kind.ts';
 import { number } from './number.tsx';
@@ -17,6 +18,7 @@ const editors: ReadonlyMap<string, FieldKind> = new Map([
   ['choice', choice],
   ['choices', choices],
   ['people', people],
+  ['area', area],
   ['text', text],
   ['secret', secret],
   ['three-way', threeWay],
@@ -27,7 +29,7 @@ const editors: ReadonlyMap<string, FieldKind> = new Map([
 ]);
 
 /** For a plain `field`: the first of these that knows the shape of the value. */
-const BY_SHAPE = ['switch', 'number', 'choice', 'choices', 'people', 'text'];
+const BY_SHAPE = ['switch', 'number', 'choice', 'choices', 'people', 'area', 'text'];
 
 /** Kinds of blocks that ask for an editor. Its `null` means that the shape does not fit it. */
 const HINTS: ReadonlyMap<string, string> = new Map([

@@ -17,7 +17,8 @@
     max-inline-size: 24rem;
   }
 
-  & > select {
+  /* Firefox gets a button instead of the select. */
+  & > .s2g-select {
     flex: 0 1 auto;
     inline-size: auto;
   }
@@ -94,8 +95,10 @@
     display: none;
   }
 
-  .sp-narrow {
+  .sp-narrow,
+  .sp-unsaved {
     display: block;
+    margin-inline-start: 0;
   }
 }
 
@@ -424,4 +427,66 @@
 
 .sp-rows > thead > tr > th::first-letter {
   text-transform: uppercase;
+}
+
+/* ---- Sorting by several values, and an order people give */
+
+.sp-sort-place {
+  margin-inline-start: var(--s2g-space-1);
+  color: var(--s2g-text-secondary);
+  font-size: var(--s2g-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-moving {
+  min-block-size: 1.5rem;
+}
+
+.sp-by-hand.s2g-data-table {
+  & > :is(thead, tbody) > tr > :is(.sp-grip-cell, .sp-menu-cell) {
+    /* Above the link that fills the row. */
+    position: relative;
+    z-index: 1;
+    inline-size: var(--s2g-control-height);
+    min-inline-size: 0;
+    padding: 0;
+  }
+
+  & > tbody > tr > * {
+    vertical-align: middle;
+  }
+
+  & > tbody > tr[data-dragged] {
+    opacity: 0.45;
+  }
+
+  & > tbody > tr[data-drop='after'] > * {
+    box-shadow: inset 0 -3px var(--s2g-accent-text);
+  }
+
+  & > tbody > tr[data-drop='before'] > * {
+    box-shadow: inset 0 3px var(--s2g-accent-text);
+  }
+
+  & > tbody[data-dragging] {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  & .sp-grip[aria-disabled] {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.sp-group-row.sp-group-row > th {
+  padding-block: var(--s2g-space-4) var(--s2g-space-2);
+  font-weight: var(--s2g-weight-semibold);
+
+  & > span {
+    margin-inline-start: var(--s2g-space-3);
+    color: var(--s2g-text-secondary);
+    font-size: var(--s2g-font-size-sm);
+    font-weight: var(--s2g-weight-normal);
+  }
 }

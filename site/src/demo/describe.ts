@@ -14,7 +14,7 @@ export type Sketch = {
   readonly counts?: 'restart';
   readonly default?: Cbor;
 } & (
-  | { readonly kind: 'switch' | 'three-way' | 'people' | 'secret' | 'id' }
+  | { readonly kind: 'switch' | 'three-way' | 'people' | 'secret' | 'id' | 'area' }
   | {
       readonly kind: 'number';
       readonly from: number;
@@ -52,6 +52,8 @@ function shapeOf(sketch: Sketch): Fields {
       return { kind: 'text', least: 8, most: 256 };
     case 'id':
       return { kind: 'id', registry: 'item' };
+    case 'area':
+      return { kind: 'area' };
     case 'people':
       return { kind: 'list', of: { kind: 'player', groups: true } };
     case 'choice':

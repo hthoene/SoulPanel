@@ -18,7 +18,7 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `log` | `count` | `log: [{id, at, text, detail?}]`, newest first |
 | `page` | place, `have?`: hash of a description the browser has kept | section 3. From then on the browser is told about changes there |
 | `leave` | place | none: nobody looks at that page any more |
-| `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: {by, down}` | rows (section 4) |
+| `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
 | `options` | place, `path`, `text` | `options: [choice]`, up to 50 |
 | `find` | `text` | `hits: [{place, title, group, path?, help?}]`; only with the ability `find-1` |
 | `save` | `id`, `changes` | section 5 |
@@ -83,7 +83,8 @@ Times (`at`) are seconds since 1970.
 |---|---|---|
 | `yes-no` | switch | yes or no |
 | `whole {from?, to?}`, `decimal {from?, to?, decimals?}` | number | number |
-| `text {least?, most?}`, `id {registry?}`, `world`, `color`, `checked` | line of text; with `options` a choice | text |
+| `text {least?, most?, markup?}`, `id {registry?}`, `world`, `color`, `checked` | line of text; with `options` a choice | text |
+| `area` | a box: the world and two corners. A polygon: the world, two heights and its corners. Any other is shown and stays, unless somebody sets a box instead | text, as `cuboid <world> x,y,z x,y,z` or `poly2d <world> min-y max-y x,z x,z x,z …` |
 | `word {words: [choice]}` | choice | text |
 | `player` | with `options` a choice | id; its name stands in `names` |
 | `list {of: word}`, or of one of the texts above with `options` | several choices | texts |
@@ -96,9 +97,11 @@ A **choice** is `{value, title?, help?}`. Other kinds of a field are only hints:
 |---|---|
 | `section` | `blocks` |
 | `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
-| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column; only `word` and `yes-no` can be chosen. `narrow`: the column stays on a narrow screen. `edit` is not used yet |
+| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column; only `word` and `yes-no` can be chosen. `narrow`: the column stays on a narrow screen. `edit` is not used yet. For `order` see below |
 | `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
 | `map` | `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
+
+**An order people give:** with `order` the objects can be moved by hand, by mouse, finger and keys. `path` is their number, the lowest first; with `within` each value there is a group with an order of its own. The list without `sort` comes in that order, and every row brings the cells of both paths **with their versions**, whether they are columns or not. Without them, or if the person may not change one of them, nothing can be moved. The site fetches all objects for it, up to 500. A move is an ordinary `set` (or `unset`) of these values: what was moved gets a number between its neighbours, and only if none is left some of those around it get new ones. A move that needs more than 100 of them is refused. With `options` the field of `within` names its groups, also empty ones.
 
 `text`, `notice`, `facts`, `link` and `button` of the interface are not drawn yet; the site names them as something for a newer one. A page has at most 400 parts in 8 levels.
 
@@ -116,7 +119,7 @@ A **choice** is `{value, title?, help?}`. Other kinds of a field are only hints:
 
 ## 4. Rows
 
-`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], total?, all?, more?}`. `paths` names the cells once. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row, `version` (of the whole object) where it can be removed there. Cells without versions are only shown.
+`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], total?, all?, more?}`. `paths` names the cells once. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row or make up an [order](#3-a-page), `version` (of the whole object) where it can be removed there. Cells without versions are only shown.
 
 ## 5. Saving
 

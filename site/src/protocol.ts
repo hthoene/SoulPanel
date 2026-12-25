@@ -174,11 +174,13 @@ export type PageAnswer = {
   readonly rows: ReadonlyMap<string, Rows>;
 };
 
+export type Sort = { readonly path: string; readonly down: boolean };
+
 export type Query = {
   readonly search: string;
   readonly where: Readonly<Record<string, Value>>;
-  readonly sort: string;
-  readonly descending: boolean;
+  /** By the first one, what is equal there by the next one. Empty: as the owner lists them. */
+  readonly sort: readonly Sort[];
   /** Counted from 1. */
   readonly page: number;
   readonly size: number;

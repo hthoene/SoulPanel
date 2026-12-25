@@ -23,7 +23,13 @@ test('messages_of_a_large_server_stay_small', async () => {
   assert.ok(values <= 2 * KB, `50 values: ${values}`);
   assert.ok(whole - values <= 8 * KB, `description of 50 settings: ${whole - values}`);
 
-  const query = { search: '', where: {}, sort: 'price', descending: true, page: 1, size: 100 };
+  const query = {
+    search: '',
+    where: {},
+    sort: [{ path: 'price', down: true }],
+    page: 1,
+    size: 100,
+  };
   const rows = await session.list({ plugin: 'chat', page: 'entries' }, 'entries', query, signal);
   assert.equal(rows.rows.length, 100);
   assert.ok(last('list') <= 10 * KB, `100 rows: ${last('list')}`);

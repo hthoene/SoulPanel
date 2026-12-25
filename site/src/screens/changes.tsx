@@ -35,6 +35,17 @@ export function changesAsText(entries: readonly Entry[]): string {
     .join('\n');
 }
 
+/** Numbers nobody asked for, but which change as well. */
+function Shifted({ count }: { readonly count: number }) {
+  if (!count) return null;
+  return (
+    <p className="sp-help">
+      {count === 1 ? 'One more gets' : `${count} more get`} another number to make room.{' '}
+      {count === 1 ? 'It stays' : 'They stay'} in the same order.
+    </p>
+  );
+}
+
 /** Old and new values, grouped by plugin and place. */
 export function ChangeList({
   entries,
@@ -73,6 +84,7 @@ export function ChangeList({
               </ul>
             </div>
           ))}
+          <Shifted count={panel.shifted(plugin)} />
         </section>
       ))}
     </div>
