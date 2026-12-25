@@ -487,7 +487,7 @@ class Safety(Trial):
         text = json.dumps(page.values())
         self.check("the secret does not come", "sesame" not in text and '"set": true' in text, text)
         refuses("nor by a list", "refused|not-found", page.asks("list", plugin="shop", page="settings", block="all", **{"from": 0, "count": 9}))
-        refuses("nor by sorting", "refused|not-found", page.asks("list", plugin="shop", page="animals", block="all", sort={"by": "door.password"}, **{"from": 0, "count": 9}))
+        refuses("nor by sorting", "refused|not-found", page.asks("list", plugin="shop", page="animals", block="all", sort=[{"path": "door.password"}], **{"from": 0, "count": 9}))
         extra = page.saves(change(13, price, by="somebody", power=False))
         self.check("an extra field beside a change is not passed over", results(extra) == "not-understood", extra)
 
@@ -873,7 +873,7 @@ def main(names):
             safety.run(getattr(safety, name))
         except SystemExit as error:
             failed.append(f"{name}: {error}")
-    sys.exit("\n".join(failed))
+    sys.exit("\n".join(failed) or 0)
 
 
 if __name__ == "__main__":
