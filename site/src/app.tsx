@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
+import { loadAhead } from './blocks/register.ts';
 import { type Panel, PanelContext, usePart } from './panel.ts';
-import { CodeScreen, EndScreen } from './screens/door.tsx';
+import { CodeScreen, ConnectingScreen, EndScreen, NoLinkScreen } from './screens/door.tsx';
 import { Frame } from './screens/frame.tsx';
 
 export function App({ panel }: { readonly panel: Panel }) {
@@ -13,21 +14,31 @@ export function App({ panel }: { readonly panel: Panel }) {
 
 function Screen() {
   const phase = usePart((state) => state.phase);
-  const unsaved = usePart((state) => state.drafts.size > 0);
+  // Kept changes come back by themselves. Only what this browser does not keep is worth a question.
+  const isAtRisk = usePart((state) => state.drafts.size > 0 && !state.kept);
 
   useEffect(() => {
-    if (!unsaved || phase.phase === 'code') return;
+    if (!isAtRisk) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
     addEventListener('beforeunload', ask);
     return () => removeEventListener('beforeunload', ask);
-  }, [unsaved, phase]);
+  }, [isAtRisk]);
+
+  const isExpected = phase.phase === 'code' || phase.phase === 'open';
+  useEffect(() => {
+    if (isExpected) loadAhead();
+  }, [isExpected]);
 
   switch (phase.phase) {
+    case 'no-link':
+      return <NoLinkScreen damaged={phase.damaged} />;
+    case 'connecting':
+      return <ConnectingScreen again={phase.again} />;
     case 'code':
       return <CodeScreen code={phase.code} />;
     case 'open':
       return <Frame />;
-    default:
+    case 'ended':
       return <EndScreen reason={phase.reason} />;
   }
 }

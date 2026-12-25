@@ -1,6 +1,6 @@
 # SoulPanel: architecture plan
 
-Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3) and the service (PA4, section 9.1).
+Basis: the [behaviour specification](specification.md) of SoulPanel ("the specification"). State: 2026-12-25; Soulshale `dev` at `65939923e`, SoulKit `a892447`. Code and documentation were read; **nothing has been built or tried,** except the protocol between browser and game server (PA1, section 3), the service (PA4, section 9.1) and the frame of the website (PA6, section 9.2).
 
 | Mark | Meaning |
 |---|---|
@@ -125,16 +125,16 @@ Draft 0.1. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs
 | Function | Request | Answer |
 |---|---|---|
 | `describe` | | `can`, `limits`, `pages`: id, title, symbol, group, kind, hash, verbs, mark |
-| `page` | `page` | `blocks` (4.2); of a page with objects also `object`, the blocks of one of them |
-| `read` | `page`, `object?`, `paths?`, `after?` | `values` (4.3), `version?` of the whole object, `next?` |
-| `list` | `page`, `count?`, `after?`, `search?`, `where?`, `sort?`, `paths?` | `rows`, each with `object` and the same `values` as `read`; `next?`, `total?` |
+| `page` | `page` | `blocks` (4.2); of a page with objects also `object`, the blocks of one of them, and `removal`, what removing one means |
+| `read` | `page`, `object?`, `paths?`, `after?` | `values` (4.3), `version?` of the whole object, `title?`, `help?`, `next?` |
+| `list` | `page`, `count?`, `after?`, `skip?` (with the ability `jump-1`), `search?`, `where?`, `sort?`, `paths?` | `rows`, each with `object` and the same `values` as `read`; `next?`, `total?`, `more?` |
 | `options` | `page`, `object?`, `path`, `text?`, `with?` (other values), `count?` | words with names |
 | `check` | as `apply` | `checked`, or a refusal or question as `apply` would give it; nothing happens |
 | `apply` | `id`, `changes`, `asked?` | 4.4 |
 | `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?` |
 | `do` | `id`, `page`, `object?`, `button`, `values?`, `asked?` | as `apply`; `done` holds values, a text, a link or blocks |
 
-Only `describe`, `page`, `read` and `apply` are needed for a settings page, and `order` if something is saved later than it is answered. A function that is there can be used: the list of the interface says so, nobody repeats it. Files (`file`, in pieces) come with PA16 and order by dragging (`move`) with the first page that needs it, each as an addition of the kind 6.1 describes. Event: `<plugin id>:panel-changed` with `page`, `object?`, `paths?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens. Without `paths` anything on the page may be different.
+Only `describe`, `page`, `read` and `apply` are needed for a settings page, and `order` if something is saved later than it is answered. A function that is there can be used: the list of the interface says so, nobody repeats it. Files (`file`, in pieces) come with PA16 and order by dragging (`move {from, group, behind}`: where the object was and what it goes behind, not a version, so that two people can sort at the same time) with the first page that needs it, each as an addition of the kind 6.1 describes. Event: `<plugin id>:panel-changed` with `page`, `object?`, `paths?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens. Without `paths` anything on the page may be different.
 
 **Every request can have hints:** fields that begin with `_`. Whoever does not know a hint passes over it, so a hint never makes a request narrower or stricter.
 
@@ -153,12 +153,13 @@ field: + { path, shape, default?, counts?, unit?, none?, secret?, optional? }
 shape: { kind, else?, …of this kind }
 ```
 
-`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from, to}`, `decimal {from, to}`, `text {least, most}`, `word {words}`, `list {of, most}`, `record {fields}`, `map {of, most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. So SoulPanel can check a value whose block it does not know, and a site can show it: a block of any kind that has `path` and `shape` can be drawn as a plain `field`. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the text of the file and asks the owner with `check`. `none: <value>` is the value that means "none".
+`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from, to}`, `decimal {from, to, decimals}`, `text {least, most}`, `word {words}`, `list {of, most}`, `record {fields}`, `map {of, most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. So SoulPanel can check a value whose block it does not know, and a site can show it: a block of any kind that has `path` and `shape` can be drawn as a plain `field`. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the text of the file and asks the owner with `check`. `none: <value>` is the value that means "none". **No patterns for texts:** a pattern from a plugin could keep the browser busy for minutes, so the owner checks letters. `path` alone names a field: the key in the file, for ever.
 
 - **A shape can have an `else`, too:** a simpler shape that every value of it also fits. A side that does not know the new one works with the simpler one, and the owner checks as always.
 - **`secret` stands beside a shape,** so that a new password can still be checked for its length, and only at a value with a path of its own. Inside a list, record or map nobody could say later whose secret an entry without one was.
 - **What makes something stricter than the marks of the first version** goes into `needs-to-see` or `needs-to-change`: lists of words, each of which the reader has to know. With an unknown word the block is not there, or cannot be changed. In 0.1 there is no such word; the place for them is.
 - **A link is always fields,** `{ plugin?, page, object?, block? }`, never one text: names of objects can contain every sign.
+- **`when`** is `{field, is}`, `{not}`, `{all}` or `{any}`. A condition nobody knows hides nothing.
 
 ### 4.3 Values
 
@@ -194,8 +195,8 @@ An answer to `apply`, `do` or `check` has exactly one of these fields, and that 
 |---|---|
 | `refused: "<word>"`, `text`, `at?` | nothing changed. `at` names each place: `change`, `path?`, `text?`, and for a conflict `value`, `version`, `by?` |
 | `ask: "confirm"`, `text` | nothing changed; the plugin wants a person's yes. Repeated with `asked`. Another word: nothing changed, and it cannot be answered here |
-| `order: "<id>"` | takes longer; `order` tells how far it is |
-| `done: [ { page, object?, values, before } ]`, `saved` | in force. `saved: false`: `order` with the same `id` says when it is on the disk (`end: "done"`) or why not (`text` without `end`: it goes on trying) |
+| `order: "<id>"` | takes longer, or was asked on a tick and has to touch files; `order` tells how far it is. `check` on a tick may answer `busy` |
+| `done: [ { page, object?, values, before } ]`, `saved` | in force. `saved: false`: `order` with the same `id` says when it is on the disk (`end: "done"`) or why not (`text` without `end`: it goes on trying). Other ends: `unsaved`, in force and nobody tries any more; `refused`; `failed`, a part may have happened |
 | `checked: [ … ]` | only from `check`: it would work, and when it would count |
 | **none of them** | **as `Unclear`:** it may have happened. Never repeat; ask `order`, or read and compare |
 
@@ -213,8 +214,8 @@ A number both sides rely on could never be raised without breaking one of them. 
 
 | | | |
 |---|---|---|
-| **For ever** | names of pages, blocks, buttons, abilities, words, `id`, versions 1 to 64 letters; paths, objects, places to go on (`next`) up to 256; 32 levels, which the server sets | large enough on purpose: a version can be a UUID or a whole SHA-256 |
-| **At least** | everybody takes 64 pages, 400 blocks and 256 KiB for a page, 8 levels of blocks, 100 changes and 256 KiB in a request, 100 rows, 50 options | whoever takes more says so: the owner in `limits` of `describe`, the asking side in `_limits`. A number that is not named is the one here |
+| **For ever** | names of pages, buttons, abilities, words, `id`, versions 1 to 64 letters; paths, ids of blocks, objects, places to go on (`next`) up to 256; blocks and shapes at most 8 deep | large enough on purpose: a version can be a UUID or a whole SHA-256 |
+| **At least** | everybody takes 64 pages, 400 blocks and 256 KiB for a page, 100 changes and 256 KiB in a request, 100 rows, 50 options | whoever takes more says so: the owner in `limits` of `describe`, the asking side in `_limits`. A number that is not named is the one here |
 
 A chain of `else` has no length of its own: it counts to the levels.
 
@@ -226,22 +227,26 @@ CBOR, the same encoding as between plugins, so nothing is converted on the game 
 
 ### 5.2 Questions
 
+Every message with its fields: [messages.md](messages.md). In short:
+
 | Browser asks | Goes to |
 |---|---|
 | `start` | short list: answers of all `describe`, reduced to what the person may see |
-| `page {plugin, page, have: hash}` | description if the hash differs, and values or first rows in the same answer |
+| `page {plugin, page, object?, have: hash}` | description if the hash differs, and values and first rows in the same answer. All objects of a page share one description |
+| `leave` | nobody looks at that page any more, so its news stop |
 | `list`, `options`, `check`, `save`, `do`, `file` | the owner, after rights and limits |
+| `saved {id}` | what became of a save whose answer was lost |
 | `find {text}` | search in SoulPanel (specification 18.5) |
 | `drop {question}` | an answer nobody wants any more |
 | `proposals`, `log`, `undo`, `work` | SoulPanel |
 
 A session says once, in `start`, what it can (`_can`) and takes (`_limits`), since here both sides remember it; otherwise section 6 holds for these messages as well.
 
-News from the server: `changed` (fields with new values, only for open pages), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
+News from the server: `changed` (fields with new values, only for open pages), `rows`, `gone`, `work` (steps of a save), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
 
 - **The page description is reduced on the server,** before its hash is made: what somebody may not see is not in it.
 - **The hash** is made of the reduced description and the language. The key for the browser's store comes from SoulPanel's own secret, the browser's key and the person; it is sent after the code (specification 18.2).
-- A save goes out **once** with a number the browser makes up; after reconnecting it asks for that number.
+- A save goes out **once** with a number the browser makes up; after reconnecting it asks for that number. `not-found` means that it never arrived.
 
 ### 5.3 What follows from speed
 
@@ -267,7 +272,7 @@ The same promise as Soulshale's plugin ABI 1 and our `docs/tools.md` 1.x. It hol
 | **R6** | An identifier is for ever: page, path, button, word. Shown names may change any time | list of identifiers of each plugin in its repository, compared in the check |
 | **R7** | A 2.0 would be a second interface, `<plugin id>:panel` in version 2 beside 1, which `soulshale.interop` allows [R]. SoulPanel reads both, for at least two years | |
 | **R8** | Whatever makes something **stricter** stands where an unknown word means no: in `needs-to-see`, `needs-to-change`, or in a field of a request that has to be understood. What is new for convenience names a simpler one in `else` | the paper trials; a test with unknown words in both lists |
-| **R9** | An owner **refuses a request with anything unknown in it** (`refused: "unknown"` with `field`) before anything happens: a field, a filter, a kind of change. Only hints, `_…`, may be passed over, and so nothing may be a hint that would do harm unread | the test kit sends each request with one unknown thing in each place |
+| **R9** | An owner **refuses a request with anything unknown in it** (`refused: "not-understood"` with `field`) before anything happens: a field, a filter, a kind of change. Only hints, `_…`, may be passed over, and so nothing may be a hint that would do harm unread | the test kit sends each request with one unknown thing in each place |
 | **R10** | No number becomes smaller, and none that is "for ever" changes (4.6) | the same comparison as R1 |
 
 R3 and R9 belong together: R3 keeps the call from being made, R9 is the net below it. A refusal and not an error, because after an error nobody is sure whether something has happened.
@@ -297,7 +302,7 @@ Each side names what it can do beyond the first version: `can: ["move-1", "file-
 | kind of block | the first that fits: its `else`, whose missing properties are those of the block itself; with `path` and `shape` a plain `field`; with `blocks` a `section`; otherwise title, help, value as text, not editable, "needs a newer site" |
 | property of a block or shape | passed over; the owner checks values in any case |
 | shape of a value | its `else`. Without one: shown as text, not editable, not checked by SoulPanel, never part of a change |
-| **shape or field within** a list, record or map | that part is shown as text and cannot be edited; its known neighbours can. **It goes back exactly as it came,** with its kind of number, also when entries are moved, copied or removed. A new entry is only offered if the unknown part has a default or may be missing |
+| **shape or field within** a list, record or map | that part is shown as text and cannot be edited; its known neighbours can. **It goes back exactly as it came,** with its kind of number, also when entries are moved, copied or removed. If in one save a record with an unknown part goes and a new one without it comes, nobody can tell whether that is a loss: it is refused, and done in two saves. A new entry is only offered if the unknown part has a default or may be missing |
 | kind of page | its name, "needs a newer site" |
 | mark | `power` |
 | word in `needs-to-see` | not there, as without the right |
@@ -431,20 +436,20 @@ Open saves stand in `open.jsonl` until their end is known. At the start SoulPane
 | `soulkit::config::Rule` | reads and writes a value; what is allowed is known only inside | `shape()` with an answer for each rule we have; a rule of a plugin without one is `Shape::Checked`: shown as the text in the file, checked by `read`. Not `text`, since such a rule can want a number or a list. **Done (PA2)** |
 | `settings!` | name, type, default, rule, explanation | optional behind a rule and a semicolon, `=> Whole(-1, 9); restart unit "MB"`: `secret`, `mark(power)`, `restart`, `reload`, `title "…"`, `unit "…"`, `none(-1)`. `secret` and `mark` are independent: a secret can be locked. **Done (PA2)**; `gone` and `renewed` are used for 6.4 |
 | `Entry`, `Part` | text of the present value for the file | the same with shape and marks, for page and reference; restart also appears in the generated reference and above the setting in the file. `Entry::value` is for the file and has a secret; a page takes `Entry::shown`. **Done (PA2)** |
-| `Current::change` | writes the file, then sets the live state; keeps comments; refuses a file somebody changes just now | `Current::compare()`: which values in the file differ from the live ones, for "not loaded yet". **Done (PA2).** `Current::apply(changes)`: path and value instead of a closure, versions, all or nothing. **In PA3:** a version is made of the CBOR of a value and lives in `soulkit-server`, `soulkit` knows neither; so `soulkit` gets the step under the lock, with a check the caller passes in, and `soulkit-server` compares the versions there |
+| `Current::change` | writes the file, then sets the live state; keeps comments; refuses a file somebody changes just now | `Current::compare()`: which values in the file differ from the live ones, for "not loaded yet". **Done (PA2).** `Current::apply(changes)`: path and value instead of a closure, versions, all or nothing. **Done (PA3):** a version is made of the CBOR of a value and lives in `soulkit-server`, `soulkit` knows neither; so `soulkit` gets the step under the lock, with a check the caller passes in, and `soulkit-server` compares the versions there |
 | `Current` and restart | a value counts at once for whoever asks | keeps "live" and "stored" apart for settings marked `restart`; `waiting()` names them without touching the file, and `reload` tells them. **Done (PA2)** |
-| `Named` | sections with free names over a base | `make`, `remove`, `from: above` |
-| `soulkit-api::panel` | | types, `describe` by builder, checks of 6.1, `Reader` for SoulPanel and SoulMCP |
-| `soulkit-server::panel` | | `Settings` page from `Current`; `Objects` trait (`list`, `get`, `apply`); numbers of orders; the two answers with `Soon`; files (temporary folder, names, limits); event |
-| `Soon` | saves some time after a change | tells when something asked for is on the disk (`after`), and `hurry` for a waiting person |
-| `soulkit-api::panel::testing` | | the test kit (specification 8.9) |
+| `Named` | sections with free names over a base | `make`, `remove`, `from: above`: with the plugins that need them (PA8, PA9) |
+| `soulkit-api::panel` | | types, `describe` by builder, checks of 6.1, `Reader` for SoulPanel and SoulMCP. **Done (PA3)** |
+| `soulkit-server::panel` | | `Settings` page from `Current`; `Objects` trait (`list`, `get`, `apply`); numbers of orders; the two answers with `Soon`; event. **Done (PA3).** Files (temporary folder, names, limits) come with PA16 |
+| `Soon` | saves some time after a change | tells when something asked for is on the disk (`after`), and `hurry` for a waiting person. **Done (PA3)** |
+| `soulkit-api::panel::testing` | | the test kit (specification 8.9), `Trial`; also for a plugin in Java or any other language. **Done (PA3)** |
 
 ```rust
 pub trait Objects: Send + Sync + 'static {
-    type Object: Record;                      // record! gives fields and shapes
+    type Object: Fields + Clone;              // record! gives fields and shapes
     fn list(&self, ask: &Ask) -> Found<Self::Object>;  // beside the tick, from the state in memory
     fn get(&self, id: &str) -> Option<Self::Object>;
-    fn apply(&self, step: &mut Step<Self::Object>) -> Result<(), Refused>;  // all or nothing
+    fn apply(&self, step: &mut Step<Self::Object>) -> Result<(), No>;  // all or nothing; No: refused, or a question
     fn saving(&self) -> &Soon;                // writes the state
 }
 ```
@@ -465,7 +470,12 @@ Image `ghcr.io/hthoene/soulpanel`, tagged with version; a release publishes chec
 
 ### 9.2 Website
 
-TypeScript with React and `@slop2gether/react`, built with esbuild; no router or state library. Parts: connection and sealing (`src/wire`; WebCrypto and unpacking work beside the page by themselves, so no worker is needed), store of open pages and unsaved changes, frame, **register of blocks** (one folder for each block: component, fallback, test, example), heavy blocks as files of their own.
+TypeScript with React and `@slop2gether/react`, built with esbuild; no router or state library. Parts: connection and sealing (`src/wire`; WebCrypto and unpacking work beside the page by themselves, so no worker is needed), store of open pages and unsaved changes, frame, **registers of fields and blocks** (`src/fields/register.ts`, `src/blocks/register.ts`: one file and one line for each kind; reading, drawing, showing as text, checking and joining stand together), heavy blocks as files of their own, fetched while the code is shown.
+
+**Built (PA6):** all of this with settings, objects, tables, an order by hand, a map, summary, conflicts, refusals and the search. The game server is made up (`src/demo/`), but speaks the real protocol, in the browser for trying out and in Node for tests.
+
+- **Unsaved changes** are kept sealed in IndexedDB after each change and come back after reloading, or with the next link of the same person in the same browser. **Secrets are not kept,** not even sealed: the browser asks before the page is closed instead.
+- **`check` is not used yet:** the owner checks when saving, and rules that can be told (range, length, words) are checked while typing.
 
 **Missing in the theme, built by us and offered to it:** row with origin of a value (`inherit`), preview for texts of the game, choice of block or item with properties, item grid, map of areas, dragging in trees, number with special value, position. Position and duration are put together from parts that exist.
 
@@ -486,7 +496,7 @@ The theme is at 0.1.0 and three days old: a fixed version, updates as packages o
 
 | Plugin | There [R] | Missing for the contract | Package |
 |---|---|---|---|
-| **SoulKit** | `config::change` replaces only what differs and leaves a file alone that somebody edits just now; `Current::change` checks by the rules first | `Current::apply` with versions, news when saved; shapes, marks, comparing and "restart" are there | PA3 |
+| **SoulKit** | everything of section 8 for settings and objects | files, settings with free names made and removed from a page | PA8, PA9, PA16 |
 | **SoulEdit** | `Current<Settings>`, limits as `Named` | marks of the section `inventory` and titles (the other marks, and that `engine` and the memory for clipboards wait for a restart, come with PA2); `State::reload` also renews limits of clipboards, so a change must take the same way | PA8 |
 | **SoulGuard**, settings | layers for each world; `AT_START` names `op-permissions`; reload swaps in everything at once | no way to change a setting but the file; settings of worlds as objects with `from: above`; marks | PA9 |
 | **SoulGuard**, regions | `regions.change`: all or nothing, up to 1,000, refusal with `index`; `regions.list` in pages; event `soulguard:region-fields` with `by`; edits of `regions.yml` by hand become `regions.conflict.yml` instead of being overwritten | **no version: two people overwrite each other without notice**; the refusal does not name the field; answers before the file is written, and nobody is told when it is or that it failed; no search by name, no filter by flag, no sorting; the file's conflict is said only on the console; shape and mark for each flag, `console-command-*` as `power` | PA9 |
@@ -532,7 +542,7 @@ flowchart LR
 |---|---|---|
 | **PA1** Protocol | `soulpanel-wire`, frames, key exchange, test vectors, the page about protocol and limits for Soulshale to read | |
 | **PA2** SoulKit: shapes | `Rule::shape`, marks and `restart` in `settings!`, comparing file and live, reference; marks of SoulEdit's settings as the proof | |
-| **PA3** SoulKit: panel | `docs/panel.md` as draft, `Current::apply` with versions, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
+| **PA3** SoulKit: panel, done | `docs/panel.md` as draft, `Current::apply` with versions, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
 | **PA4** Service: built | rooms, limits, headers, container | PA1; **Soulshale has read the protocol** |
 | **PA5** Plugin | repository, sessions, link, code, saves over several plugins, `open.jsonl`, commands | PA1, PA4 |
 | **PA6** Site: frame | connection, sealed store, menu, five fields, table, save bar, conflict | PA1 |
@@ -585,7 +595,7 @@ Neither can change the other's keys, rights or marks. An agent cannot open a ses
 |---|---|
 | `soulpanel-wire` | test vectors in Rust and TypeScript; every byte changed once; repeated, left out and swapped messages; fuzzing |
 | `soulpanel-core` | table of the decision (verb × role × permission plugin × mark × kind of person); a session never gains a right, tried with random changes; what is not visible answers exactly like what does not exist |
-| `soulkit-api::panel` | test kit against a right and ten deliberately wrong plugins; `interface-lock`; recorded messages (6.7) |
+| `soulkit-api::panel` | test kit against a right plugin and one with 16 mistakes, each on its own; `interface-lock`; recorded messages (6.7) |
 | Service | every limit, foreign header of a proxy, slow clients, the memory for all; with Chromium behind Caddy and nginx (`scripts/check.sh`); 500 rooms under load (`examples/load.rs`) |
 | Site | each block in all states, keyboard, 360 px, axe; budgets G7 to G11 |
 | On a server | T4 as a script, in parts that run side by side; pairings of 6.2 with the releases kept |

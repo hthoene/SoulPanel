@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel } from '../panel.ts';
+import { isOrder } from '../fields/objects.ts';
 import { keyOf } from '../values.ts';
 
 /** Changes of one plugin and place, in the order in which they were made. */
@@ -10,14 +11,16 @@ function grouped(entries: readonly Entry[]) {
     places: [
       ...Map.groupBy(list, ({ draft }) =>
         // New and removed objects and their order belong to their page.
-        draft.field.path.startsWith('@') ? keyOf(draft.home) : keyOf(draft.place),
+        isOrder(draft.field) || draft.field.path.startsWith('@')
+          ? keyOf(draft.home)
+          : keyOf(draft.place),
       ),
     ].map(([key, changes]) => ({ key, changes })),
   }));
 }
 
 function placeName(entry: Entry): string {
-  return entry.draft.field.path === '@order' || !entry.draft.field.path.startsWith('@')
+  return isOrder(entry.draft.field) || !entry.draft.field.path.startsWith('@')
     ? entry.draft.where
     : 'Items';
 }

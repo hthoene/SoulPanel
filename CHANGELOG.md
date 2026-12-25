@@ -5,4 +5,5 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - The protocol between browser and game server, in Rust and TypeScript ([docs/protocol.md](docs/protocol.md)). Later versions can add to it without breaking it.
+- The website: opens with a link and a code, draws the pages of plugins from their descriptions, collects changes and saves them together, shows conflicts and refusals, and loses nothing that was typed ([docs/messages.md](docs/messages.md)). There is no plugin yet that it could talk to; `scripts/site.sh` shows it with a made-up one.
 - The service between browser and game server, with the website in it: one program or container, limits, orders for the operator, examples for Caddy and nginx ([docs/hosting.md](docs/hosting.md)).

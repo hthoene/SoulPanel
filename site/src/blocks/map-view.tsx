@@ -1,8 +1,11 @@
 import { Card } from '@slop2gether/react/card';
 import { DescriptionList } from '@slop2gether/react/description-list';
-import type { Shape } from '../protocol.ts';
+import { useMemo } from 'react';
+import { usePart } from '../panel.ts';
 import { addressOf } from '../route.ts';
-import type { BlockProps } from './register.tsx';
+import { keyOf } from '../values.ts';
+import type { BlockProps } from './kind.ts';
+import { type MapBlock, readContent, type Shape } from './map.ts';
 
 const WIDTH = 320;
 const HEIGHT = 200;
@@ -22,8 +25,10 @@ function lines(from: number, length: number, step: number): number[] {
 }
 
 /** The shapes of a world seen from above, north at the top, with the object of the page marked. */
-export default function Map({ block, place }: BlockProps<'map'>) {
-  const own = block.shapes.find(({ id }) => id === place.object);
+export default function MapView({ block, place }: BlockProps<MapBlock>) {
+  const value = usePart((state) => state.values[keyOf(place)]?.get(block.content)?.value);
+  const { shapes, facts } = useMemo(() => readContent(value), [value]);
+  const own = shapes.find(({ id }) => id === place.object);
   if (!own) return null;
   const size = [own.to[0] - own.from[0], own.to[1] - own.from[1]] as const;
   const scale = Math.min(WIDTH / (size[0] * 1.6), HEIGHT / (size[1] * 1.6));
@@ -38,7 +43,7 @@ export default function Map({ block, place }: BlockProps<'map'>) {
     height: Math.max((to[1] - from[1]) * scale, 3),
   });
   const area = ({ from, to }: Shape) => (to[0] - from[0]) * (to[1] - from[1]);
-  const others = block.shapes.filter((shape) => shape !== own).sort((a, b) => area(b) - area(a));
+  const others = shapes.filter((shape) => shape !== own).sort((a, b) => area(b) - area(a));
 
   const draw = (shape: Shape, className: string) => {
     const at = box(shape);
@@ -95,7 +100,7 @@ export default function Map({ block, place }: BlockProps<'map'>) {
       </svg>
       <DescriptionList
         compact
-        items={block.facts.map(({ title, text }) => ({ id: title, label: title, value: text }))}
+        items={facts.map(({ title, text }) => ({ id: title, label: title, value: text }))}
       />
     </Card>
   );

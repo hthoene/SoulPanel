@@ -1,30 +1,49 @@
+import type { Cbor } from './wire/cbor.ts';
+import type { End, Fields } from './wire/news.ts';
+
 /**
- * What the site and the game server say to each other: descriptions of pages, values with their
- * versions, changes and answers. The names follow section 4 of the architecture.
+ * What the site works with once `read/` has made it from the messages of the game server: pages,
+ * values with their versions, changes and answers. `docs/messages.md` describes the messages.
  */
 
 /** Anything a field can hold. What is not set is `null`. */
-export type Value =
-  null | boolean | number | string | readonly Value[] | { readonly [name: string]: Value };
+export type Value = Cbor;
 
 /** The order of objects in groups: the ids in each group. */
 export type Arrangement = Readonly<Record<string, readonly string[]>>;
 
-export type Counts = 'now' | 'reload' | 'restart';
+/** Names for ids that stand in a value, such as those of players. */
+export type Names = ReadonlyMap<string, string>;
+
+/** `unknown`: a word of a newer version. */
+export type Counts = 'now' | 'reload' | 'restart' | 'unknown';
+
+/** What a change needs besides the right to edit. A word this site does not know is `power`. */
+export type Mark = 'normal' | 'careful' | 'private' | 'power' | 'locked';
+
+/** The version of a value that is not there. */
+export const NOT_THERE = 'none';
+/** Instead of a version nobody has told, such as that of a cell that only shows something. */
+export const UNKNOWN = '';
 
 /** A value as its owner has it now. */
 export type Stamped = {
-  /** What is live. Missing for a secret. */
+  /** What counts, or will count after the restart or reload it waits for. */
   readonly value: Value;
   /** Made from the content; only the owner understands it. */
   readonly version: string;
-  /** What the file has, if it only counts later. */
-  readonly stored?: Value;
+  /** What is in force until then. */
+  readonly until?: Value;
+  /** For a secret, whose value is never sent. */
+  readonly isSet?: boolean;
+  readonly names?: Names;
   /** Who changed it last, if that is known. */
-  readonly by?: { readonly name: string; readonly how: string; readonly time: string };
+  readonly by?: { readonly name: string; readonly how: string; readonly at?: number };
+  /** What the owner says about it, such as "in force, but the disk is full". */
+  readonly state?: string;
 };
 
-export type Values = Readonly<Record<string, Stamped>>;
+export type Values = ReadonlyMap<string, Stamped>;
 
 export type Option = {
   readonly value: string;
@@ -32,109 +51,48 @@ export type Option = {
   readonly help?: string;
 };
 
-/** What a change needs besides the right to edit. */
-export type Mark = 'normal' | 'careful' | 'power';
+/** A comparison with other fields of the page. */
+export type Condition =
+  | { readonly field: string; readonly is: readonly Value[] }
+  | { readonly all: readonly Condition[] }
+  | { readonly any: readonly Condition[] }
+  | { readonly not: Condition };
 
-type FieldBase = {
-  readonly path: string;
+type Common = {
+  /** A word of the register, or `unknown`. */
+  readonly kind: string;
   readonly title: string;
   readonly help?: string;
-  readonly mark?: Mark;
-  readonly counts?: Counts;
+  readonly when?: Condition;
+  /** As the owner has sent it, with everything this site does not know. */
+  readonly raw: Fields;
+};
+
+/** A part of a page that holds one value. What its kind knows besides stands in `src/fields/`. */
+export type Field = Common & {
+  readonly path: string;
+  readonly mark: Mark;
+  readonly counts: Counts;
   readonly default?: Value;
+  /** The value that means "none", and its word. */
+  readonly none?: Value;
+  readonly noneTitle?: string;
   /** The right somebody lacks to change it. */
   readonly missing?: string;
+  /** Whether it may be missing. */
+  readonly optional: boolean;
+  /** Paths it had in older versions of the plugin. */
+  readonly was: readonly string[];
 };
 
-export type Field = FieldBase &
-  (
-    | { readonly kind: 'switch' }
-    | { readonly kind: 'three-way' }
-    | {
-        readonly kind: 'number';
-        readonly from?: number;
-        readonly to?: number;
-        readonly step?: number;
-        readonly decimals?: number;
-        readonly unit?: string;
-        /** A value that means something of its own, such as 0 for "no limit". */
-        readonly special?: { readonly value: number; readonly label: string };
-      }
-    | {
-        readonly kind: 'text';
-        readonly most?: number;
-        readonly long?: boolean;
-        readonly pattern?: { readonly source: string; readonly words: string };
-      }
-    | { readonly kind: 'choice'; readonly options: readonly Option[]; readonly none?: string }
-    | { readonly kind: 'choices'; readonly options: readonly Option[] }
-    | { readonly kind: 'people' }
-    | { readonly kind: 'secret' }
-    /** Not drawn as a field: order, new and removed objects are changes like all others. */
-    | { readonly kind: 'order'; readonly groups: readonly Option[] }
-    | { readonly kind: 'make' }
-    | { readonly kind: 'remove' }
-  );
+/** Any other part of a page. What its kind knows besides stands in `src/blocks/`. */
+export type Block = Common & { readonly id: string };
 
-export type Shape = {
-  readonly id: string;
-  readonly title: string;
-  readonly from: readonly [x: number, z: number];
-  readonly to: readonly [x: number, z: number];
-};
+export type Item = Field | Block;
 
-export type Block =
-  | {
-      readonly kind: 'section';
-      readonly id: string;
-      readonly title: string;
-      readonly help?: string;
-      readonly fields: readonly Field[];
-    }
-  | {
-      /** Many fields of which few are set. */
-      readonly kind: 'flags';
-      readonly id: string;
-      readonly title: string;
-      readonly fields: readonly Field[];
-    }
-  | {
-      readonly kind: 'map';
-      readonly id: string;
-      readonly title: string;
-      readonly shapes: readonly Shape[];
-      readonly facts: readonly { readonly title: string; readonly text: string }[];
-    }
-  | {
-      readonly kind: 'table';
-      readonly id: string;
-      readonly noun: Noun;
-      readonly columns: readonly Column[];
-      readonly filters: readonly { readonly path: string; readonly field: Field }[];
-    }
-  | {
-      /** Objects in groups with an order of their own, edited in the row. */
-      readonly kind: 'ordered-table';
-      readonly id: string;
-      readonly noun: Noun;
-      readonly order: Field & { readonly kind: 'order' };
-      readonly groups: readonly Option[];
-      readonly groupTitle: string;
-      readonly fields: readonly (Field & { readonly kind: 'number' })[];
-      readonly known: readonly Option[];
-      readonly rows: readonly Row[];
-    };
+export const isField = (item: Item): item is Field => 'path' in item;
 
 export type Noun = { readonly one: string; readonly many: string };
-
-export type Column = {
-  readonly path: string;
-  readonly title: string;
-  readonly numeric?: boolean;
-  readonly sort?: boolean;
-  /** Stays on a narrow screen. */
-  readonly phone?: boolean;
-};
 
 export type Row = {
   readonly id: string;
@@ -142,18 +100,26 @@ export type Row = {
   readonly help?: string;
   /** A colour of the game's map, as `#rrggbb`. */
   readonly colour?: string;
-  readonly cells?: Readonly<Record<string, string | number>>;
-  readonly values?: Values;
+  /** Of the whole object, for its removal. */
+  readonly version?: string;
+  readonly cells: Values;
 };
 
-export type PageDescription = {
-  readonly title: string;
-  readonly help?: string;
-  readonly blocks: readonly Block[];
-  readonly aside?: readonly Block[];
+export type Page = {
+  readonly items: readonly Item[];
+  readonly aside: readonly Item[];
+  /** How one object of this page looks. */
+  readonly object?: {
+    readonly items: readonly Item[];
+    readonly aside: readonly Item[];
+    /** What it means to delete one. */
+    readonly removal?: string;
+  };
+  /** Fields that are no more, with the reason. */
+  readonly gone: ReadonlyMap<string, string>;
 };
 
-export type Verb = 'edit' | 'make' | 'remove';
+export type Verb = 'change' | 'make' | 'remove';
 
 export type PageInfo = {
   readonly id: string;
@@ -165,7 +131,9 @@ export type PluginInfo = {
   readonly id: string;
   readonly title: string;
   readonly version: string;
-  readonly help: string;
+  readonly help?: string;
+  /** Why it has no pages, such as "does not answer yet". */
+  readonly state?: string;
   readonly pages: readonly PageInfo[];
 };
 
@@ -175,26 +143,35 @@ export type Start = {
   readonly person: string;
   readonly role: string;
   readonly plugins: readonly PluginInfo[];
+  /** Settings that wait for a restart. */
   readonly waiting: readonly {
     readonly text: string;
     readonly place: Place;
     readonly path: string;
   }[];
-  readonly log: readonly {
-    readonly id: string;
-    readonly time: string;
-    readonly text: string;
-    readonly detail: string;
-  }[];
+};
+
+export type LogEntry = {
+  readonly id: string;
+  /** Seconds since 1970. */
+  readonly at: number;
+  readonly text: string;
+  readonly detail?: string;
 };
 
 /** Where values are: a page, or one object of it. */
 export type Place = { readonly plugin: string; readonly page: string; readonly object?: string };
 
 export type PageAnswer = {
-  readonly description: PageDescription;
+  readonly page: Page;
+  /** The name of the page, or of the object on the page of one. */
+  readonly head: { readonly title?: string; readonly help?: string };
+  /** Of the whole object, for its removal. */
+  readonly version?: string;
   readonly values: Values;
-  readonly can: readonly Verb[];
+  readonly can: ReadonlySet<Verb>;
+  /** The first rows of tables, by the id of their block. */
+  readonly rows: ReadonlyMap<string, Rows>;
 };
 
 export type Query = {
@@ -207,7 +184,15 @@ export type Query = {
   readonly size: number;
 };
 
-export type Rows = { readonly rows: readonly Row[]; readonly total: number; readonly all: number };
+export type Rows = {
+  readonly rows: readonly Row[];
+  /** How many fit, if the owner knows it. */
+  readonly total?: number;
+  /** How many there are without search and filters. */
+  readonly all?: number;
+  /** Whether more follow. */
+  readonly more: boolean;
+};
 
 export type Hit = {
   readonly place: Place;
@@ -215,16 +200,6 @@ export type Hit = {
   readonly title: string;
   readonly help?: string;
   readonly group: string;
-};
-
-/** One change of a save, with the version it is based on. */
-export type Change = {
-  readonly key: string;
-  readonly place: Place;
-  readonly path: string;
-  readonly version: string;
-  readonly was: Value;
-  readonly value: Value;
 };
 
 export type SaveStep =
@@ -238,24 +213,48 @@ export type SaveStep =
 
 export type SaveResult = {
   readonly plugin: string;
-  /** `in-force`: it works, but the owner could not write it to the disk yet. */
-  readonly result: 'saved' | 'in-force' | 'refused' | 'conflict';
+  /**
+   * `in-force`: it works, but the owner could not write it to the disk yet. `unknown`: the plugin
+   * was stopped in the middle.
+   */
+  readonly result: 'saved' | 'in-force' | 'refused' | 'conflict' | 'unknown';
   readonly text?: string;
-  /** Reasons for single changes, by their key. */
-  readonly at?: Readonly<Record<string, string>>;
+  /** What belongs to single changes: which one, a path in it, a reason, the present value. */
+  readonly at: readonly {
+    readonly change: number;
+    readonly path?: string;
+    readonly text?: string;
+    readonly now?: Stamped;
+  }[];
 };
 
 export type Phase =
+  /** The page was opened without a link, or with a damaged one. */
+  | { readonly phase: 'no-link'; readonly damaged: boolean }
+  /** Nothing was heard yet. `again`: the service or the server is not reachable just now. */
+  | { readonly phase: 'connecting'; readonly again: boolean }
   /** The code is shown and waits for its command in the game. */
   | { readonly phase: 'code'; readonly code: string }
   | { readonly phase: 'open' }
-  | { readonly phase: 'link-over'; readonly reason: 'expired' | 'refused' }
-  | { readonly phase: 'ended'; readonly reason: 'here' | 'game' | 'idle' };
+  | { readonly phase: 'ended'; readonly reason: End | 'version' };
 
 export type News =
   | { readonly kind: 'phase'; readonly phase: Phase }
   | { readonly kind: 'online'; readonly online: boolean }
-  | { readonly kind: 'changed'; readonly place: Place; readonly values: Values }
+  | {
+      readonly kind: 'changed';
+      readonly place: Place;
+      readonly values: Values;
+      /** Of the whole object. */
+      readonly version?: string;
+    }
+  /** Rows of a table are different, or, with `order`, which ones there are. */
+  | {
+      readonly kind: 'rows';
+      readonly place: Place;
+      readonly rows: readonly Row[];
+      readonly order: boolean;
+    }
   | { readonly kind: 'gone'; readonly place: Place }
   /** Rights or plugins are different now. */
   | { readonly kind: 'pages' };

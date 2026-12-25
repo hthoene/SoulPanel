@@ -1,0 +1,145 @@
+// The site and a game server through a whole session, with everything sealed between them.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { talking, until } from './talking.ts';
+
+const settings = { plugin: 'souledit', page: 'settings' };
+const spawn = { plugin: 'soulguard', page: 'regions', object: 'world/spawn' };
+const items = { plugin: 'shop', page: 'items' };
+
+const CHANGED = 'Somebody else has changed the same value.';
+
+test('a_change_is_saved_and_shown_as_the_server_has_it', async () => {
+  const { panel, type, state } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  await panel.save();
+  assert.deepEqual(state().outcome?.saved, ['SoulEdit']);
+  assert.equal(state().drafts.size, 0);
+  assert.equal(panel.valueOf(settings, 'history.steps'), 250);
+});
+
+test('a_value_that_was_not_there_is_set_after_a_yes_in_the_game', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(spawn);
+  type(spawn, 'console-command-on-entry', 'give %player% bread');
+  const saved = panel.save();
+  await until('the question in the game', () => server.asked !== undefined);
+  await until('the site says so', () => state().saving?.step === 'asked');
+  server.answer(true);
+  await saved;
+  assert.equal(panel.valueOf(spawn, 'console-command-on-entry'), 'give %player% bread');
+});
+
+test('nothing_typed_is_lost_when_somebody_else_is_faster', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(spawn);
+  type(spawn, 'greeting', 'Mine');
+  server.changeFromOutside(spawn, { greeting: 'Theirs' }, 'Steve');
+  await until('the conflict', () => panel.entries()[0]?.issue === 'conflict');
+  const [entry] = panel.entries();
+  assert.deepEqual([entry?.theirs?.value, panel.valueOf(spawn, 'greeting')], ['Theirs', 'Mine']);
+  await panel.save();
+  assert.equal(state().outcome?.problems.length, 1);
+  assert.equal(state().drafts.size, 1);
+  panel.keepMine(entry?.key ?? '');
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'greeting')], [0, 'Mine']);
+});
+
+test('a_refused_value_stays_with_its_reason', async () => {
+  const { panel, type } = await talking();
+  await panel.load(settings);
+  type(settings, 'wand.item', 'minecraft:wooden_ax');
+  await panel.save();
+  const [entry] = panel.entries();
+  assert.equal(entry?.issue, 'refused');
+  assert.match(entry.text ?? '', /no item/);
+  assert.equal(panel.valueOf(settings, 'wand.item'), 'minecraft:wooden_ax');
+});
+
+test('typing_goes_on_while_the_server_restarts', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  let wasOffline = false;
+  panel.subscribe(() => (wasOffline ||= !state().online));
+  server.host.restart();
+  type(settings, 'history.steps', 251);
+  await until('no connection', () => wasOffline);
+  await until('the connection', () => state().online);
+  await panel.save();
+  assert.equal(panel.valueOf(settings, 'history.steps'), 251);
+  assert.equal(state().drafts.size, 0);
+});
+
+test('moved_new_and_removed_objects_go_out_together', async () => {
+  const { panel, state } = await talking();
+  await panel.load(items);
+  const home = state().pages;
+  assert.equal(Object.values(home)[0]?.state, 'ready');
+  const order = panel.valueOf(items, 'order') as Record<string, string[]>;
+  const [first = '', second = '', ...rest] = order.ores ?? [];
+  const page = Object.values(home)[0];
+  assert.ok(page?.state === 'ready');
+  const block = page.answer.page.items.find(({ kind }) => kind === 'ordered-table');
+  const field = (block as unknown as { order: Parameters<typeof panel.change>[0]['field'] }).order;
+  panel.change({
+    place: items,
+    home: items,
+    where: 'Items',
+    field,
+    value: { ...order, ores: [second, first, ...rest] },
+  });
+  await panel.save();
+  assert.equal(state().drafts.size, 0);
+  const now = panel.valueOf(items, 'order') as Record<string, string[]>;
+  assert.deepEqual(now.ores?.slice(0, 2), [second, first]);
+});
+
+test('a_value_is_taken_away_and_stays_away', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(spawn);
+  type(spawn, 'greeting', null);
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'greeting')], [0, null]);
+  await panel.load(spawn);
+  assert.equal(panel.valueOf(spawn, 'greeting'), null);
+  await panel.load(settings);
+  type(settings, 'history.steps', null);
+  assert.equal(panel.entries()[0]?.issue, 'mistake');
+  assert.equal(server.isOver, false);
+});
+
+test('a_list_does_not_replace_the_values_of_its_objects', async () => {
+  const { panel, type } = await talking();
+  await panel.load(spawn);
+  type(spawn, 'owners', ['group:admin']);
+  type(spawn, 'priority', 11);
+  await panel.load({ plugin: 'soulguard', page: 'regions' });
+  assert.deepEqual(
+    panel.entries().map(({ issue, now }) => [issue, now]),
+    [
+      [undefined, 'take away Alex'],
+      [undefined, '11'],
+    ],
+  );
+});
+
+test('an_object_is_removed_only_as_it_was_seen', async () => {
+  const { panel } = await talking();
+  const other = { ...spawn, object: 'world/arena' };
+  await panel.load(other);
+  assert.equal(await panel.remove(other), undefined);
+  // Nobody has looked at this one.
+  assert.equal(await panel.remove({ ...spawn, object: 'world/shops' }), CHANGED);
+});
+
+test('an_ended_session_keeps_what_was_typed', async () => {
+  const { panel, server, type, state } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  await server.end('game');
+  await until('the end', () => state().phase.phase === 'ended');
+  assert.equal(panel.entries().length, 1);
+});

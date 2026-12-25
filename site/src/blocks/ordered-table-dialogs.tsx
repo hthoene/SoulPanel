@@ -3,35 +3,43 @@ import { Combobox } from '@slop2gether/react/combobox';
 import { FormField } from '@slop2gether/react/form-field';
 import { SegmentedControl } from '@slop2gether/react/segmented-control';
 import { useState } from 'react';
+import type { NumberField } from '../fields/number.tsx';
+import { mistake, show } from '../fields/register.ts';
+import { useOptions } from '../fields/use-options.ts';
 import { Modal } from '../parts/modal.tsx';
-import type { Block, Field, Option, Value } from '../protocol.ts';
-import { count, mistake, show, typedNumber } from '../values.ts';
-
-type NumberField = Field & { readonly kind: 'number' };
+import type { Noun, Option, Place, Value } from '../protocol.ts';
+import { count, same, typedNumber } from '../values.ts';
+import type { OrderedTableBlock } from './ordered-table.ts';
 
 /** A new object: which one, and its numbers. */
 export function AddRow({
   block,
+  add,
+  place,
   group,
   taken,
   onAdd,
   onClose,
 }: {
-  readonly block: Block & { readonly kind: 'ordered-table' };
+  readonly block: OrderedTableBlock;
+  /** The path whose options can be added. */
+  readonly add: string;
+  readonly place: Place;
   readonly group: string;
   readonly taken: ReadonlySet<string>;
   readonly onAdd: (option: Option, values: Readonly<Record<string, Value>>) => void;
   readonly onClose: () => void;
 }) {
-  const { noun, fields, groups } = block;
+  const { noun, fields, order } = block;
+  const { load, option: found } = useOptions(place, add, () => undefined);
   const [id, setId] = useState('');
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   const [tried, setTried] = useState(false);
-  const option = block.known.find(({ value }) => value === id);
+  const [option, setOption] = useState<Option>();
   const values = Object.fromEntries(
-    fields.map(({ path, special }) => {
+    fields.map(({ path, none }) => {
       const text = typed[path] ?? '';
-      return [path, text.trim() === '' && special ? special.value : typedNumber(text)];
+      return [path, text.trim() === '' && none !== undefined ? none : typedNumber(text)];
     }),
   );
   const wrong = (field: NumberField) =>
@@ -39,7 +47,7 @@ export function AddRow({
 
   return (
     <Modal
-      title={`Add ${noun.one} to ${groups.find(({ value }) => value === group)?.label ?? ''}`}
+      title={`Add ${noun.one} to ${order.groups.find(({ value }) => value === group)?.label ?? ''}`}
       action={`Add ${noun.one}`}
       onClose={onClose}
       onSubmit={() => {
@@ -55,12 +63,17 @@ export function AddRow({
       >
         <Combobox
           value={id}
-          onValueChange={setId}
+          onValueChange={(next) => {
+            setId(next);
+            setOption(found(next));
+          }}
           placeholder="Search by name"
-          emptyMessage={`There is no such ${noun.one}, or the shop already has it.`}
-          options={block.known
-            .filter(({ value }) => !taken.has(value))
-            .map(({ value, label }) => ({ value, label, keywords: value }))}
+          emptyMessage={`There is no such ${noun.one}, or it is here already.`}
+          options={option ? [option] : []}
+          loadOptions={async (text, signal) =>
+            (await load(text, signal)).filter(({ value }) => !taken.has(value))
+          }
+          debounceMs={200}
         />
       </FormField>
       {fields.map((field) => (
@@ -69,7 +82,7 @@ export function AddRow({
             inputMode="decimal"
             autoComplete="off"
             suffixText={field.unit}
-            placeholder={field.special?.label}
+            placeholder={field.noneTitle}
             value={typed[field.path] ?? ''}
             onChange={(event) => setTyped({ ...typed, [field.path]: event.currentTarget.value })}
           />
@@ -83,11 +96,13 @@ type Changed = { readonly id: string; readonly field: NumberField; readonly valu
 
 /** One number of many objects at once: by a share, or to the same value. */
 export function ChangeNumbers({
+  noun,
   fields,
   lines,
   onChange,
   onClose,
 }: {
+  readonly noun: Noun;
   readonly fields: readonly NumberField[];
   readonly lines: readonly {
     readonly id: string;
@@ -108,9 +123,9 @@ export function ChangeNumbers({
   const changes = lines.flatMap(({ id, title, value }) => {
     const old = value(path);
     if (typeof amount !== 'number' || typeof old !== 'number') return [];
-    if (way === 'percent' && old === field.special?.value) return [];
+    if (way === 'percent' && field.none !== undefined && same(old, field.none)) return [];
     const next = way === 'percent' ? old * (1 + amount / 100) : amount;
-    return [{ id, title, field, old, value: Number(next.toFixed(field.decimals ?? 0)) }];
+    return [{ id, title, field, old, value: Number(next.toFixed(field.decimals)) }];
   });
   const wrong = changes.map((change) => mistake(field, change.value)).find(Boolean);
   const error =
@@ -123,7 +138,7 @@ export function ChangeNumbers({
 
   return (
     <Modal
-      title={`Change ${count(lines.length, { one: 'item', many: 'items' })}`}
+      title={`Change ${count(lines.length, noun)}`}
       action="Change"
       onClose={onClose}
       onSubmit={() => {

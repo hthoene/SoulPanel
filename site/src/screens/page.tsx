@@ -3,15 +3,15 @@ import { Button } from '@slop2gether/react/button';
 import { EmptyState } from '@slop2gether/react/empty-state';
 import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
-import { Skeleton } from '@slop2gether/react/skeleton';
 import { TableOfContents } from '@slop2gether/react/table-of-contents';
 import { type MouseEvent, useEffect, useState } from 'react';
-import { BlockView } from '../blocks/register.tsx';
+import { Shape } from '../blocks/shape.tsx';
+import { Items } from '../blocks/item.tsx';
 import { anchorOf } from '../fields/use-field.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
-import { type Loaded, usePanel, usePart } from '../panel.ts';
-import type { PageAnswer, Place } from '../protocol.ts';
+import { fieldsOf, type Loaded, usePanel, usePart } from '../panel.ts';
+import { isField, type PageAnswer, type Place } from '../protocol.ts';
 import { addressOf, go, useRoute } from '../route.ts';
 import { count, keyOf } from '../values.ts';
 import { focusField } from './save-bar.tsx';
@@ -26,11 +26,12 @@ export function PageScreen({ place }: { readonly place: Place }) {
   const at = query.get('at');
   const ready = page?.state === 'ready';
 
-  useEffect(() => {
+  useEffect(
     // What is known is shown at once and asked for again.
-    void panel.load(place);
+    () => panel.visit(place),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the page is made anew for each place
-  }, [panel]);
+    [panel],
+  );
 
   useEffect(() => {
     if (ready && at) focusField(anchorOf(place, at));
@@ -38,7 +39,7 @@ export function PageScreen({ place }: { readonly place: Place }) {
   }, [ready, at]);
 
   const title = place.object ?? info?.title ?? place.page;
-  const known = page?.state === 'ready' ? page.answer.description : undefined;
+  const known = page?.state === 'ready' ? page.answer.head : undefined;
   const name = known?.title ?? title.split('/').at(-1) ?? title;
   useEffect(() => {
     document.title = `${name} · ${plugin?.title ?? ''} · SoulPanel`;
@@ -76,7 +77,9 @@ export function PageScreen({ place }: { readonly place: Place }) {
           actions={
             page?.state === 'ready' &&
             place.object !== undefined &&
-            page.answer.can.includes('remove') && <Remove place={place} title={name} />
+            page.answer.can.has('remove') && (
+              <Remove place={place} title={name} text={page.answer.page.object?.removal} />
+            )
           }
         />
       </div>
@@ -89,8 +92,8 @@ export function PageScreen({ place }: { readonly place: Place }) {
       )}
       {page?.state === 'gone' && (
         <EmptyState
-          heading={`${name} was deleted`}
-          description="It is not on your server any more. What you had typed here is still in the list of changes, to read and copy."
+          heading={`${name} is not there any more`}
+          description="Somebody deleted it, or you may not see it any more. What you had typed here is still in the list of changes, to read and copy."
           action={
             <Button
               variant="primary"
@@ -126,7 +129,7 @@ function jump(event: MouseEvent<HTMLElement>) {
 }
 
 function Content({
-  answer: { description, can },
+  answer,
   place,
   title,
 }: {
@@ -134,22 +137,21 @@ function Content({
   readonly place: Place;
   readonly title: string;
 }) {
-  const { blocks, aside } = description;
-  const where = { place, home: place, where: title };
-  const missing = [...blocks, ...(aside ?? [])]
-    .flatMap((block) => ('fields' in block ? block.fields : []))
-    .find((field) => 'missing' in field)?.missing;
+  const { page, can } = answer;
+  const { items, aside } = place.object === undefined ? page : (page.object ?? page);
+  const parts = { can, place, home: place, where: title };
+  const missing = [...fieldsOf(answer, place).values()].find((field) => field.missing)?.missing;
   const main = (
     <div className="sp-blocks">
-      {blocks.map((block) => (
-        <BlockView key={block.id} block={block} can={can} {...where} />
-      ))}
+      <Items items={items} {...parts} />
     </div>
   );
-  const sections = blocks.filter((block) => block.kind === 'section');
+  const sections = items.flatMap((item) =>
+    !isField(item) && item.kind === 'section' ? [item] : [],
+  );
   return (
     <>
-      {!can.includes('edit') && (
+      {!can.has('change') && (
         <p className="sp-look-only">
           <LockIcon />
           <span>
@@ -163,13 +165,12 @@ function Content({
           </span>
         </p>
       )}
-      {aside ? (
+      {items.length === 0 && <p className="sp-help">There is nothing to set up on this page.</p>}
+      {aside.length > 0 ? (
         <div className="sp-columns">
           {main}
           <aside className="sp-blocks">
-            {aside.map((block) => (
-              <BlockView key={block.id} block={block} can={can} {...where} />
-            ))}
+            <Items items={aside} {...parts} />
           </aside>
         </div>
       ) : sections.length > 2 ? (
@@ -187,21 +188,15 @@ function Content({
   );
 }
 
-/** The shape of a page that is still on its way. It appears only if that takes a moment. */
-function Shape() {
-  return (
-    <div className="sp-shape" aria-hidden="true">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <div key={n}>
-          <Skeleton />
-          <Skeleton />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Remove({ place, title }: { readonly place: Place; readonly title: string }) {
+function Remove({
+  place,
+  title,
+  text = 'It is deleted at once.',
+}: {
+  readonly place: Place;
+  readonly title: string;
+  readonly text: string | undefined;
+}) {
   const panel = usePanel();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -218,18 +213,16 @@ function Remove({ place, title }: { readonly place: Place; readonly title: strin
           danger
           onClose={() => setAsking(false)}
           onSubmit={() => {
-            panel.connection.remove(place).then(
-              () => {
-                panel.forget(place);
-                go(addressOf({ plugin: place.plugin, page: place.page }));
-                panel.toast(`${title} was deleted`);
-              },
-              (error: unknown) => setProblem(error instanceof Error ? error.message : 'No answer.'),
-            );
+            void panel.remove(place).then((reason) => {
+              setProblem(reason);
+              if (reason !== undefined) return;
+              go(addressOf({ plugin: place.plugin, page: place.page }));
+              panel.toast(`${title} was deleted`);
+            });
           }}
         >
           <p>
-            The place is not protected any more, at once. Blocks stay as they are.
+            {text}
             {unsaved > 0 &&
               ` Your ${count(unsaved, { one: 'unsaved change', many: 'unsaved changes' })} to it ${unsaved === 1 ? 'goes' : 'go'} with it.`}
           </p>
