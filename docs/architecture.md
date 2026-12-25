@@ -146,7 +146,7 @@ Each request has `_by`: `name`, `player?` (UUID), `kind` (`player`, `console`, `
 field: + { field, path, shape, default?, counts: now | reload | restart, from-above?, tell? }
 ```
 
-`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from,to}`, `decimal {from,to,decimals}`, `text {least,most,letters}`, `word {words}`, `list {of,most}`, `record {fields}`, `map {names,of,most}`, `player`, `world`, `position`, `area`, `id {registry}`, `secret`. So SoulPanel can check a value whose block it does not know, and a site can show it.
+`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from,to}`, `decimal {from,to,decimals}`, `text {least,most,letters}`, `word {words}`, `list {of,most}`, `record {fields}`, `map {names,of,most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. `secret` is no shape but stands beside one, so that a new password can still be checked for its length. So SoulPanel can check a value whose block it does not know, and a site can show it. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the value as the text of the file, whatever its type, and asks the owner with `check`. `none: <value>` beside the shape is the value that means "none".
 
 ### 4.3 Values
 
@@ -361,11 +361,11 @@ Open saves stand in `open.jsonl` until their end is known. At the start SoulPane
 
 | Part | Now [R] | New |
 |---|---|---|
-| `soulkit::config::Rule` | reads and writes a value; what is allowed is known only inside | `shape()` with an answer for each rule we have; a rule of a plugin without one is `text` checked by `read` |
-| `settings!` | name, type, default, rule, explanation | optional behind a rule: `mark(power)`, `restart`, `reload`, `title "…"`, `unit "…"`, `none(-1)`; `gone` and `renewed` are used for 6.4 |
-| `Entry`, `Part` | text of the present value for the file | the same with shape and marks, for page and reference; restart also appears in the generated reference |
-| `Current::change` | writes the file, then sets the live state; keeps comments; refuses a file somebody changes just now | `Current::apply(changes)`: path and value instead of a closure, versions, all or nothing; `Current::compare()`: which values in the file differ from the live ones, for "not loaded yet" |
-| `Current` and restart | a value counts at once for whoever asks | keeps "live" and "stored" apart for settings marked `restart` |
+| `soulkit::config::Rule` | reads and writes a value; what is allowed is known only inside | `shape()` with an answer for each rule we have; a rule of a plugin without one is `Shape::Checked`: shown as the text in the file, checked by `read`. Not `text`, since such a rule can want a number or a list. **Done (PA2)** |
+| `settings!` | name, type, default, rule, explanation | optional behind a rule and a semicolon, `=> Whole(-1, 9); restart unit "MB"`: `secret`, `mark(power)`, `restart`, `reload`, `title "…"`, `unit "…"`, `none(-1)`. `secret` and `mark` are independent: a secret can be locked. **Done (PA2)**; `gone` and `renewed` are used for 6.4 |
+| `Entry`, `Part` | text of the present value for the file | the same with shape and marks, for page and reference; restart also appears in the generated reference and above the setting in the file. `Entry::value` is for the file and has a secret; a page takes `Entry::shown`. **Done (PA2)** |
+| `Current::change` | writes the file, then sets the live state; keeps comments; refuses a file somebody changes just now | `Current::compare()`: which values in the file differ from the live ones, for "not loaded yet". **Done (PA2).** `Current::apply(changes)`: path and value instead of a closure, versions, all or nothing. **In PA3:** a version is made of the CBOR of a value and lives in `soulkit-server`, `soulkit` knows neither; so `soulkit` gets the step under the lock, with a check the caller passes in, and `soulkit-server` compares the versions there |
+| `Current` and restart | a value counts at once for whoever asks | keeps "live" and "stored" apart for settings marked `restart`; `waiting()` names them without touching the file, and `reload` tells them. **Done (PA2)** |
 | `Named` | sections with free names over a base | `make`, `remove`, `from: above` |
 | `soulkit-api::panel` | | types, `describe` by builder, checks of 6.1, `Reader` for SoulPanel and SoulMCP |
 | `soulkit-server::panel` | | `Settings` page from `Current`; `Objects` trait (`list`, `get`, `apply`); numbers of orders; the two answers with `Soon`; files (temporary folder, names, limits); event |
@@ -414,8 +414,8 @@ The theme is at 0.1.0 and three days old: a fixed version, updates as packages o
 
 | Plugin | There [R] | Missing for the contract | Package |
 |---|---|---|---|
-| **SoulKit** | `config::change` replaces only what differs and leaves a file alone that somebody edits just now; `Current::change` checks by the rules first | shapes, marks, versions, comparing file and live, "restart" kept apart, news when saved | PA2, PA3 |
-| **SoulEdit** | `Current<Settings>`, limits as `Named` | marks for every setting; which need a restart stands only in the explanations; memory for clipboards is taken at the start, without saying so when it is changed; `State::reload` also renews limits of clipboards, so a change must take the same way | PA8 |
+| **SoulKit** | `config::change` replaces only what differs and leaves a file alone that somebody edits just now; `Current::change` checks by the rules first | `Current::apply` with versions, news when saved; shapes, marks, comparing and "restart" are there | PA3 |
+| **SoulEdit** | `Current<Settings>`, limits as `Named` | marks of the section `inventory` and titles (the other marks, and that `engine` and the memory for clipboards wait for a restart, come with PA2); `State::reload` also renews limits of clipboards, so a change must take the same way | PA8 |
 | **SoulGuard**, settings | layers for each world; `AT_START` names `op-permissions`; reload swaps in everything at once | no way to change a setting but the file; settings of worlds as objects with `from: above`; marks | PA9 |
 | **SoulGuard**, regions | `regions.change`: all or nothing, up to 1,000, refusal with `index`; `regions.list` in pages; event `soulguard:region-fields` with `by`; edits of `regions.yml` by hand become `regions.conflict.yml` instead of being overwritten | **no version: two people overwrite each other without notice**; the refusal does not name the field; answers before the file is written, and nobody is told when it is or that it failed; no search by name, no filter by flag, no sorting; the file's conflict is said only on the console; shape and mark for each flag, `console-command-*` as `power` | PA9 |
 | **SoulPlots**, plots | `plot.change`: all or nothing, `differs`; `plot.work` with a number that survives a crash, end told only when on the disk: **the model for long work**; `plots.list` in pages | no version for flags and owner; change follows into the file half a second later without word; no search by name, no sorting; only one plot at a time | PA10 |
@@ -459,13 +459,13 @@ flowchart LR
 | Package | Holds | Needs |
 |---|---|---|
 | **PA1** Protocol | `soulpanel-wire`, frames, key exchange, test vectors, the page about protocol and limits for Soulshale to read | |
-| **PA2** SoulKit: shapes | `Rule::shape`, marks and `restart` in `settings!`, comparing file and live, reference | |
-| **PA3** SoulKit: panel | `docs/panel.md` as draft, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
+| **PA2** SoulKit: shapes | `Rule::shape`, marks and `restart` in `settings!`, comparing file and live, reference; marks of SoulEdit's settings as the proof | |
+| **PA3** SoulKit: panel | `docs/panel.md` as draft, `Current::apply` with versions, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
 | **PA4** Service | rooms, limits, headers, container | PA1; **Soulshale has read the protocol** |
 | **PA5** Plugin | repository, sessions, link, code, saves over several plugins, `open.jsonl`, commands | PA1, PA4 |
 | **PA6** Site: frame | connection, sealed store, menu, five fields, table, save bar, conflict | PA1 |
 | **PA7** Trial | section 11; report with yes or no | PA3, PA5, PA6 |
-| **PA8** SoulEdit | marks, settings, limits for each group | PA7 |
+| **PA8** SoulEdit | marks of the section `inventory` and titles, settings, limits for each group | PA7 |
 | **PA9** SoulGuard | versions in `regions.change`, "saved", search; settings of server and worlds; regions, flags, members | PA7 |
 | **PA10** SoulPlots | versions in `plot.change`, search; plots, works, areas | PA7 |
 | **PA11** SoulWorlds | together with its own packages | PA7, SoulWorlds |
