@@ -8,12 +8,14 @@ Minecraft's EULA (https://aka.ms/MinecraftEULA). SOULSHALE names another program
 the pinned release. `trial.py` tries everything with the service and a browser.
 """
 
+import atexit
 import hashlib
 import os
 import pathlib
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -44,6 +46,43 @@ pause-when-empty-seconds=-1
 CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "soulshale-plugin-tools"
 START_SECONDS = 120
 STOP_SECONDS = 60
+END_SECONDS = 5
+STARTED = []
+
+
+def launch(command, **more):
+    """Starts a program that ends with this script, and whatever the program starts with it."""
+    if not STARTED:
+        atexit.register(lambda: end(*STARTED))
+    process = subprocess.Popen(command, start_new_session=True, **more)
+    STARTED.append(process)
+    return process
+
+
+def end(*processes):
+    """Asks them to end, and kills what is still there of them and their children after a while."""
+    for process in processes:
+        if process.poll() is None:
+            process.terminate()
+    last = time.monotonic() + END_SECONDS
+    for process in processes:
+        try:
+            process.wait(max(0, last - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def end_all(number, _):
+    end(*STARTED)
+    sys.exit(128 + number)
+
+
+for number in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(number, end_all)
 
 
 def fetch(url, name, sha256):
@@ -108,7 +147,8 @@ class Server:
         """Starts the program, again after a stop, with everything as it was left."""
         self.lines = []
         self.news = threading.Condition()
-        self.process = subprocess.Popen(
+        # With a console it stays in the group of the terminal, for Ctrl+C.
+        self.process = (subprocess.Popen if console else launch)(
             [server_program()],
             cwd=self.folder,
             env=os.environ | self.env,

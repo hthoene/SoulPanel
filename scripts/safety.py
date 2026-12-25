@@ -30,7 +30,7 @@ import time
 import trial
 from bundle import DIST
 from project import ROOT, TARGET
-from server import build, report
+from server import build, end, report
 from trial import Browser, Player, Program, Trial, free_port
 
 WORK = TARGET / "safety"
@@ -211,9 +211,7 @@ class Safety(Trial):
         try:
             super().run(*parts)
         finally:
-            for program in self.programs:
-                if program.process.poll() is None:
-                    program.process.kill()
+            end(*(program.process for program in self.programs))
 
     # ---- browsers
 

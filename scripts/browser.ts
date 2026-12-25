@@ -128,6 +128,7 @@ async function follow({
   return type === undefined ? here.see(see ?? '') : here.type(type, into ?? '');
 }
 
+process.on('SIGTERM', () => void browser.stop().finally(() => process.exit()));
 console.log(JSON.stringify({ is: 'ready' }));
 for await (const line of createInterface({ input: process.stdin })) {
   const answer = await follow(JSON.parse(line) as Order).then(

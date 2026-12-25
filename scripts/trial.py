@@ -24,7 +24,7 @@ import zipfile
 
 from project import ROOT, TARGET
 from bundle import DIST
-from server import Server, build, report
+from server import Server, build, end, launch, report
 
 PLAYER = TARGET / "player/debug/player"
 SERVICE = TARGET / "debug/soulpanel-service"
@@ -39,7 +39,7 @@ def prepare():
     """Everything the trial needs, side by side as far as it does not use the same tool."""
     if os.environ.get("SKIP_BUILD"):
         return
-    site = subprocess.Popen(["bash", "-c", ". scripts/site-env.sh && npm run --silent build"], cwd=ROOT)
+    site = launch(["bash", "-c", ". scripts/site-env.sh && npm run --silent build"], cwd=ROOT)
     build(".", "native")
     build("examples/shop", "native")
     subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "soulpanel-service"], cwd=ROOT, check=True)
@@ -68,7 +68,7 @@ class Program:
 
     def __init__(self, *command, **more):
         pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-        self.process = subprocess.Popen(list(command), text=True, **pipes, **more)
+        self.process = launch(list(command), text=True, **pipes, **more)
         self.lines, self.news = [], threading.Condition()
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -433,9 +433,9 @@ class Trial:
             self.server.failed.append(str(error))
             report("FAILED", error, "\nserver:", *self.server.lines[-15:], "\nplayer:", *self.mia.lines[-8:])
         finally:
-            for program in (self.browser, self.service, self.mia, self.server):
-                if program.process.poll() is None:
-                    program.process.stdin.close() if program is self.browser else program.process.kill()
+            for program in (self.service, self.mia, self.server):
+                program.process.kill()
+            end(self.browser.process)
         if self.server.failed:
             sys.exit(f"FAILED: {self.server.failed}")
         print("all well")
