@@ -118,77 +118,105 @@ The first message of each side names the room, not the address, so that no proxy
 
 ## 4. The interface `<plugin id>:panel`
 
-Draft 0. Encoding, refusals, orders as in SoulKit's architecture 13. **`describe` is open, all other functions are restricted.**
+Draft 0.1. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md) of SoulKit has the exact messages,** complete enough to follow them without SoulKit; here is only what the plan needs, and why it is so. If the two differ, that page counts. The version is the one the plugin offers the interface with; it stands nowhere else, so that nothing can contradict it. **`describe` is open, all other functions are restricted.**
 
 ### 4.1 Functions
 
 | Function | Request | Answer |
 |---|---|---|
-| `describe` | `languages`, `can` | `version`, `can`, `pages`: id, title, symbol, group, kind, hash, verbs, marks; `text` |
-| `page` | `page`, `language` | the blocks (4.2) |
-| `read` | `page`, `object?`, `fields?` | `values` (4.3), `next?` |
-| `list` | `page`, `after?` or `from?`, `count`, `search?`, `where?`, `sort?`, `only?` | `rows`, `next?`, `total?`, `state` |
-| `options` | `page`, `field`, `text`, `with?` (other fields) | up to 50 words with names |
-| `check` | as `apply` | the same answer, nothing happens |
+| `describe` | | `can`, `limits`, `pages`: id, title, symbol, group, kind, hash, verbs, mark |
+| `page` | `page` | `blocks` (4.2); of a page with objects also `object`, the blocks of one of them |
+| `read` | `page`, `object?`, `paths?`, `after?` | `values` (4.3), `version?` of the whole object, `next?` |
+| `list` | `page`, `count?`, `after?`, `search?`, `where?`, `sort?`, `paths?` | `rows`, each with `object` and the same `values` as `read`; `next?`, `total?` |
+| `options` | `page`, `object?`, `path`, `text?`, `with?` (other values), `count?` | words with names |
+| `check` | as `apply` | `checked`, or a refusal or question as `apply` would give it; nothing happens |
 | `apply` | `id`, `changes`, `asked?` | 4.4 |
-| `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?`: as in `docs/tools.md` 1.1 |
-| `do` | `id`, `page`, `object?`, `button`, `fields?` | values for fields, `text`, `link`, `blocks`, or an order |
-| `file` | `id`, `step`: `begin`, `piece`, `end`, `get`, `drop` | `next` (which piece is wanted), `preview` |
+| `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?` |
+| `do` | `id`, `page`, `object?`, `button`, `values?`, `asked?` | as `apply`; `done` holds values, a text, a link or blocks |
 
-Only `describe`, `page`, `read` and `apply` are needed for a settings page. Event: `<plugin id>:panel-changed` with `page`, `object?`, `fields?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens.
+Only `describe`, `page`, `read` and `apply` are needed for a settings page, and `order` if something is saved later than it is answered. A function that is there can be used: the list of the interface says so, nobody repeats it. Files (`file`, in pieces) come with PA16 and order by dragging (`move`) with the first page that needs it, each as an addition of the kind 6.1 describes. Event: `<plugin id>:panel-changed` with `page`, `object?`, `paths?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens. Without `paths` anything on the page may be different.
 
-Each request has `_by`: `name`, `player?` (UUID), `kind` (`player`, `console`, `guest`, `agent`), `for?` (who has invited or agreed). As with `:tools`, any plugin can write it; only the caller the server names is certain.
+**Every request can have hints:** fields that begin with `_`. Whoever does not know a hint passes over it, so a hint never makes a request narrower or stricter.
 
-### 4.2 Blocks
+| Hint | Says |
+|---|---|
+| `_by` | who asks: `kind` (`player`, `console`, `guest`, `agent`), `name`, `player?` (UUID), `for?` (who has invited or agreed). As with `:tools`, any plugin can write it; only the caller the server names is certain. Missing or unknown, `kind` counts as `guest` |
+| `_can` | what the asking side understands beyond the first version (6.2). **With every request,** not only with `describe`: an owner has several readers, forgets them with a reload, and must not have to remember what each of them can |
+| `_language` | the language for texts, also those of refusals; otherwise English |
+| `_limits` | the asking side takes more than everybody has to (4.6) |
+
+### 4.2 Blocks and shapes
 
 ```text
-{ id, kind, title?, help?, mark?, when?, else?, state?, …of this kind }
-field: + { field, path, shape, default?, counts: now | reload | restart, from-above?, tell? }
+block: { id, kind, title?, help?, mark?, needs-to-see?, needs-to-change?, when?, else?, …of this kind }
+field: + { path, shape, default?, counts?, unit?, none?, secret?, optional? }
+shape: { kind, else?, …of this kind }
 ```
 
-`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from,to}`, `decimal {from,to,decimals}`, `text {least,most,letters}`, `word {words}`, `list {of,most}`, `record {fields}`, `map {names,of,most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. `secret` is no shape but stands beside one, so that a new password can still be checked for its length. So SoulPanel can check a value whose block it does not know, and a site can show it. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the value as the text of the file, whatever its type, and asks the owner with `check`. `none: <value>` beside the shape is the value that means "none".
+`shape` says what a value may be, apart from the block that edits it: `yes-no`, `whole {from, to}`, `decimal {from, to}`, `text {least, most}`, `word {words}`, `list {of, most}`, `record {fields}`, `map {of, most}`, `player`, `world`, `position`, `area`, `id {registry}`, `color {bold}`, `checked`. So SoulPanel can check a value whose block it does not know, and a site can show it: a block of any kind that has `path` and `shape` can be drawn as a plain `field`. `checked` means that only the owner knows, as with a formula or a list of permissions: the page shows the text of the file and asks the owner with `check`. `none: <value>` is the value that means "none".
+
+- **A shape can have an `else`, too:** a simpler shape that every value of it also fits. A side that does not know the new one works with the simpler one, and the owner checks as always.
+- **`secret` stands beside a shape,** so that a new password can still be checked for its length, and only at a value with a path of its own. Inside a list, record or map nobody could say later whose secret an entry without one was.
+- **What makes something stricter than the marks of the first version** goes into `needs-to-see` or `needs-to-change`: lists of words, each of which the reader has to know. With an unknown word the block is not there, or cannot be changed. In 0.1 there is no such word; the place for them is.
+- **A link is always fields,** `{ plugin?, page, object?, block? }`, never one text: names of objects can contain every sign.
 
 ### 4.3 Values
 
 ```text
-values: { "<path>": { value, version, stored?, counts?, from?, state? } }
+values: { "<path>": { value, version, stored?, counts?, from?, state?, set?, long? } }
 ```
 
 | Field | Says |
 |---|---|
-| `value` | what is live; missing with `secret`, then `set: true or false` |
-| `version` | up to 32 letters, understood only by the owner. SoulKit: 12 bytes of SHA-256 over the canonical CBOR of the value; "not there" is a version, too |
+| `value` | what is live. Missing with a secret (then `set: true or false`), and if it is too long for the answer (then `long`: its bytes); such a value is shown as what it is, and never sent back |
+| `version` | 1 to 64 letters, understood only by the owner; `none` is that of a value that is not there. SoulKit: 12 bytes of SHA-256 over the CBOR of the value |
 | `stored`, `counts` | what the file has, if it differs, and when it counts |
 | `from` | `default`, `above`, or nothing: set here |
-| `state` | `saving`, `not-saved` with a text |
+| `state` | `saving`, `not-saved`; `text` says more |
 
 **Why the content and not a counter:** a counter has to be kept for each value, is lost with a restart, and does not see edits by hand. The price is that "changed and changed back" is not noticed, which does no harm. An owner with real counters may use them; nobody else looks inside.
+
+- **If file and live value differ, the version is made of both,** so that whoever has not seen an edit by hand cannot write over it.
+- **The version of a secret must not give it away.** A plain checksum of a weak password can be guessed at leisure by whoever reads the page. SoulKit mixes in a random key that lives as long as the plugin runs: after a restart such a change is a conflict once, and nothing is lost.
 
 ### 4.4 `apply`
 
 ```text
-changes: [ { page, object?, set?: { "<path>": { value, version } },
-             add?/take?: { "<path>": [ … ] },
-             make?: { … }, remove?: { versions }, move?: { behind, version } } ]
+changes: [ { page, object?, set?: { "<path>": { value, version } }, unset?: { "<path>": version },
+             add?/take?: { "<path>": [ … ] } }
+         | { page, object?, make: { "<path>": value } }
+         | { page, object, remove: version } ]
 ```
+
+An answer to `apply`, `do` or `check` has exactly one of these fields, and that says what it is. If there should be several, the first in this order counts:
 
 | Answer | |
 |---|---|
-| `{ done: [ { page, object?, versions, before, counts } ], saved: true }` | in force and on the disk |
-| `{ done: …, saved: false }` | in force; `order` with the same `id` says when it is on the disk (`end: done`) or why not (`text`, no `end`: it goes on trying) |
-| `{ order }` | takes longer: work on the ground |
-| `{ refused: "conflict", at: [ { change, path, value, version, by? } ] }` | nothing changed |
-| `{ refused: "invalid", at: [ { change, path, text } ] }` | nothing changed |
-| `{ refused: "file" / "limit" / "busy" / "stopping" / "off" / "not-found", text }` | nothing changed |
-| `{ ask: "confirm", text }` | nothing changed; the plugin wants a person's yes for this value. Repeated with `asked` |
+| `refused: "<word>"`, `text`, `at?` | nothing changed. `at` names each place: `change`, `path?`, `text?`, and for a conflict `value`, `version`, `by?` |
+| `ask: "confirm"`, `text` | nothing changed; the plugin wants a person's yes. Repeated with `asked`. Another word: nothing changed, and it cannot be answered here |
+| `order: "<id>"` | takes longer; `order` tells how far it is |
+| `done: [ { page, object?, values, before } ]`, `saved` | in force. `saved: false`: `order` with the same `id` says when it is on the disk (`end: "done"`) or why not (`text` without `end`: it goes on trying) |
+| `checked: [ … ]` | only from `check`: it would work, and when it would count |
+| **none of them** | **as `Unclear`:** it may have happened. Never repeat; ask `order`, or read and compare |
 
-Rules for the owner, all taken over by SoulKit: look for the `id` among the last 1,024; compare versions; check everything; change everything in one step; answer; write; report. `before` holds the old values for log and undo.
+Rules for the owner, all taken over by SoulKit: look whether the `id` is known; compare versions; check everything; change everything in one step; answer; write; report. `before` holds the old values for log and undo, never those of a secret.
 
-**What the caller does after `Unclear` or no answer:** never the same again; `order` with the `id`, and if that is `not-found`, `read` and compare.
+**What the caller does after `Unclear` or no answer:** never the same again; `order` with the `id`, and if that is `not-found`, `read` and compare. How many numbers an owner remembers is its own business: a forgotten one is `not-found`, and the versions protect.
 
 ### 4.5 Rust, WASM, Java
 
 Rust: SoulKit builds everything (section 8). WASM: the same source, the grant `/wasm grant <caller> …` is not needed, since SoulPanel as a native plugin may call restricted functions [R]; the WASM side answers one call at a time. Java: `PluginApis` of the Open Bukkit Layer offers the functions; the reference has a complete example for a settings page. A Java plugin without a helper has to make versions itself; a counter for each value or the value as text is enough.
+
+### 4.6 Numbers
+
+A number both sides rely on could never be raised without breaking one of them. So there are two kinds:
+
+| | | |
+|---|---|---|
+| **For ever** | names of pages, blocks, buttons, abilities, words, `id`, versions 1 to 64 letters; paths, objects, places to go on (`next`) up to 256; 32 levels, which the server sets | large enough on purpose: a version can be a UUID or a whole SHA-256 |
+| **At least** | everybody takes 64 pages, 400 blocks and 256 KiB for a page, 8 levels of blocks, 100 changes and 256 KiB in a request, 100 rows, 50 options | whoever takes more says so: the owner in `limits` of `describe`, the asking side in `_limits`. A number that is not named is the one here |
+
+A chain of `else` has no length of its own: it counts to the levels.
 
 ## 5. Messages between browser and game server
 
@@ -207,6 +235,8 @@ CBOR, the same encoding as between plugins, so nothing is converted on the game 
 | `drop {question}` | an answer nobody wants any more |
 | `proposals`, `log`, `undo`, `work` | SoulPanel |
 
+A session says once, in `start`, what it can (`_can`) and takes (`_limits`), since here both sides remember it; otherwise section 6 holds for these messages as well.
+
 News from the server: `changed` (fields with new values, only for open pages), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
 
 - **The page description is reduced on the server,** before its hash is made: what somebody may not see is not in it.
@@ -223,7 +253,7 @@ SoulPanel's protocol has a version of its own. The service delivers every main v
 
 ## 6. How the interface grows without breaking
 
-The same promise as Soulshale's plugin ABI 1 and our `docs/tools.md` 1.x. It holds for `<plugin id>:panel` **and** for the messages of section 5.
+The same promise as Soulshale's plugin ABI 1 and our `docs/tools.md` 1.x. It holds for the **messages** of `<plugin id>:panel`, whoever has written the plugin and in which language, and for those of section 5. SoulKit makes it easy to keep; it is not what keeps it.
 
 ### 6.1 Rules
 
@@ -231,17 +261,20 @@ The same promise as Soulshale's plugin ABI 1 and our `docs/tools.md` 1.x. It hol
 |---|---|---|
 | **R1** | Within 1.x only additions. Nothing is removed, renamed, or gets another meaning, unit or default | comparing the description of the interface with that of the last release (`scripts/interface-lock`): only new lines are allowed |
 | **R2** | What may be missing never becomes needed; what always comes never becomes missing | the same comparison |
-| **R3** | A new field in a **request** goes only to somebody who has named the ability for it in `can`. A new field in an answer is always allowed | the sender takes the set as a parameter; a test sends with each smaller set |
-| **R4** | Unknown fields in an answer or description are passed over, and **kept and handed back** where they are part of a value | tests with random added fields |
+| **R3** | A new field in a **request** goes only to somebody who has named the ability for it in `can`, a new **kind of answer** only to a request whose `_can` names it. A new field in an answer is always allowed | the sender takes the set as a parameter; a test sends with each smaller set |
+| **R4** | Unknown fields in an answer or description are passed over, and **kept and handed back** where they are part of a value | tests with random added fields and shapes; SoulPanel compares old and new value and refuses a change that has lost a part |
 | **R5** | Unknown words (kind of block, mark, state, reason, verb) have a fixed meaning each: see 6.3 | a test for each place where words stand |
-| **R6** | An identifier is for ever: page, field, button, word. Shown names may change any time | list of identifiers of each plugin in its repository, compared in the check |
+| **R6** | An identifier is for ever: page, path, button, word. Shown names may change any time | list of identifiers of each plugin in its repository, compared in the check |
 | **R7** | A 2.0 would be a second interface, `<plugin id>:panel` in version 2 beside 1, which `soulshale.interop` allows [R]. SoulPanel reads both, for at least two years | |
+| **R8** | Whatever makes something **stricter** stands where an unknown word means no: in `needs-to-see`, `needs-to-change`, or in a field of a request that has to be understood. What is new for convenience names a simpler one in `else` | the paper trials; a test with unknown words in both lists |
+| **R9** | An owner **refuses a request with anything unknown in it** (`refused: "unknown"` with `field`) before anything happens: a field, a filter, a kind of change. Only hints, `_…`, may be passed over, and so nothing may be a hint that would do harm unread | the test kit sends each request with one unknown thing in each place |
+| **R10** | No number becomes smaller, and none that is "for ever" changes (4.6) | the same comparison as R1 |
 
-R3 differs from our other interfaces, where an unknown field in a request is refused. That stays the safety net: if somebody sends one anyway, the call is refused before anything happens, not half understood.
+R3 and R9 belong together: R3 keeps the call from being made, R9 is the net below it. A refusal and not an error, because after an error nobody is sure whether something has happened.
 
 ### 6.2 Three sides, updated apart
 
-Each side names its version and what it can do: `can: ["base-1", "file-1", "move-1", "map-1", …]`. Short names, never taken back. **The smaller common set counts.** SoulPanel stands in the middle: it knows both sets and hides from each what the other cannot do.
+Each side names what it can do beyond the first version: `can: ["move-1", "file-1", …]`. Short names, never taken back; the version of the interface is only the page its author has read. **The smaller common set counts.** SoulPanel stands in the middle: it knows both sets and hides from each what the other cannot do. In its requests to an owner `_can` holds what SoulPanel **and** the site understand.
 
 | Plugin | SoulPanel | Site | What happens |
 |---|---|---|---|
@@ -253,23 +286,43 @@ Each side names its version and what it can do: `can: ["base-1", "file-1", "move
 | old | new | old | the oldest set; everything of the first release works |
 | old | old | old; new | nothing changes; the same as "old, old, new" |
 
-**Rights never depend on it:** a verb or mark SoulPanel does not know counts as `power` and is refused where it cannot be asked about.
+**Rights never depend on it:** a verb SoulPanel does not know is refused, a mark counts as `power`, a word in `needs-…` as no.
 
 ### 6.3 Unknown things
 
+**In an answer or description,** for whoever reads it:
+
 | Unknown | Meaning |
 |---|---|
-| kind of block | show its `else` (a chain of up to 3 simpler blocks); without one: title, help, value as text, not editable, "needs a newer site" |
-| property of a block | passed over; the owner checks values in any case |
-| shape of a value | shown as text, not editable, not checked by SoulPanel, never sent back |
-| mark, class | `power` |
+| kind of block | the first that fits: its `else`, whose missing properties are those of the block itself; with `path` and `shape` a plain `field`; with `blocks` a `section`; otherwise title, help, value as text, not editable, "needs a newer site" |
+| property of a block or shape | passed over; the owner checks values in any case |
+| shape of a value | its `else`. Without one: shown as text, not editable, not checked by SoulPanel, never part of a change |
+| **shape or field within** a list, record or map | that part is shown as text and cannot be edited; its known neighbours can. **It goes back exactly as it came,** with its kind of number, also when entries are moved, copied or removed. A new entry is only offered if the unknown part has a default or may be missing |
+| kind of page | its name, "needs a newer site" |
+| mark | `power` |
+| word in `needs-to-see` | not there, as without the right |
+| word in `needs-to-change` | can be read, not changed |
 | verb | not allowed |
 | `counts` | "it is not known when this counts" |
-| reason of a refusal | the refusal with its text |
-| state | the text that comes with it |
+| `from`, state | nothing, or the text that comes with it |
+| reason of a refusal | the refusal with its text; nothing has changed |
+| word behind `ask` | nothing has changed; the text, and that this page cannot answer it |
+| **kind of answer** to `apply`, `do` | as `Unclear`: never repeat, ask `order`, or read and compare |
+| **kind of answer** to `check` | it is not known; `apply` decides |
+| word behind `end` of an order | it is over, a part may have happened: read and compare |
+| a value that is missing without `set` or `long` | "not known"; not editable |
 | symbol | a neutral one |
-| kind of news | passed over; the next question gets the truth |
+| kind of news, field of the event | passed over; the next question gets the truth |
 | language | English |
+
+**In a request,** for the owner:
+
+| Unknown | Meaning |
+|---|---|
+| hint, field of a hint | passed over |
+| `_by.kind`, or no `_by` | `guest`, never more |
+| word in `_can` | passed over |
+| any other field; kind of change; word in `where` or `sort`; path, page, object, button | refused, nothing happens |
 
 An unknown thing is never an error, and never resets a value.
 
@@ -282,25 +335,39 @@ An unknown thing is never an error, and never resets a value.
 - **Tables renewed as a whole** (`renewed` in `settings!`): `was` for each former key comes from `Former`.
 - **Pages** and buttons the same way, so links between plugins and rights in permission plugins go on working. A right on an old name counts for the new one as long as `was` names it.
 
-### 6.5 Tried on paper: three later functions
+### 6.5 Tried on paper
+
+**First round,** three later functions:
 
 | Invented, for 1.4 | How it is added | Old plugin, new site | New plugin, old site or old SoulPanel |
 |---|---|---|---|
 | **A block "calendar"** for opening hours | new kind `calendar` with shape `list {of: record}` and `else: records` | nothing | draws an editable list of records with times; loses nothing |
 | **Live chat below a page**: the plugin sends lines at any time | ability `stream-1`, function `follow`, news `line` | the site sees no `stream-1` and offers nothing | old SoulPanel does not name `stream-1`: the block's `else` is a `log` that is asked every 5 seconds; old site: the news kind is unknown and passed over, the `log` works |
-| **Approval by two people** for a value | new mark `power-2` | nothing | unknown mark counts as `power`: one question instead of two. **Not as strict as the author wants;** so a mark that must not be weakened is sent as `mark: "locked", mark-2: "power-2"`: old sides lock it, new ones ask twice |
+| **Approval by two people** for a value | `needs-to-change: ["two-people"]` | nothing | the value can be read and not changed, until SoulPanel is new enough to ask twice |
 
-The third case shows a rule worth writing down (**R8**): whatever makes something **stricter** must name an older word that is at least as strict; what is new for convenience names a simpler one.
+**Second round,** five that were chosen to break the draft, and did:
+
+| Invented | What broke | What was changed | Now |
+|---|---|---|---|
+| **A new kind of value:** times of the week, as a setting and as one column in a list of records | An old site could only show it, although a list of texts would have done. In the list, changing the name beside it sent the record back without the times, or not at all | `else` in shapes; unknown parts go back as they came, and SoulPanel compares (R4) | old side: a list of texts it can edit, or a part that stays as it is while the neighbours change |
+| **A new way to save:** "from Friday on", answered by `planned` instead of `done` | The owner had heard `can` in `describe`, from one of two readers and before its reload, so it could not know who understands `planned`. Nobody had said what an unknown kind of answer means. A field `from-when` that is passed over would have saved at once | `_can` with every request; a new kind of answer only where it names the ability; unknown answers count as `Unclear`; unknown fields are refused (R9) | old plugin: refuses `from-when`, nothing happens; old SoulPanel: never gets `planned` |
+| **Two plugins together:** a region and its plot renamed in one step, held by both and then confirmed; and a page that shows a block of another plugin | A link as one text could not be taken apart when a region has `/` in its name. The rest fits: ability `hold-1`, a field `hold` that an old owner refuses, a new kind of answer `held` | links are fields | if one of the two is old, SoulPanel does it one after the other, as today, and says so |
+| **A new kind of right:** a moderator may raise a price by a tenth at most; and "only somebody who is in the game may see this" | One mark for each value had no place for it. An unknown mark counts as `power`: less than the author wants for the one who has `power`. `mark-2` beside `mark`, the first idea, needs a third with the next one. In the request, a limit in `_by` would have been passed over | `needs-to-see` and `needs-to-change`, where unknown means no (R8); a hint never makes a request narrower | old SoulPanel: locked or not there, never too open; old owner: refuses a request with a limit it does not know |
+| **Much more data:** 20 million lines of a log, a value of 5 MB, a save of 100,000 changes, a page with 5,000 settings | `from: 5000` makes an owner count to 5,000. A value that did not fit was just missing, and a site could have taken it for empty and saved that. 1,024 numbers of orders, 50 options and 3 steps of `else` could never have been raised | only `after`, a place the owner makes; `long` instead of the value; numbers in two kinds, and those that may grow are named by each side (4.6, R10) | more is an addition: `jump-1`, `parts-1` for a save or page in parts, `limits` for the rest |
+
+Not a gap, but worth knowing: **all or nothing ends where a request ends.** A save larger than `limits` allows is several saves, unless both sides have an ability for saving in parts.
 
 ### 6.6 Before 1.0
 
-- Until then the interface is version `0.<n>`, marked as a draft in `docs/panel.md`; SoulPanel reads only the `0.<n>` it was built with, and says so.
+- Until then the interface is version `0.<n>`, marked as a draft in `docs/panel.md`; SoulPanel reads only the `0.<n>` it was built with, and says so. Within one `0.<n>` the rules hold already, with their tests; what cannot be done as an addition raises `<n>`.
 - **1.0 comes when all of these have used it on a real server:** SoulEdit (settings), SoulGuard (contents, conflicts, file by hand), SoulPlots (long work), one Java plugin and one WASM plugin not written by the author of the interface; when the test kit has been passed by all of them; when a site one version older and one newer have been tried; and when the paper trial of 6.5 has been repeated with what was learnt.
 - Still marked as a draft **after** 1.0, each behind its own ability, until used twice: `item-grid`, areas by dragging, `frame`, `own`, `stream`.
 
 ### 6.7 Checked for good
 
-`tests/recorded/<version>/` holds messages of every published version: descriptions, requests, answers, news, from our plugins and from both foreign ones. They are never changed or deleted. A build fails if it cannot read one, reads something else out of it, or gives back a value with a lost part. The same files are read by the plugin (Rust) and the site (TypeScript). In the check every release also runs once with the site of 1.0 and once with a plugin of 1.0.
+`crates/soulkit-api/recorded/panel/<version>/` in SoulKit holds messages of every published version: descriptions, requests, answers, news, from our plugins and from both foreign ones. They are never changed or deleted. A build fails if it cannot read one, reads something else out of it, or gives back a value with a lost part. The same files are read by the plugin (Rust) and the site (TypeScript). In the check every release also runs once with the site of 1.0 and once with a plugin of 1.0.
+
+**The Rust types for authors only grow, too:** structures and enums others may read are `#[non_exhaustive]` and made by builders, new methods of traits have defaults. Otherwise a new SoulKit would force every plugin to be rewritten, although its messages still fit.
 
 ## 7. The plugin SoulPanel
 
@@ -369,19 +436,20 @@ Open saves stand in `open.jsonl` until their end is known. At the start SoulPane
 | `Named` | sections with free names over a base | `make`, `remove`, `from: above` |
 | `soulkit-api::panel` | | types, `describe` by builder, checks of 6.1, `Reader` for SoulPanel and SoulMCP |
 | `soulkit-server::panel` | | `Settings` page from `Current`; `Objects` trait (`list`, `get`, `apply`); numbers of orders; the two answers with `Soon`; files (temporary folder, names, limits); event |
-| `Soon` | saves some time after a change | tells when something asked for is on the disk (`after(id)`), and "now" for a waiting person |
+| `Soon` | saves some time after a change | tells when something asked for is on the disk (`after`), and `hurry` for a waiting person |
 | `soulkit-api::panel::testing` | | the test kit (specification 8.9) |
 
 ```rust
 pub trait Objects: Send + Sync + 'static {
     type Object: Record;                      // record! gives fields and shapes
-    fn list(&self, ask: &Ask) -> Found;       // beside the tick, from the state in memory
+    fn list(&self, ask: &Ask) -> Found<Self::Object>;  // beside the tick, from the state in memory
     fn get(&self, id: &str) -> Option<Self::Object>;
     fn apply(&self, step: &mut Step<Self::Object>) -> Result<(), Refused>;  // all or nothing
+    fn saving(&self) -> &Soon;                // writes the state
 }
 ```
 
-`Step` holds old and wanted state; versions were compared **under the same lock** in which `apply` runs, so nothing can slip between comparing and changing. An author cannot answer "saved": only `Soon` or the writing itself does.
+`Step` holds the wanted changes. The author takes the own lock and lets `step.compare(…)` look at the present objects; only then does `step.take()` hand out what to put or remove, so nobody can forget to compare, and nothing can slip in between. For `check` it hands out nothing. An author cannot answer "saved": only `Soon` or the writing itself does.
 
 ## 9. Service and website
 
