@@ -1,0 +1,9 @@
+# The package description of the native build. `scripts/package.sh` fills in the version.
+id = "shop-wasm"
+name = "Shop-Wasm"
+version = "@version@"
+api = "1.0"
+library = "shop_wasm"
+threading = "concurrent"
+description = "A shop that a panel can change. An example of SoulPanel for the sandbox."
+website = "https://github.com/hthoene/SoulPanel"

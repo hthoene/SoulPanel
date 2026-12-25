@@ -1,0 +1,5 @@
+name: Shop-Java
+version: 1.0.0
+main: shop.Shop
+api-version: '1.21'
+description: Categories, items and prices, which a panel can change. An example for SoulPanel in Java.

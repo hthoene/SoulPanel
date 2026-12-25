@@ -730,6 +730,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "shop-visitor"
+version = "0.1.0"
+dependencies = [
+ "soulkit-api",
+]
+
+[[package]]
+name = "shop-wasm"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "soulkit",
+ "soulkit-api",
+ "soulkit-server",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -770,7 +788,7 @@ dependencies = [
 [[package]]
 name = "soulkit"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=59cd69a130ecb58b9ebdfcbeccebce9adf7c7779#59cd69a130ecb58b9ebdfcbeccebce9adf7c7779"
+source = "git+https://github.com/hthoene/SoulKit?rev=10ba0ff24d6214e01e9c76377f36c7d676744091#10ba0ff24d6214e01e9c76377f36c7d676744091"
 dependencies = [
  "serde_json",
  "toml",
@@ -779,7 +797,7 @@ dependencies = [
 [[package]]
 name = "soulkit-api"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=59cd69a130ecb58b9ebdfcbeccebce9adf7c7779#59cd69a130ecb58b9ebdfcbeccebce9adf7c7779"
+source = "git+https://github.com/hthoene/SoulKit?rev=10ba0ff24d6214e01e9c76377f36c7d676744091#10ba0ff24d6214e01e9c76377f36c7d676744091"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -789,7 +807,7 @@ dependencies = [
 [[package]]
 name = "soulkit-server"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=59cd69a130ecb58b9ebdfcbeccebce9adf7c7779#59cd69a130ecb58b9ebdfcbeccebce9adf7c7779"
+source = "git+https://github.com/hthoene/SoulKit?rev=10ba0ff24d6214e01e9c76377f36c7d676744091#10ba0ff24d6214e01e9c76377f36c7d676744091"
 dependencies = [
  "serde_json",
  "sha2",
@@ -802,7 +820,7 @@ dependencies = [
 [[package]]
 name = "soulkit-web"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=59cd69a130ecb58b9ebdfcbeccebce9adf7c7779#59cd69a130ecb58b9ebdfcbeccebce9adf7c7779"
+source = "git+https://github.com/hthoene/SoulKit?rev=10ba0ff24d6214e01e9c76377f36c7d676744091#10ba0ff24d6214e01e9c76377f36c7d676744091"
 dependencies = [
  "rustls",
  "rustls-native-certs",
