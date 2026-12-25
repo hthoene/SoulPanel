@@ -96,7 +96,7 @@ A **choice** is `{value, title?, help?}`. Other kinds of a field are only hints:
 |---|---|
 | `section` | `blocks` |
 | `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
-| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `filters?` (fields with a `word`), `empty?`. `search`: the search looks into it; `narrow`: it stays on a narrow screen. `edit` is not used yet |
+| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column; only `word` and `yes-no` can be chosen. `narrow`: the column stays on a narrow screen. `edit` is not used yet |
 | `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
 | `map` | `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
 

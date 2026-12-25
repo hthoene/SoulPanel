@@ -350,7 +350,6 @@ export class Session implements Connection {
 
   async list(place: Place, block: string, query: Query, signal: AbortSignal): Promise<Rows> {
     const { search, where, sort, descending, page, size } = query;
-    const filters = Object.entries(where).filter(([, value]) => value);
     return readRows(
       await this.#ask(
         {
@@ -360,7 +359,7 @@ export class Session implements Connection {
           from: (page - 1) * size,
           count: size,
           ...(search && { search }),
-          ...(filters.length > 0 && { where: Object.fromEntries(filters) }),
+          ...(Object.keys(where).length > 0 && { where }),
           ...(sort && { sort: { by: sort, down: descending } }),
         },
         { signal },
