@@ -1,0 +1,431 @@
+/* Lists of objects, and objects in an order of their own. */
+
+.sp-table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-4);
+}
+
+.sp-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2g-space-3);
+
+  & > .s2g-search-field {
+    flex: 1 1 11rem;
+    max-inline-size: 24rem;
+  }
+
+  & > select {
+    flex: 0 1 auto;
+    inline-size: auto;
+  }
+
+  & > p {
+    margin: 0 0 0 auto;
+    color: var(--s2g-text-secondary);
+  }
+}
+
+.sp-table-shape {
+  min-block-size: 30rem;
+}
+
+.sp-table-rows {
+  min-inline-size: 0;
+}
+
+/* The heading of the page already says what the table holds. */
+.sp-table-rows caption,
+.sp-rows caption {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The whole row leads to its object. */
+.sp-link-row {
+  position: relative;
+
+  & a {
+    color: inherit;
+    font-weight: var(--s2g-weight-semibold);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 1.75rem;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+
+    &:focus-visible::after {
+      outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+      outline-offset: calc(-1 * var(--s2g-focus-width));
+    }
+  }
+}
+
+.sp-unsaved {
+  margin-inline-start: var(--s2g-space-2);
+  color: var(--s2g-attention-text);
+  font-size: var(--s2g-font-size-sm);
+}
+
+.sp-narrow {
+  display: none;
+  color: var(--s2g-text-secondary);
+  font-size: var(--s2g-font-size-sm);
+  font-weight: var(--s2g-weight-normal);
+}
+
+@media (width < 45rem) {
+  .sp-table-rows [data-wide] {
+    display: none;
+  }
+
+  .sp-narrow {
+    display: block;
+  }
+}
+
+/* ---- Objects in groups */
+
+.sp-ordered {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-5);
+}
+
+.sp-ordered-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s2g-space-3);
+
+  & > .sp-table-tools > :last-child:not(:first-child) {
+    margin-inline-start: auto;
+  }
+}
+
+.sp-groups {
+  & h2 {
+    margin: 0 0 var(--s2g-space-2);
+    font-size: inherit;
+    font-weight: var(--s2g-weight-semibold);
+  }
+
+  & ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2g-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & li {
+    border-radius: var(--s2g-radius-sm);
+  }
+
+  & [data-target] {
+    outline: var(--s2g-border-width) dashed var(--s2g-border-control);
+  }
+
+  & [data-over] {
+    outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+    background: var(--s2g-accent-soft);
+  }
+
+  & .sp-help {
+    margin-block-start: var(--s2g-space-3);
+    font-size: var(--s2g-font-size-sm);
+  }
+}
+
+.sp-wide-only {
+  display: none;
+}
+
+@media (width >= 64rem) {
+  .sp-ordered {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: var(--s2g-space-8);
+  }
+
+  .sp-groups ul {
+    display: grid;
+  }
+
+  .sp-wide-only {
+    display: block;
+  }
+}
+
+/* Keeps its height, so that choosing a row does not move the rows. */
+.sp-selection {
+  display: grid;
+  align-items: center;
+  min-block-size: calc(var(--s2g-control-height) + 2 * var(--s2g-space-1));
+}
+
+.sp-rows.s2g-data-table {
+  --s2g-table-inset: var(--s2g-space-2);
+
+  & > tbody > tr > * {
+    vertical-align: middle;
+  }
+
+  & > tbody > tr[data-dragged] {
+    opacity: 0.45;
+  }
+
+  & > tbody > tr[data-drop='after'] > * {
+    box-shadow: inset 0 -3px var(--s2g-accent-text);
+  }
+
+  & > tbody > tr[data-drop='before'] > * {
+    box-shadow: inset 0 3px var(--s2g-accent-text);
+  }
+
+  & > tbody > tr[data-state='removed'] .sp-item-name {
+    text-decoration: line-through;
+  }
+
+  &[data-dragging] {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  & > :is(thead, tbody) > tr > :is(.sp-grip-cell, .sp-menu-cell) {
+    inline-size: var(--s2g-control-height);
+    min-inline-size: 0;
+    padding: 0;
+  }
+
+  & > tbody > .sp-row-problem > td {
+    border: 0;
+    padding-block: 0 var(--s2g-space-3);
+  }
+}
+
+.sp-menu-cell .s2g-button:not(:hover, [aria-expanded='true']) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.sp-rows .sp-menu-cell {
+  padding-inline-end: var(--s2g-space-1);
+}
+
+@media (pointer: coarse) {
+  .sp-keys {
+    display: none;
+  }
+}
+
+.sp-grip {
+  display: grid;
+  place-items: center;
+  inline-size: var(--s2g-control-height);
+  block-size: var(--s2g-control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2g-radius-sm);
+  background: none;
+  color: var(--s2g-text-muted);
+  cursor: grab;
+  touch-action: none;
+
+  &:hover {
+    background: var(--s2g-surface-sunken);
+    color: var(--s2g-text);
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &:focus-visible {
+    outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+  }
+}
+
+.sp-ghost {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 10;
+  max-inline-size: 16rem;
+  padding: var(--s2g-space-2) var(--s2g-space-3);
+  border-radius: var(--s2g-radius-sm);
+  background: var(--s2g-primary);
+  color: var(--s2g-on-primary);
+  font-weight: var(--s2g-weight-medium);
+  pointer-events: none;
+  translate: -100vw 0;
+}
+
+.sp-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s2g-space-3);
+
+  & > :last-child {
+    display: grid;
+    min-inline-size: 0;
+  }
+}
+
+.sp-swatch {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: var(--s2g-radius-xs);
+  box-shadow: 0 0 0 var(--s2g-border-width) var(--s2g-border-control);
+}
+
+.sp-item-help {
+  color: var(--s2g-text-muted);
+  font-size: var(--s2g-font-size-sm);
+  font-weight: var(--s2g-weight-normal);
+}
+
+.sp-cell {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 5rem;
+  max-inline-size: 7.5rem;
+  min-block-size: var(--s2g-control-height);
+  padding: var(--s2g-space-1) var(--s2g-space-2);
+  border: var(--s2g-border-width) solid var(--s2g-border);
+  border-radius: var(--s2g-radius-sm);
+  background: var(--s2g-page);
+  color: var(--s2g-text);
+  font: inherit;
+  text-align: end;
+
+  &::placeholder {
+    color: var(--s2g-text-muted);
+    opacity: 1;
+  }
+
+  &:hover {
+    border-color: var(--s2g-border-control);
+  }
+
+  &:focus-visible {
+    border-color: var(--s2g-accent-text);
+    outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+  }
+
+  &[aria-invalid] {
+    border-color: var(--s2g-danger);
+  }
+
+  [data-changed] > & {
+    border-color: var(--s2g-accent-text);
+    background: var(--s2g-accent-soft);
+    font-weight: var(--s2g-weight-semibold);
+  }
+}
+
+.sp-rows td > .sp-text-button {
+  display: block;
+  margin: var(--s2g-space-1) 0 0 auto;
+  color: var(--s2g-text-secondary);
+  font-size: var(--s2g-font-size-sm);
+  font-weight: var(--s2g-weight-normal);
+  line-height: 1;
+}
+
+.sp-cell-title {
+  display: none;
+}
+
+/* On a phone each object is a card: what it is above, its numbers side by side below. */
+@media (width < 45rem) {
+  .sp-rows.s2g-data-table {
+    &,
+    & > tbody {
+      display: block;
+    }
+
+    & > thead {
+      display: none;
+    }
+
+    & > tbody > tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      padding: var(--s2g-space-2) var(--s2g-space-1);
+      border-block-start: var(--s2g-border-width) solid var(--s2g-border);
+
+      &:first-child {
+        border: 0;
+      }
+
+      & > :is(th, td) {
+        border: 0;
+        min-inline-size: 0;
+      }
+
+      & > th {
+        flex: 1 1 calc(100% - 3.5 * var(--s2g-control-height));
+        inline-size: 0;
+        padding: var(--s2g-space-2);
+      }
+
+      & > :is(.sp-grip-cell, .sp-menu-cell, .s2g-table-selection) {
+        flex: none;
+      }
+
+      & > th:not(td ~ *) {
+        flex-basis: 100%;
+      }
+
+      & > td[data-numeric] {
+        order: 1;
+        flex: 1 1 28%;
+        align-self: start;
+        padding: 0 var(--s2g-space-1) var(--s2g-space-1);
+        text-align: start;
+      }
+
+      &.sp-row-problem {
+        display: block;
+        border: 0;
+      }
+    }
+  }
+
+  .sp-cell {
+    min-inline-size: 0;
+    max-inline-size: none;
+  }
+
+  .sp-cell-title {
+    display: block;
+    padding-block-end: var(--s2g-space-1);
+    color: var(--s2g-text-muted);
+    font-size: var(--s2g-font-size-sm);
+  }
+}
+
+.sp-rows > thead > tr > th::first-letter {
+  text-transform: uppercase;
+}
