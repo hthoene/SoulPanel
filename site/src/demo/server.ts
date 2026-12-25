@@ -889,8 +889,8 @@ export class MadeUpServer {
 type Step = { readonly change: Fields; readonly index: number; readonly place: Place };
 type TableRow = { readonly id: string; readonly cells: Readonly<Record<string, Cbor>> };
 
-const REGION_COLUMNS = ['name', 'world', 'owners', 'size', 'flags', 'priority'];
-const ENTRY_COLUMNS = ['name', 'world', 'owner', 'price', 'visits', 'since'];
+const REGION_COLUMNS = ['world', 'owners', 'size', 'flags', 'priority'];
+const ENTRY_COLUMNS = ['world', 'owner', 'price', 'visits', 'since'];
 
 const NAMES: ReadonlyMap<string, string> = new Map([
   ...people.map(({ value, label }) => [value, label] as const),

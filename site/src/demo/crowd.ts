@@ -96,7 +96,6 @@ export const entriesPage: Described = {
         id: 'entries',
         noun: { one: 'entry', many: 'entries' },
         columns: [
-          { path: 'name', title: 'Name', shape: TEXT, sort: true, search: true, narrow: true },
           { path: 'world', title: 'World', shape: { kind: 'world' }, sort: true },
           { path: 'owner', title: 'Owner', shape: TEXT, sort: true, search: true },
           { path: 'price', title: 'Price', shape: PRICE, sort: true, unit: 'coins' },
