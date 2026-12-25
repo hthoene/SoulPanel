@@ -19,8 +19,8 @@ use soulkit_api::panel::testing::Trial;
 use soulkit_api::sdk::calls::{Data, PluginApi};
 use soulkit_api::sdk::{self, data, info, prelude::*, scheduler};
 
-static JAVA: PluginApi = PluginApi::new("shop-java:panel", (0, 1));
-static WASM: PluginApi = PluginApi::new("shop-wasm:panel", (0, 1));
+static JAVA: PluginApi = PluginApi::new("shop-java:panel", (0, 2));
+static WASM: PluginApi = PluginApi::new("shop-wasm:panel", (0, 2));
 
 const FUNCTIONS: [&str; 8] = [
     "describe", "page", "read", "list", "options", "check", "apply", "order",

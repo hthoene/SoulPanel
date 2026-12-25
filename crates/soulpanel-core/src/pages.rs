@@ -8,7 +8,7 @@ use std::time::Instant;
 use soulkit::command::Sender;
 use soulkit_api::panel::{
     self, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk, PageInfo,
-    PageText, Read, Sort, Verb as Can, Where,
+    PageText, Read, Sequence, Sort, Verb as Can, Where,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, data};
@@ -125,6 +125,8 @@ pub struct View {
     pub fields: BTreeMap<String, Field>,
     /// The columns they may see, and the names of the tables.
     pub columns: Vec<Column>,
+    /// What else of each row somebody needs who moves objects, as far as they may see it.
+    order: Vec<String>,
     tables: Vec<String>,
     /// The verbs they may use.
     pub can: Vec<&'static str>,
@@ -468,20 +470,26 @@ impl Desk {
                 can.push("remove");
             }
             let mut tables = Vec::new();
-            let mut columns = Vec::new();
+            let mut columns: Vec<Column> = Vec::new();
+            let mut order = Vec::new();
             for block in &typed.blocks {
                 find_tables(block, 0, &mut |table| {
                     tables.push(table.id().to_owned());
                     columns.extend(table.get::<Vec<Column>>("columns").unwrap_or_default());
+                    if let Some(Sequence { path, within, .. }) = table.get("order") {
+                        order.extend(within.into_iter().chain([path]));
+                    }
                 });
             }
             columns.retain(|column| fields.contains_key(&column.path));
+            order.retain(|path| fields.contains_key(path));
             Ok(View {
                 said: typed,
                 description: description.unwrap_or_default(),
                 info,
                 fields,
                 columns,
+                order,
                 tables,
                 can,
                 has_power,
@@ -715,7 +723,12 @@ impl Desk {
             .map(|column| column.path.as_str())
             .collect();
         paths.dedup();
-        let is_edited = view.columns.iter().any(|column| column.edit);
+        for path in &view.order {
+            if !paths.contains(&&**path) {
+                paths.push(path);
+            }
+        }
+        let is_edited = !view.order.is_empty() || view.columns.iter().any(|column| column.edit);
         let row = |row: &Data| {
             let Data::Fields(mut more) = row.clone() else {
                 return None;
@@ -792,13 +805,13 @@ impl Desk {
             }
             wanted.r#where.push(Where::is(path, value.clone()));
         }
-        if let Some(sort) = question.field("sort") {
-            let path = text(sort, "by")
+        for sort in list(question, "sort") {
+            let path = text(sort, "path")
                 .filter(|path| column(path))
                 .ok_or_else(hidden)?;
             let mut by = Sort::by(path);
             by.down = sort.field("down") == Some(&Data::Bool(true));
-            wanted.sort = Some(by);
+            wanted.sort.push(by);
         }
         if from == 0 || described.said.can.iter().any(|can| can == panel::JUMP) {
             let mut ask = self.ask_of(place, "list", wanted);
