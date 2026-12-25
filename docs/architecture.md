@@ -118,7 +118,7 @@ The first message of each side names the room, not the address, so that no proxy
 
 ## 4. The interface `<plugin id>:panel`
 
-Draft 0.1. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md) of SoulKit has the exact messages,** complete enough to follow them without SoulKit; here is only what the plan needs, and why it is so. If the two differ, that page counts. The version is the one the plugin offers the interface with; it stands nowhere else, so that nothing can contradict it. **`describe` is open, all other functions are restricted.**
+Draft 0.2. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md) of SoulKit has the exact messages,** complete enough to follow them without SoulKit; here is only what the plan needs, and why it is so. If the two differ, that page counts. The version is the one the plugin offers the interface with; it stands nowhere else, so that nothing can contradict it. **`describe` is open, all other functions are restricted.**
 
 ### 4.1 Functions
 

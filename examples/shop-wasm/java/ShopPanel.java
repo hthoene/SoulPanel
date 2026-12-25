@@ -118,7 +118,11 @@ final class ShopPanel {
             return new Data().with("blocks", fields);
         }
         boolean items = page.id().equals("items");
-        Data table = new Data().with("kind", "table").with("id", "all").with("columns", columns)
+        Data order = new Data().with("path", "place");
+        if (items) {
+            order.with("within", "category");
+        }
+        Data table = new Data().with("kind", "table").with("id", "all").with("columns", columns).with("order", order)
                 .with("filters", page.fields().stream().map(Field::path).toList())
                 .with("noun", new Data().with("one", items ? "item" : "category").with("many", page.id()))
                 .with("empty", items ? "Nothing is for sale." : "There are no categories.");
@@ -181,7 +185,7 @@ final class ShopPanel {
                 ? answer.with("next", Integer.toString(start + rows.size())) : answer;
     }
 
-    /** As the shop shows them, or by the value that is asked for. */
+    /** As the shop shows them, or by the values that are asked for, the first counts most. */
     @SuppressWarnings("unchecked")
     private Comparator<Map.Entry<String, Map<String, Object>>> order(Field.Page page, Data request)
             throws Refusal, IOException, Store.Damaged {
@@ -191,15 +195,17 @@ final class ShopPanel {
         shown = shown.thenComparing(entry -> String.valueOf(entry.getValue().get("category")))
                 .thenComparing(entry -> (Long) entry.getValue().get("place"))
                 .thenComparing(Map.Entry::getKey);
-        if (request.get("sort") == null) {
-            return shown;
+        Comparator<Map.Entry<String, Map<String, Object>>> all = (one, other) -> 0;
+        List<?> sorts = request.get("sort") == null ? List.of() : request.list("sort");
+        for (Object one : sorts) {
+            Data sort = (Data) one;
+            only(sort, "sort[].", "path", "down");
+            String path = field(page, sort.get("path")).path();
+            Comparator<Map.Entry<String, Map<String, Object>>> asked =
+                    Comparator.comparing(entry -> (Comparable<Object>) entry.getValue().get(path));
+            all = all.thenComparing(sort.get("down") != null && sort.bool("down") ? asked.reversed() : asked);
         }
-        Data sort = request.data("sort");
-        only(sort, "sort.", "path", "down");
-        String path = field(page, sort.get("path")).path();
-        Comparator<Map.Entry<String, Map<String, Object>>> asked =
-                Comparator.comparing(entry -> (Comparable<Object>) entry.getValue().get(path));
-        return (sort.get("down") != null && sort.bool("down") ? asked.reversed() : asked).thenComparing(shown);
+        return all.thenComparing(shown);
     }
 
     private Data options(Data request) throws Refusal, IOException, Store.Damaged {

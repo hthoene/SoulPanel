@@ -9,8 +9,8 @@ use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel::{
     Apply, Asked, At, Block, Change, Changed, Check, Column, Description, End, List, Mark, Order,
-    Outcome, PageAsk, PageInfo, PageText, Progress, Read, Row, Rows, Shape, Stamped, Values,
-    refused,
+    Outcome, PageAsk, PageInfo, PageText, Progress, Read, Row, Rows, Sequence, Shape, Stamped,
+    Values, refused,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error, ErrorCode, data};
@@ -79,7 +79,8 @@ impl Shop {
             ],
         );
         for (name, weight) in [("leo", 190), ("max", 60), ("tom", 200)] {
-            shop.put("animals", name, &[("weight", weight.into())]);
+            let values = [("weight", weight.into()), ("place", 10.into())];
+            shop.put("animals", name, &values);
         }
         shop
     }
@@ -130,9 +131,14 @@ impl Shop {
             "animals" => {
                 let mut column = Column::new("weight", "Weight", whole.clone());
                 column.sort = true;
-                let mut page = PageText::new(vec![Block::table("all", [column])]);
+                let mut page = PageText::new(vec![
+                    Block::table("all", [column]).order(Sequence::by("place")),
+                ]);
                 page.object = Some(vec![
-                    Block::field("weight", "Weight", whole).mark(Mark::Normal),
+                    Block::field("weight", "Weight", whole.clone()).mark(Mark::Normal),
+                    Block::field("place", "Place", whole)
+                        .mark(Mark::Normal)
+                        .optional(),
                 ]);
                 page
             }

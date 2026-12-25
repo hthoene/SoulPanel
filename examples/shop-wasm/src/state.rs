@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use soulkit::files;
+use soulkit::files::Kept;
 use soulkit_api::record;
 use soulkit_server::{Soon, Wait};
 
@@ -132,12 +132,12 @@ pub struct State {
 }
 
 impl State {
-    /// Reads the file. One that is no shop stays as it is, and the plugin does not start.
+    /// Reads the file, which is never written over what somebody has edited since. One that is no shop stays as it is, and the plugin does not start.
     pub fn open(path: PathBuf) -> io::Result<Self> {
-        let goods = match std::fs::read(&path) {
-            Ok(text) => Goods::read(&text)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Goods::first(),
-            Err(error) => return Err(error),
+        let file = Kept::new(path);
+        let goods = match file.read()? {
+            Some(text) => Goods::read(&text)?,
+            None => Goods::first(),
         };
         let goods = Arc::new(Mutex::new(goods));
         let kept = Arc::clone(&goods);
@@ -147,7 +147,7 @@ impl State {
         };
         let saving = Soon::new("shop.json", wait, move || {
             let goods = lock(&kept).clone();
-            files::write(&path, &goods.write()?)
+            file.write(&goods.write()?)
         });
         Ok(Self { goods, saving })
     }

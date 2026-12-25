@@ -33,6 +33,7 @@ pub fn pages(settings: &Arc<Current<crate::Settings>>, state: &Arc<State>) -> Pa
         block.with("shape", Shape::text(1, Some(32)))
     })
     .field("place", |block| block.with("shape", place.clone()))
+    .order("place", None)
     .can_make(Mark::Normal)
     .can_remove("Only an empty category can go.");
     let from = Arc::clone(state);
@@ -43,13 +44,11 @@ pub fn pages(settings: &Arc<Current<crate::Settings>>, state: &Arc<State>) -> Pa
         .options("category", move |ask| categories_like(&from, ask))
         .field("price", |block| {
             block
-                .with(
-                    "shape",
-                    Shape::decimal(0.01, 1_000_000.0).with("decimals", 2),
-                )
+                .with("shape", Shape::decimal(0.01, 1_000_000.0).decimals(2))
                 .unit("coins")
         })
         .field("place", |block| block.with("shape", place.clone()))
+        .order("place", Some("category"))
         .can_make(Mark::Normal)
         .can_remove("Nobody can buy or sell it any more.");
     Panel::new("shop-wasm")
@@ -71,7 +70,10 @@ fn categories_like(state: &State, ask: &Options) -> Vec<Choice> {
 }
 
 /// Rules for new names, and for how many there are.
-fn check_new<O: Clone + soulkit_api::Fields>(step: &Step<O>, there: usize) -> Result<(), No> {
+fn check_new<O: soulkit_api::Fields + Clone + Send + Sync + 'static>(
+    step: &Step<O>,
+    there: usize,
+) -> Result<(), No> {
     let new = step.wanted().iter().filter(|ready| ready.before.is_none());
     for ready in new.clone() {
         let fits = |letter: char| {
@@ -106,10 +108,18 @@ impl Objects for Categories {
         let mut goods = self.0.goods();
         step.compare(|name| goods.categories.get(name).cloned())?;
         check_new(step, goods.categories.len())?;
+        // The same request may have moved or removed items before.
+        let earlier = step.earlier::<Item>("items");
         for gone in step.wanted().iter().filter(|ready| ready.after.is_none()) {
-            if let Some((item, _)) = goods
+            let stay = goods
                 .items
                 .iter()
+                .filter(|(name, _)| !earlier.contains_key(*name));
+            let planned = earlier
+                .iter()
+                .filter_map(|(name, item)| Some((name, item.as_ref()?)));
+            if let Some((item, _)) = stay
+                .chain(planned)
                 .find(|(_, item)| item.category == gone.name)
             {
                 return Err(step
@@ -168,17 +178,17 @@ impl Objects for Items {
         let mut goods = self.0.goods();
         step.compare(|name| goods.items.get(name).cloned())?;
         check_new(step, goods.items.len())?;
+        // The same request may have made or removed a category before.
+        let earlier = step.earlier::<Category>("categories");
         for ready in step.wanted() {
             let Some(item) = &ready.after else { continue };
-            if !goods.categories.contains_key(&item.category) {
+            let there = match earlier.get(&item.category) {
+                Some(category) => category.is_some(),
+                None => goods.categories.contains_key(&item.category),
+            };
+            if !there {
                 return Err(step
                     .refuse(ready, "category", "there is no such category")
-                    .into());
-            }
-            // The shape says so, but only its ends are checked for us.
-            if ((item.price * 100.0).round() / 100.0 - item.price).abs() > 1e-9 {
-                return Err(step
-                    .refuse(ready, "price", "it has at most 2 decimals")
                     .into());
             }
         }
@@ -320,6 +330,36 @@ mod tests {
             "invalid",
             "{answer:?}"
         );
+        assert_eq!(shop.names("categories"), ["ores", "food"]);
+    }
+
+    #[test]
+    fn a_page_sees_what_the_request_changed_before() {
+        let shop = Shop::new("shop-together");
+        let fuel = data!({ "title": "Fuel", "place": 5 });
+        let stick = data!({ "category": "fuel", "price": 1.0, "place": 1 });
+        let answer = shop.apply(
+            "1",
+            data!([
+                data!({ "page": "categories", "object": "fuel", "make": fuel }),
+                data!({ "page": "items", "object": "stick", "make": stick }),
+            ]),
+        );
+        assert!(answer.field("done").is_some(), "{answer:?}");
+        let version = |page: &str, object: &str| -> String {
+            shop.answer("read", &data!({ "page": page, "object": object }))
+                .get("version")
+                .unwrap()
+        };
+        let gone = [version("items", "stick"), version("categories", "fuel")];
+        let answer = shop.apply(
+            "2",
+            data!([
+                data!({ "page": "items", "object": "stick", "remove": gone[0].as_str() }),
+                data!({ "page": "categories", "object": "fuel", "remove": gone[1].as_str() }),
+            ]),
+        );
+        assert!(answer.field("done").is_some(), "{answer:?}");
         assert_eq!(shop.names("categories"), ["ores", "food"]);
     }
 
