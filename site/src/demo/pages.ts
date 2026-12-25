@@ -360,27 +360,13 @@ export const regionsPage = (missing?: string): Described => ({
         id: 'regions',
         noun: { one: 'region', many: 'regions' },
         columns: [
-          { path: 'name', title: 'Name', shape: TEXT, sort: true, search: true, narrow: true },
-          { path: 'world', title: 'World', shape: { kind: 'world' }, sort: true },
+          { path: 'world', title: 'World', shape: WORLD, sort: true },
           { path: 'owners', title: 'Owners', shape: TEXT, search: true },
           { path: 'size', title: 'Size', shape: TEXT },
           { path: 'flags', title: 'Flags set', shape: { kind: 'whole' }, sort: true },
           { path: 'priority', title: 'Priority', shape: { kind: 'whole' }, sort: true },
         ],
-        filters: [
-          {
-            ...field({
-              kind: 'choice',
-              path: 'world',
-              title: 'World',
-              options: ['world', 'world_nether', 'world_the_end', 'creative'].map((value) => ({
-                value,
-                label: value,
-              })),
-            }),
-            'none-title': 'All worlds',
-          },
-        ],
+        filters: ['world'],
       },
     ],
     object: [
@@ -400,6 +386,10 @@ export const regionsPage = (missing?: string): Described => ({
 });
 
 const TEXT = { kind: 'text' };
+const WORLD = {
+  kind: 'word',
+  words: ['world', 'world_nether', 'world_the_end', 'creative'].map((value) => ({ value })),
+};
 
 const regionPeople: Sketch[] = [
   {

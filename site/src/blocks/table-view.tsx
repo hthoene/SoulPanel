@@ -8,8 +8,9 @@ import { Select } from '@slop2gether/react/select';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NoAnswer } from '../connection.ts';
 import { kindOf, show } from '../fields/register.ts';
-import { type State, usePanel, usePart } from '../panel.ts';
-import type { Noun, Place, Query, Row, Rows, Value } from '../protocol.ts';
+import { readOptions, shapeOf } from '../read/parts.ts';
+import { fieldsOf, type State, usePanel, usePart } from '../panel.ts';
+import type { Field, Noun, Option, Place, Query, Row, Rows, Value } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
 import { count, keyOf, nameOf, numbers, textOf } from '../values.ts';
 import { Shape } from './shape.tsx';
@@ -17,6 +18,7 @@ import type { BlockProps } from './kind.ts';
 import type { Column, TableBlock } from './table.ts';
 
 const SIZE = 25;
+const NO_FIELDS: ReadonlyMap<string, Field> = new Map();
 
 /** What was there last, so that Back shows the list at once and where it was left. */
 const seen = new Map<string, Rows>();
@@ -38,10 +40,41 @@ function remember(key: string, rows: Rows): void {
   if (seen.size > MOST_SEEN && oldest !== undefined) seen.delete(oldest);
 }
 
-function readQuery(query: URLSearchParams, filters: readonly string[]): Query {
+/** One value of the objects to narrow the list by, with what it can be. */
+type Filter = {
+  readonly path: string;
+  readonly title: string;
+  readonly options: readonly (Option & { readonly is: Value })[];
+};
+
+/**
+ * The object of the page says what such a value can be, or its column. Only words, and yes or no, can
+ * be chosen here.
+ */
+function readFilters({ filters, columns }: TableBlock, fields: ReadonlyMap<string, Field>) {
+  return filters.flatMap((path): Filter[] => {
+    const field = fields.get(path) ?? columns.find((one) => one.field.path === path)?.field;
+    if (!field) return [];
+    const { kind, shape } = shapeOf(field.raw);
+    const options =
+      kind === 'yes-no'
+        ? [true, false].map((is) => ({ value: String(is), label: show(field, is), is }))
+        : kind === 'word'
+          ? readOptions(shape, 'words').map((one) => ({ ...one, is: one.value }))
+          : [];
+    return options.length ? [{ path, title: field.title, options }] : [];
+  });
+}
+
+function readQuery(query: URLSearchParams, filters: readonly Filter[]): Query {
   return {
     search: query.get('search') ?? '',
-    where: Object.fromEntries(filters.map((path) => [path, query.get(path) ?? ''])),
+    where: Object.fromEntries(
+      filters.flatMap(({ path, options }) => {
+        const chosen = options.find(({ value }) => value === query.get(path));
+        return chosen ? [[path, chosen.is]] : [];
+      }),
+    ),
     sort: query.get('sort') ?? '',
     descending: query.get('down') === '1',
     page: Math.max(1, Number(query.get('page')) || 1),
@@ -58,7 +91,11 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
   const [attempt, setAttempt] = useState(0);
   const [news, setNews] = useState<{ of: Rows; rows: ReadonlyMap<string, Row>; order: boolean }>();
 
-  const filters = block.filters.map(({ path }) => path);
+  const fields = usePart((state) => {
+    const page = state.pages[keyOf(place)];
+    return page?.state === 'ready' ? fieldsOf(page.answer, { ...place, object: '' }) : NO_FIELDS;
+  });
+  const filters = useMemo(() => readFilters(block, fields), [block, fields]);
   const key = `${keyOf(place)}\n${block.id}?${address.toString()}`;
   const asked = readQuery(address, filters);
   // The first rows come with the page, so that nobody waits twice.
@@ -156,7 +193,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
     search.current?.focus();
   }
 
-  const narrowed = Boolean(asked.search) || Object.values(asked.where).some(Boolean);
+  const narrowed = Boolean(asked.search) || Object.keys(asked.where).length > 0;
   const { noun } = block;
   return (
     <div className="sp-table">
@@ -164,18 +201,18 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
         <SearchField
           ref={search}
           aria-label={`Search ${noun.many}`}
-          placeholder={searchText(block)}
+          placeholder={`Search ${noun.many}`}
           value={asked.search}
           onChange={(event) => ask({ search: event.currentTarget.value })}
         />
-        {block.filters.map(({ path, title, noneTitle, options }) => (
+        {filters.map(({ path, title, options }) => (
           <Select
             key={path}
             aria-label={title}
-            value={asked.where[path]}
+            value={options.find(({ is }) => is === asked.where[path])?.value ?? ''}
             onChange={(event) => ask({ [path]: event.currentTarget.value })}
           >
-            <option value="">{noneTitle ?? `${title}: all`}</option>
+            <option value="">{`${title}: all`}</option>
             {options.map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
@@ -215,6 +252,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
             <DataTable caption={noun.many} compact>
               <thead>
                 <tr>
+                  <th scope="col">{noun.one.charAt(0).toUpperCase() + noun.one.slice(1)}</th>
                   {block.columns.map((column) => (
                     <Head key={column.field.path} column={column} query={asked} ask={ask} />
                   ))}
@@ -243,7 +281,7 @@ export default function Table({ block, place }: BlockProps<TableBlock>) {
 
 /** The question whose answer comes with the page. */
 const isFirst = ({ search, where, sort, page }: Query): boolean =>
-  !search && !sort && page === 1 && !Object.values(where).some(Boolean);
+  !search && !sort && page === 1 && !Object.keys(where).length;
 
 /** Without a total only the next page is known. */
 const pageCount = ({ total, more }: Rows, { page, size }: Query): number =>
@@ -290,13 +328,6 @@ function Head({
   );
 }
 
-/** "Search regions by name or owners", as far as the owner says where it looks. */
-function searchText({ noun, columns }: TableBlock): string {
-  const looked = columns.filter(({ search }) => search).map(({ field }) => field.title);
-  const where = looked.join(' or ').toLowerCase();
-  return `Search ${noun.many}${where && ` by ${where}`}`;
-}
-
 function cell({ cells }: Row, { field }: Column): string {
   const { value = null, names } = cells.get(field.path) ?? {};
   if (value === null || value === '') return '';
@@ -320,8 +351,7 @@ function Line({
   readonly place: Place;
 }) {
   const unsaved = usePart((state) => isDrafted(state, { ...place, object: row.id }));
-  const [, ...others] = columns;
-  const more = others.filter(({ narrow }) => !narrow);
+  const more = columns.filter(({ narrow }) => !narrow);
   return (
     <tr className="sp-link-row">
       <th scope="row">
@@ -341,7 +371,7 @@ function Line({
             .join(' · ')}
         </span>
       </th>
-      {others.map((column) => (
+      {columns.map((column) => (
         <td
           key={column.field.path}
           data-numeric={column.numeric ? '' : undefined}

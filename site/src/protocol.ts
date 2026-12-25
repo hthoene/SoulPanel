@@ -176,7 +176,7 @@ export type PageAnswer = {
 
 export type Query = {
   readonly search: string;
-  readonly where: Readonly<Record<string, string>>;
+  readonly where: Readonly<Record<string, Value>>;
   readonly sort: string;
   readonly descending: boolean;
   /** Counted from 1. */
