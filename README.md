@@ -77,6 +77,10 @@ PLUGIN=examples/shop PROFILE=trial scripts/package.sh --native  # dist/shop.soul
 
 Put both packages into `plugins/` of a Soulshale server and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
 
+## Your own website
+
+The website and the service behind it are one small container. With a domain, on a machine with Docker, it is one file to download, two lines to fill in and `docker compose up -d`; the certificate comes by itself. It also runs behind a web server you have, and can ask for a password. There is no image to download before the first release, but you can build it: [how](docs/hosting.md).
+
 ## Documentation
 
 | Page | What is in it |
@@ -109,6 +113,7 @@ Put both packages into `plugins/` of a Soulshale server and run the service as [
 ```sh
 scripts/quick-check.sh        # what a change can affect, before every push
 scripts/image.sh              # the service with the website in it, as program and container image
+scripts/trial_docker.py       # the Compose files with a real Docker; the workflow "Docker" runs it
 scripts/trial.py              # a session with a real server, a player and a browser (BROWSER=firefox or webkit)
 scripts/trial_people.py       # several people with different roles at the same time, and through the website
 scripts/trial_order.py        # objects moved by hand and sorted, areas of regions, compared with the disk

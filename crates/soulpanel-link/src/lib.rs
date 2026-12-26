@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
+use tungstenite::client::IntoClientRequest as _;
+use tungstenite::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
+use tungstenite::http::{HeaderValue, Response, StatusCode};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Error, Message, WebSocket};
 
@@ -50,6 +53,8 @@ pub enum Heard {
 pub enum Closed {
     /// The service has said so, with this code.
     Code(u16),
+    /// The service lets in only game servers with a token, and ours is none of its own or missing.
+    Token,
     /// There is no connection to the service, or no longer; for the log.
     Lost(String),
 }
@@ -116,8 +121,17 @@ impl Shared {
         &self,
         address: &Address,
         trust: Option<&Path>,
+        token: Option<&str>,
         hear: &mut Hears<'_>,
     ) -> Result<(), Closed> {
+        let mut request = address.socket().into_client_request().map_err(lost)?;
+        if let Some(token) = token {
+            // Letters no header takes are in no token.
+            let shown = HeaderValue::from_str(&format!("Bearer {token}"));
+            let mut shown = shown.map_err(|_| Closed::Token)?;
+            shown.set_sensitive(true);
+            request.headers_mut().insert(AUTHORIZATION, shown);
+        }
         let tcp = address.connect().map_err(lost)?;
         self.keep(&tcp).map_err(lost)?;
         let mut incoming = tcp.try_clone().map_err(lost)?;
@@ -125,9 +139,11 @@ impl Shared {
         let config = WebSocketConfig::default()
             .max_message_size(Some(MOST_MESSAGE))
             .max_frame_size(Some(MOST_MESSAGE));
-        let greeted =
-            tungstenite::client::client_with_config(address.socket(), stream, Some(config));
+        let greeted = tungstenite::client::client_with_config(request, stream, Some(config));
         let (mut socket, _) = greeted.map_err(|error| match error {
+            tungstenite::HandshakeError::Failure(Error::Http(answer)) if wants_token(&answer) => {
+                Closed::Token
+            }
             tungstenite::HandshakeError::Failure(Error::Http(answer)) => {
                 Closed::Lost(format!("it answers with {}", answer.status()))
             }
@@ -192,6 +208,12 @@ impl Shared {
     }
 }
 
+/// Whether it is the service that wants a token, and not a proxy in front of it that wants a password.
+fn wants_token<B>(answer: &Response<B>) -> bool {
+    let way = answer.headers().get(WWW_AUTHENTICATE);
+    answer.status() == StatusCode::UNAUTHORIZED && way.is_some_and(|way| way == "Bearer")
+}
+
 #[allow(
     clippy::needless_pass_by_value,
     reason = "it stands where errors are mapped"
@@ -201,18 +223,20 @@ fn lost(why: impl ToString) -> Closed {
 }
 
 impl Link {
-    /// Begins to connect. `trust` is a file with certificates that count besides those of the system.
+    /// Begins to connect. `trust` is a file with certificates that count besides those of the system,
+    /// `token` what the service wants to see if it is not open to everybody.
     /// `hear` is called on the thread of the connection; while it runs nothing more is read.
     pub fn begin(
         address: Address,
         trust: Option<PathBuf>,
+        token: Option<String>,
         mut hear: impl FnMut(Heard) + Send + 'static,
     ) -> io::Result<Self> {
         let shared = Arc::<Shared>::default();
         let own = Arc::clone(&shared);
         let thread = thread::Builder::new().name("soulpanel-link".to_owned());
         let thread = thread.spawn(move || {
-            let ended = own.run(&address, trust.as_deref(), &mut hear);
+            let ended = own.run(&address, trust.as_deref(), token.as_deref(), &mut hear);
             own.end();
             *locked(&own.socket) = None;
             if let Err(why) = ended {

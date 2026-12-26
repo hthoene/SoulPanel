@@ -1,44 +1,70 @@
-# SoulPanel's service with a certificate, for one's own domain: fill in DOMAIN and SOULPANEL_OPERATOR,
-# then `docker compose up -d` in this folder. docs/hosting.md says more.
+# SoulPanel's website with everything it needs, for a machine on which no web server runs yet. Nothing
+# has to be changed here: what is yours stands in a file named .env beside this one, at least
+#
+#   DOMAIN=panel.example.org
+#   SOULPANEL_OPERATOR="Your name, your address, mail@example.org, the company the machine stands at"
+#
+# Start, and later update:   docker compose up -d --pull always
+# Everything else: https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md
+name: soulpanel
+
 services:
   soulpanel:
-    image: ghcr.io/hthoene/soulpanel:1
+    image: ${IMAGE:-ghcr.io/hthoene/soulpanel:0}
     restart: unless-stopped
+    # All lines of .env that begin with SOULPANEL_ are settings.
+    env_file: [{ path: .env, required: false }]
+    environment:
+      # Only Caddy is in the network below. What .env names comes on top.
+      SOULPANEL_TRUSTED_PROXIES: ${SUBNET:-172.30.80.0/24},fd00::/8,${SOULPANEL_TRUSTED_PROXIES:-}
+    # Files for the settings, such as orders.txt. They stand at /orders/ for the service.
+    volumes: ["./orders:/orders:ro"]
+    networks: [panel]
+    user: "65532:65532"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    cpus: 1
     mem_limit: 768m
-    environment:
-      # The network below: only Caddy is in it.
-      SOULPANEL_TRUSTED_PROXIES: 172.30.80.0/24
-      # Stands on the page about privacy, line by line.
-      SOULPANEL_OPERATOR: |
-        Your name
-        Your address
-        mail@example.org
-        The machine stands at: name of the company
-      # SOULPANEL_ORDERS: /orders/orders.txt
-    # volumes: ["./orders:/orders:ro"]
-    networks: [panel]
+    memswap_limit: 768m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/soulpanel-service", "--healthy"]
+      interval: 30s
+      timeout: 10s
+      start_period: 5s
     logging: &logging
-      options: { max-size: 1m, max-file: "2" }
+      driver: json-file
+      options: { max-size: 1m, max-file: "3" }
 
+  # Gets the certificate by itself and keeps it.
   caddy:
     image: caddy:2
     restart: unless-stopped
+    depends_on: [soulpanel]
     ports: ["80:80", "443:443", "443:443/udp"]
-    environment:
-      DOMAIN: panel.example.org
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy:/data
+    configs: [{ source: caddyfile, target: /etc/caddy/Caddyfile }]
+    volumes: ["caddy:/data"]
     networks: [panel]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
+
+configs:
+  caddyfile:
+    content: |
+      ${DOMAIN:?is missing. Write DOMAIN=panel.example.org with your own domain into the file .env beside compose.yaml, then start again} {
+      	reverse_proxy soulpanel:8080
+      	header Strict-Transport-Security "max-age=31536000"
+      }
 
 networks:
   panel:
+    # With IPV6=true in .env visitors by IPv6 are told apart; else they count as one address.
+    enable_ipv6: ${IPV6:-false}
     ipam:
-      config: [{ subnet: 172.30.80.0/24 }]
+      config: [{ subnet: "${SUBNET:-172.30.80.0/24}" }]
 
 volumes:
   caddy:

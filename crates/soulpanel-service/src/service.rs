@@ -21,6 +21,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
 use crate::budget::Budget;
 use crate::connection::{self, Kind, bytes};
+use crate::guard::Guard;
 use crate::orders::Orders;
 use crate::rooms::Rooms;
 use crate::site::Site;
@@ -48,6 +49,8 @@ pub struct Service {
     pub settings: Arc<Settings>,
     /// The website.
     pub site: Site,
+    /// Who gets in, if not everybody.
+    pub guard: Guard,
     /// The memory for messages.
     pub budget: Arc<Budget>,
     rooms: Mutex<Rooms>,
@@ -117,6 +120,7 @@ impl Service {
     pub fn new(settings: Settings, site: Site, orders: Orders) -> Arc<Self> {
         let settings = Arc::new(settings);
         Arc::new(Self {
+            guard: Guard::new(settings.password.as_ref(), &settings.tokens),
             budget: Budget::new(bytes(settings.waiting_mb, 20)),
             rooms: Mutex::new(Rooms::new(Arc::clone(&settings), orders, now())),
             connections: AtomicU64::new(0),
@@ -153,6 +157,18 @@ impl Service {
 
     pub(crate) fn is_shut_out(&self, address: IpAddr) -> bool {
         self.rooms().addresses.is_shut_out(address, now())
+    }
+
+    /// Whether the address may try a password or a token, after all the wrong ones it had.
+    pub(crate) fn may_guess(&self, address: IpAddr) -> bool {
+        self.rooms().addresses.may_guess(address, now())
+    }
+
+    /// Counts a wrong password or token.
+    pub(crate) fn wrong_guess(&self, what: &'static str, address: IpAddr) {
+        let mut rooms = self.rooms();
+        rooms.addresses.guessed(address, now());
+        rooms.tally.count(what, address);
     }
 
     /// Counts a new connection. `None`: there are too many, or nobody wants it.

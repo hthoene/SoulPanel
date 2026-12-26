@@ -18,6 +18,8 @@ const OWN: &Files = &include!(concat!(env!("OUT_DIR"), "/site.rs"));
 const PAGE: &str = "index.html";
 /// The page about privacy.
 const PRIVACY: &str = "privacy.html";
+/// The page that asks for the password, if there is one.
+const PASSWORD: &str = "password.html";
 /// The place in each of its languages for whoever runs the service, and what is said there as long
 /// as nobody has filled it in.
 const OPERATOR: [(&str, &str); 2] = [
@@ -173,6 +175,29 @@ impl Site {
         } else {
             self.files.get(path)
         }
+    }
+
+    /// The page that asks for the password, of this main version.
+    pub fn password_page(&self, version: &str) -> Option<&File> {
+        self.files.get(&format!("{version}/{PASSWORD}"))
+    }
+
+    /// Whether everybody may have this file, also without the password: the page that asks for it, the
+    /// one about privacy, and what these two need.
+    pub fn is_open(&self, path: &str) -> bool {
+        let Some((version, name)) = path.split_once('/') else {
+            return false;
+        };
+        let names = |page: &str| {
+            let page = self.files.get(&format!("{version}/{page}"));
+            page.is_some_and(|page| String::from_utf8_lossy(&page.plain).contains(name))
+        };
+        let is_page = [PRIVACY, PASSWORD].contains(&name);
+        is_page
+            || self.get(path).is_some_and(|file| {
+                // The font is named in the styles.
+                file.is_lasting && (file.kind == "font/woff2" || names(PRIVACY) || names(PASSWORD))
+            })
     }
 
     /// The main versions there are.

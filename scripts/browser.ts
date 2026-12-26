@@ -1,5 +1,5 @@
-// A browser for scripts/trial.py: usage: node browser.ts <chromium> | firefox | webkit. The last two
-// are those of Playwright; PLAYWRIGHT names the folder of its package playwright-core. Each line of
+// A browser for scripts/trial.py: usage: node browser.ts <chromium> | firefox | webkit | chrome. The
+// last three go through Playwright, `chrome` is the one of the system; PLAYWRIGHT names the folder of its package playwright-core. Each line of
 // stdin is one order as JSON, answered by one line with `is` or `failed`.
 //   {open: address}            a page in a browser of its own; the later orders are about it
 //   {see: expression}          its value in the page
@@ -53,7 +53,9 @@ async function chromium(program: string): Promise<Browser> {
 
 async function playwright(name: string): Promise<Browser> {
   const all = await import(`${process.env['PLAYWRIGHT'] ?? 'no PLAYWRIGHT'}/index.mjs`);
-  const browser = await all[name].launch();
+  const browser = await (name === 'chrome'
+    ? all.chromium.launch({ channel: name })
+    : all[name].launch());
   const complaints: string[] = [];
   const complain = (text: string) => {
     // A service that is restarting is not there for a moment, as it should be; then the proxy has a
@@ -90,7 +92,7 @@ async function playwright(name: string): Promise<Browser> {
 }
 
 const kind = process.argv[2] ?? '';
-const browser = await (['firefox', 'webkit'].includes(kind) ? playwright(kind) : chromium(kind));
+const browser = await (['firefox', 'webkit', 'chrome'].includes(kind) ? playwright(kind) : chromium(kind));
 let page: Tab | undefined;
 
 async function follow({

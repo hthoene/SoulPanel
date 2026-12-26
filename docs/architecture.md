@@ -474,13 +474,13 @@ pub trait Objects: Send + Sync + 'static {
 
 ### 9.1 Service
 
-**Built (PA4); [hosting.md](hosting.md) describes how it is run.** One program with one thread: files of the site from its own memory, `/ws` for rooms, `/healthz`, `/version.json`. Everything is set by environment variables with defaults. Not root, no volume, a read-only file system is enough, the image holds nothing but the program; amd64 only so far. TLS is the proxy's. Headers: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `Referrer-Policy: no-referrer`, `nosniff`. The theme needs no inline styles (tried in Chromium). Logs: start and stop, once a minute the counts of limits reached; never rooms, never addresses of pages, addresses of visitors only if set.
+**Built (PA4); [hosting.md](hosting.md) describes how it is run.** One program with one thread: files of the site from its own memory, `/ws` for rooms, `/healthz`, `/version.json`. Everything is set by environment variables with defaults. Not root, no volume, a read-only file system is enough, the image holds nothing but the program, for amd64 and arm64. TLS is the proxy's. Headers: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `Referrer-Policy: no-referrer`, `nosniff`. The theme needs no inline styles (tried in Chromium). Logs: start and stop, once a minute the counts of limits reached; never rooms, never addresses of pages, addresses of visitors only if set.
 
 - **`rooms.rs` decides, and knows neither connections nor a clock;** `line.rs` holds what waits for one connection, `budget.rs` what waits for all. Whoever sends to a slow reader is read no further, so nothing piles up.
-- **The operator** has a file, read at the start and after a signal: block an address, end a room, switch a main version off. No port, no password.
+- **The operator** has a file, read at the start and after a signal: block an address, end a room, switch a main version off. No port, no password. (That for browsers, `guard.rs`, gives nobody power over the service.)
 - **Trust:** the visitor's address comes from a header only if a listed proxy sends it; pages of other origins may not connect.
 
-Image `ghcr.io/hthoene/soulpanel`, tagged with version; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
+Image `ghcr.io/hthoene/soulpanel`, tagged with the version, which is never replaced, and the main version, which `docker compose up -d --pull always` follows. `scripts/image.sh` builds and pushes it; the workflow *Docker* tries both Compose files with it before; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
 
 ### 9.2 Website
 

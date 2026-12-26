@@ -4,6 +4,7 @@
 //! - [`Settings`]: environment variables; [`orders`]: what the operator can do while it runs,
 //! - [`rooms`]: who is in which room and what they may; knows no connection and no clock,
 //! - [`addresses`], [`meter`]: the limits for each address, and the measure they are made of,
+//! - [`guard`]: password and tokens, while it is not open to everybody,
 //! - [`line`](mod@line), [`budget`]: what waits to be sent, for one connection and for all,
 //! - [`frames`], [`connection`]: the WebSocket, [`http`]: everything before it, [`site`]: the files.
 
@@ -13,6 +14,7 @@ pub mod addresses;
 pub mod budget;
 pub mod connection;
 pub mod frames;
+pub mod guard;
 pub mod http;
 pub mod line;
 pub mod log;

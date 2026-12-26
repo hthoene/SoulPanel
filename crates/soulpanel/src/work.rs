@@ -46,6 +46,15 @@ pub enum Event {
     Stops,
 }
 
+/// Why the service has not taken a session.
+#[derive(Debug)]
+pub enum NotReady {
+    /// It wants another token, or one at all.
+    Token,
+    /// Anything else, in words.
+    Why(String),
+}
+
 /// Everything a session works with.
 pub struct Work {
     pub state: Arc<State>,
@@ -55,7 +64,7 @@ pub struct Work {
     /// The way into `events`.
     pub way: Way<Event>,
     /// Hears once whether the service has taken it.
-    pub ready: Option<Way<Result<(), String>>>,
+    pub ready: Option<Way<Result<(), NotReady>>>,
     pub line: Line,
 }
 
@@ -195,11 +204,31 @@ impl Work {
                 self.lost(&format!("the service has ended it ({code})"), Some(code));
                 Vec::new()
             }
+            Heard::Closed(Closed::Token) => {
+                self.unknown();
+                Vec::new()
+            }
             Heard::Closed(Closed::Lost(why)) => {
                 self.lost(&why, None);
                 Vec::new()
             }
         }
+    }
+
+    /// The service does not take our token. Trying again would only look like guessing, so the session
+    /// is over.
+    fn unknown(&mut self) {
+        self.line.link = None;
+        self.session.cut(Instant::now());
+        warn!(
+            "{} lets in only game servers it knows. Its operator gives you a token for \
+             config.toml, site.token; then: soulpanel reload",
+            self.address
+        );
+        if let Some(ready) = self.ready.take() {
+            let _ = ready.send(Err(NotReady::Token));
+        }
+        let _ = self.way.send(Event::End(Over::Game));
     }
 
     /// The connection is over. Goes on after a while, except if there never was one: then somebody
@@ -208,7 +237,7 @@ impl Work {
         self.line.link = None;
         self.session.cut(Instant::now());
         if let Some(ready) = self.ready.take() {
-            let _ = ready.send(Err(why.to_owned()));
+            let _ = ready.send(Err(NotReady::Why(why.to_owned())));
             let _ = self.way.send(Event::End(Over::Game));
             return;
         }
@@ -238,7 +267,9 @@ impl Work {
         let (number, way) = (self.line.number, self.way.clone());
         let settings = self.state.shared.settings.get();
         let trust = Some(&settings.site.certificates).filter(|path| !path.is_empty());
-        let link = Link::begin(self.address.clone(), trust.map(Into::into), move |heard| {
+        let token = Some(settings.site.token.trim()).filter(|token| !token.is_empty());
+        let (trust, token) = (trust.map(Into::into), token.map(ToOwned::to_owned));
+        let link = Link::begin(self.address.clone(), trust, token, move |heard| {
             let _ = way.send(Event::Heard(number, heard));
         });
         match link {

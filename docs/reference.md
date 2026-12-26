@@ -192,6 +192,7 @@ Where the website is. The game server connects to it by itself, so no port has t
 | Setting | Default | What it does |
 |---|---|---|
 | `address` | `""` | The address of the website and the service behind it, such as "https://panel.example.org". It passes on what browser and game server say to each other and cannot read it. How to run one: docs/hosting.md of SoulPanel. |
+| `token` | `""` | What the website wants to see from game servers if it is not open to everybody. Whoever runs it gives it to you. It stands only here and is shown nowhere. |
 | `enabled` | `true` | Whether SoulPanel may connect to it at all. |
 | `certificates` | `""` | A file with certificates to trust besides those of the system, for a website with a certificate of your own. |
 

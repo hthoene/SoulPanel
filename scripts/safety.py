@@ -231,7 +231,7 @@ class Safety(Trial):
         found = {}
 
         port = free_port()
-        text = (ROOT / "deploy/Caddyfile").read_text().replace("{$DOMAIN}", f"https://localhost:{port}")
+        text = (ROOT / "deploy/Caddyfile").read_text().replace("{$DOMAIN:panel.example.org}", f"https://localhost:{port}")
         # For the certificate of localhost Caddy is its own authority.
         options = "{\n\tadmin off\n\tskip_install_trust\n\tauto_https disable_redirects\n}\n"
         (folder / "Caddyfile").write_text(options + text)

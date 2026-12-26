@@ -110,6 +110,7 @@ struct Record {
     rooms: u64,
     opened: Meter,
     mistakes: Meter,
+    guesses: Meter,
     day: Day,
 }
 
@@ -120,6 +121,7 @@ impl Record {
             rooms: 0,
             opened: Meter::new(now),
             mistakes: Meter::new(now),
+            guesses: Meter::new(now),
             day: Day::new(now),
         }
     }
@@ -129,7 +131,8 @@ impl Record {
     }
 
     fn is_rested(&self, now: Instant) -> bool {
-        self.opened.is_rested(now) && self.mistakes.is_rested(now) && self.day.used(now) == 0
+        let all = [self.opened, self.mistakes, self.guesses];
+        all.iter().all(|meter| meter.is_rested(now)) && self.day.used(now) == 0
     }
 }
 
@@ -140,6 +143,7 @@ struct Limits {
     rooms: u64,
     opened: Rate,
     mistakes: Rate,
+    guesses: Rate,
     day: u64,
 }
 
@@ -152,6 +156,7 @@ impl Limits {
             rooms: settings.address_rooms * times,
             opened: hourly(settings.address_new_rooms),
             mistakes: hourly(settings.address_mistakes),
+            guesses: hourly(settings.address_guesses),
             day: day.saturating_mul(1 << 20),
         }
     }
@@ -260,6 +265,20 @@ impl Addresses {
     pub fn mistake(&mut self, address: IpAddr, now: Instant) {
         if let Some((key, limits)) = self.counts_for(address).next() {
             self.at(key, now).mistakes.spend(&limits.mistakes, 1, now);
+        }
+    }
+
+    /// Whether the address, and the network it lies in, may still guess.
+    pub fn may_guess(&mut self, address: IpAddr, now: Instant) -> bool {
+        self.allows(address, now, |r, limits| {
+            r.guesses.allows(&limits.guesses, now)
+        })
+    }
+
+    /// Counts a wrong password or token.
+    pub fn guessed(&mut self, address: IpAddr, now: Instant) {
+        for (key, limits) in self.counts_for(address) {
+            self.at(key, now).guesses.spend(&limits.guesses, 1, now);
         }
     }
 

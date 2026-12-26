@@ -1,0 +1,17 @@
+# Orders for the service: one in each line, and nothing but remarks at the beginning. To use it, copy it
+# to orders/orders.txt beside compose.yaml and write into .env:
+#
+#   SOULPANEL_ORDERS=/orders/orders.txt
+#
+# then `docker compose up -d`. After each later change: docker compose kill -s HUP soulpanel
+# A mistake is said in the log with its line, and the orders before stay in force.
+
+# This address gets no page and no connection. A network works, too: 203.0.113.0/24 or 2001:db8::/32
+#block 203.0.113.7
+
+# This session is over and cannot be opened again: the first 23 letters behind the # of its link, or its
+# name in the list that `docker compose kill -s USR1 soulpanel` writes into the log.
+#end 9f3ac01b
+
+# This main version of website and protocol is not delivered any more.
+#version-off 1

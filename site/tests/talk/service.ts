@@ -101,7 +101,7 @@ async function proxy(program: string, service: number): Promise<[string, string,
   if (name === 'Caddyfile') {
     // For the certificate of localhost Caddy is its own authority.
     const options = '{\n\tadmin off\n\tskip_install_trust\n\tauto_https disable_redirects\n}\n';
-    text = `${options}${text.replace('{$DOMAIN}', `https://localhost:${secure}, http://localhost:${plain}`)}`;
+    text = `${options}${text.replace('{$DOMAIN:panel.example.org}', `https://localhost:${secure}, http://localhost:${plain}`)}`;
     await writeFile(file, text);
     started = new Program(program, ['run', '--config', file], {
       SERVICE: `127.0.0.1:${service}`,

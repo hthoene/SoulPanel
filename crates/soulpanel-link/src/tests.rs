@@ -21,7 +21,7 @@ fn service(serve: impl FnOnce(Server) + Send + 'static) -> (Link, Receiver<Heard
         serve(tungstenite::accept(tcp).unwrap());
     });
     let (says, heard) = channel();
-    let link = Link::begin(address, None, move |news| says.send(news).unwrap()).unwrap();
+    let link = Link::begin(address, None, None, move |news| says.send(news).unwrap()).unwrap();
     (link, heard)
 }
 
@@ -95,29 +95,51 @@ fn it_ends_from_outside_while_it_waits() {
     // Somebody takes the connection and says nothing.
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = Address::parse(&format!("http://{}", silent.local_addr().unwrap())).unwrap();
-    let link = Link::begin(address, None, |_| {}).unwrap();
+    let link = Link::begin(address, None, None, |_| {}).unwrap();
     let _taken = silent.accept().unwrap();
     drop(link);
 }
 
-#[test]
-fn whoever_is_no_service_is_told_apart() {
+/// What becomes of a connection that is answered like this, and what was asked.
+fn answered(answer: &'static str, token: &str) -> (Heard, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
-    thread::spawn(move || {
+    let asked = thread::spawn(move || {
         let (mut tcp, _) = listener.accept().unwrap();
         // It has to be read, or closing cuts the answer off.
-        let _ = io::Read::read(&mut tcp, &mut [0; 1024]).unwrap();
-        let answer = b"HTTP/1.1 429 Too Many Requests\r\ncontent-length: 0\r\n\r\n";
-        io::Write::write_all(&mut tcp, answer).unwrap();
+        let mut asked = [0; 1024];
+        let length = io::Read::read(&mut tcp, &mut asked).unwrap();
+        let answer = format!("HTTP/1.1 {answer}\r\ncontent-length: 0\r\n\r\n");
+        io::Write::write_all(&mut tcp, answer.as_bytes()).unwrap();
+        String::from_utf8_lossy(&asked[..length]).into_owned()
     });
     let (says, heard) = channel();
     let address = Address::parse(&address).unwrap();
-    let _link = Link::begin(address, None, move |news| says.send(news).unwrap()).unwrap();
-    let Heard::Closed(Closed::Lost(why)) = next(&heard) else {
-        panic!()
-    };
-    assert!(why.contains("429"), "{why}");
+    let hear = move |news| says.send(news).unwrap();
+    let _link = Link::begin(address, None, Some(token.to_owned()), hear).unwrap();
+    (next(&heard), asked.join().unwrap())
+}
+
+#[test]
+fn whoever_is_no_service_is_told_apart() {
+    for answer in [
+        "429 Too Many Requests",
+        // A proxy with a password of its own, which is not ours to give.
+        "401 Unauthorized\r\nwww-authenticate: Basic realm=x",
+    ] {
+        let (heard, _) = answered(answer, "mine");
+        let Heard::Closed(Closed::Lost(why)) = heard else {
+            panic!()
+        };
+        assert!(why.contains(&answer[..3]), "{why}");
+    }
+}
+
+#[test]
+fn a_service_that_wants_another_token_is_understood() {
+    let (heard, asked) = answered("401 Unauthorized\r\nwww-authenticate: Bearer", "mine");
+    assert_eq!(heard, Heard::Closed(Closed::Token));
+    assert!(asked.contains("Bearer mine"), "{asked}");
 }
 
 #[test]
@@ -149,7 +171,10 @@ fn the_end_of_the_encryption_is_the_end_although_the_connection_stays_open() {
     });
     let (says, heard) = channel();
     let address = Address::parse(&format!("https://localhost:{port}")).unwrap();
-    let _link = Link::begin(address, Some(trust), move |news| says.send(news).unwrap()).unwrap();
+    let _link = Link::begin(address, Some(trust), None, move |news| {
+        says.send(news).unwrap();
+    })
+    .unwrap();
     assert_eq!(next(&heard), Heard::Open);
     assert_eq!(next(&heard), Heard::Message(vec![1]));
     let _open = proxy.join().unwrap();
