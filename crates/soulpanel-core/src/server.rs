@@ -79,6 +79,9 @@ pub trait Server: fmt::Debug + Send + Sync {
     /// Tells somebody something in the game.
     fn tell(&self, whom: Sender, lines: Vec<Message>);
 
+    /// Writes a line of the log on the console as well.
+    fn note(&self, line: &str);
+
     /// Writes a line for the operator.
     fn warn(&self, line: &str);
 }

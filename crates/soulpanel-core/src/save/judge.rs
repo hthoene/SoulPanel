@@ -22,15 +22,15 @@ use crate::server::Ask;
 /// What a plugin says of the places of a save, just before it.
 #[derive(Debug, Default)]
 pub struct Seen {
-    described: Option<Answer<Arc<Described>>>,
+    pub(super) described: Option<Answer<Arc<Described>>>,
     /// By the ids of the pages.
     pages: BTreeMap<String, Answer>,
     /// Without those that are made.
-    places: BTreeMap<Place, Answer<Values>>,
+    pub(super) places: BTreeMap<Place, Answer<Values>>,
 }
 
 impl Seen {
-    fn view(&self, desk: &Desk, page: &str, of: Of<'_>, is_for: For) -> Answer<View> {
+    pub(super) fn view(&self, desk: &Desk, page: &str, of: Of<'_>, is_for: For) -> Answer<View> {
         let described = self.described.clone().unwrap_or_else(|| Err(hidden()))?;
         let raw = self
             .pages
@@ -82,7 +82,27 @@ pub struct Judged {
     /// What a person has to agree to in the game.
     pub asks: Vec<Message>,
     /// What is changed, in words, without secrets.
-    pub lines: Vec<String>,
+    pub lines: Vec<Words>,
+}
+
+/// A change in words, without secrets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Words {
+    /// What is changed.
+    pub what: String,
+    /// From what to what.
+    pub how: String,
+}
+
+impl Words {
+    /// All of it, or only what.
+    pub fn text(&self, has_values: bool) -> String {
+        if has_values {
+            format!("{}{}", self.what, self.how)
+        } else {
+            self.what.clone()
+        }
+    }
 }
 
 impl Desk {
@@ -374,8 +394,10 @@ impl Judged {
         ];
         for (verb, _) in verb.into_iter().filter(|(_, is)| *is) {
             let object = plain(change.object.as_deref().unwrap_or("a new one"));
-            self.lines
-                .push(format!("{} {verb}: {object}", plain(&view.info.title)));
+            self.lines.push(Words {
+                what: format!("{} {verb}: {object}", plain(&view.info.title)),
+                how: String::new(),
+            });
             if view.has_power {
                 let key = if verb == "make" {
                     "ask.make"
@@ -395,7 +417,7 @@ impl Judged {
             };
             let in_words = |shown_new: &dyn Fn(Option<&Data>) -> String| {
                 if field.is_secret() {
-                    format!("{title}: a new secret")
+                    ": a new secret".to_owned()
                 } else if is_part(&change.add) || is_part(&change.take) {
                     let list = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
                         let list = lists.as_ref().and_then(|lists| lists.get(path));
@@ -407,20 +429,24 @@ impl Judged {
                     let taken = list(&change.take)
                         .map(|list| format!(" − {list}"))
                         .unwrap_or_default();
-                    format!("{title}:{added}{taken}")
+                    format!(":{added}{taken}")
                 } else if change.make.is_some() {
-                    format!("{title}: {}", shown_new(new.as_ref()))
+                    format!(": {}", shown_new(new.as_ref()))
                 } else {
                     let old = now.get(path).and_then(|now| now.value.as_ref());
-                    format!("{title}: {} → {}", shown(old), shown_new(new.as_ref()))
+                    format!(": {} → {}", shown(old), shown_new(new.as_ref()))
                 }
             };
             if field.has_power() {
                 // All of it: whoever agrees has to see the end, too.
                 let whole = |new: Option<&Data>| asked(new).unwrap_or_else(|| shown(new));
-                self.asks.push(ask("ask.value", in_words(&whole)));
+                self.asks
+                    .push(ask("ask.value", format!("{title}{}", in_words(&whole))));
             }
-            let what = in_words(&shown);
+            let what = Words {
+                how: in_words(&shown),
+                what: title,
+            };
             if change.make.is_none() && !self.lines.contains(&what) {
                 self.lines.push(what);
             }

@@ -1,7 +1,6 @@
 //! What a browser asks and what it is answered. One desk for each session; several questions may be at
 //! work at the same time, each on a thread of its caller.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,8 +31,6 @@ use crate::settings::fits;
 const DESCRIBING: Duration = Duration::from_secs(1);
 /// How long a plugin has for a page, its values or rows.
 pub const READING: Duration = Duration::from_secs(5);
-/// Lines of the log for the page.
-const MOST_LINES: usize = 100;
 
 /// Who a session belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +61,14 @@ impl Owner {
     /// Who has invited them.
     pub fn inviter(&self) -> Option<&str> {
         self.guest.as_ref().map(|_| &*self.name)
+    }
+
+    /// Their name with whoever has invited them, for the game.
+    pub fn full_name(&self) -> String {
+        match self.inviter() {
+            Some(by) => format!("{} (guest of {by})", self.shown()),
+            None => self.name.clone(),
+        }
     }
 
     /// The player whose rights count. `None`: the console.
@@ -165,6 +170,17 @@ impl Desk {
             is_looking: AtomicBool::new(false),
             shared,
         }
+    }
+
+    /// A desk without a browser, for what somebody does in the game, or to see what they may.
+    pub fn aside(shared: &Arc<Shared>, owner: Owner) -> Self {
+        Self::new(
+            Arc::clone(shared),
+            0,
+            owner,
+            Scope::default(),
+            Box::new(|_| {}),
+        )
     }
 
     /// The number of its session.
@@ -502,8 +518,8 @@ impl Desk {
         self.scope.has_plugin(plugin) && !fits(&self.shared.settings.get().plugins.off, plugin)
     }
 
-    /// Answers a question, except for `save`, `saved`, `leave`, `drop` and `end`, which the session
-    /// takes. Waits for plugins.
+    /// Answers a question, except for those that change something and `saved`, `leave`, `drop` and `end`,
+    /// which the session takes. Waits for plugins.
     pub fn answer(&self, question: &Data) -> Data {
         let until = Instant::now() + READING;
         sent(match text(question, "ask").unwrap_or_default() {
@@ -517,7 +533,9 @@ impl Desk {
             "sessions" => self.sessions(),
             "guests" => self.guests(),
             "end-session" => self.end_session(question),
-            "log" => Ok(self.log(count(question, "count").unwrap_or(8))),
+            "log" => self.log(question),
+            "proposals" => self.proposals(),
+            "proposal" => self.proposal(question, until),
             // A newer site has asked although we have not named the ability.
             _ => Err(Refused::new(
                 Reason::NotUnderstood,
@@ -552,47 +570,6 @@ impl Desk {
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
         let said = [&digest_of(&self.state().browser.0)[..], &who].concat();
         Ok(Data::bytes(ring::hmac::sign(&key, &said).as_ref()))
-    }
-
-    /// What was changed last by this person, as far as they still see those pages here.
-    fn log(&self, most: usize) -> Data {
-        let known = RefCell::new(BTreeMap::<Place, bool>::new());
-        let may_see = |plugin: &str, page: &str| {
-            let place = Place {
-                plugin: plugin.to_owned(),
-                page: page.to_owned(),
-                object: None,
-            };
-            if let Some(may) = known.borrow().get(&place) {
-                return *may;
-            }
-            let node = Verb::See.node(plugin, page, None);
-            let nodes = [node.clone()].into();
-            let name = page_name(plugin, page);
-            let rights = || {
-                let sees = |rights: &Rights<'_>| rights.grants(&node, &name, Of::Any) == Grant::Yes;
-                self.rights(&nodes, For::Showing, sees)
-            };
-            let may = self.within(&place).is_ok() && rights().unwrap_or(false);
-            known.borrow_mut().insert(place, may);
-            may
-        };
-        let lines = self.shared.disk.journal.last(most.min(MOST_LINES), |line| {
-            let plugin = line["plugin"].as_str().unwrap_or_default();
-            let pages = line["pages"].as_array().map(Vec::as_slice);
-            line["person"] == self.owner.name.as_str()
-                && line["text"].is_string()
-                && pages.is_some_and(|pages| {
-                    let mut pages = pages.iter().filter_map(|page| page.as_str());
-                    pages.all(|page| may_see(plugin, page))
-                })
-        });
-        let line = |line: serde_json::Value| {
-            let part = |name: &str| line[name].as_str().unwrap_or_default().to_owned();
-            let at = line["at"].as_i64().unwrap_or_default();
-            data!({ "id": part("id"), "at": at, "text": part("text"), "detail": part("detail") })
-        };
-        data!({ "log": lines.into_iter().map(line).collect::<Vec<_>>() })
     }
 
     /// Something has changed in a plugin: a page or an object of it, by its event.

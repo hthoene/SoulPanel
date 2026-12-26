@@ -280,8 +280,9 @@ SoulPanel » Your browser wants to change something that gives power:
 - **The text is made on the server from the checked request,** never taken from the browser. A malicious page cannot change something and show something else here.
 - The yes counts for exactly these values, once, for 5 minutes. Several such changes of one save are one question with a line for each, 20 at most, and every line shows the whole new value. What is too much or too long to be read there is refused: nobody can agree to what they have not seen.
 - Whoever leaves the game while it asks has not agreed.
-- `confirm.power = "self"` is the default. `"other"` asks somebody else with the same right (two pairs of eyes); `"console"` only the console. There is no "never".
-- For a guest the inviter is asked, or anybody with `approve` and `power` for it. If nobody is there, the change waits as a proposal.
+- `confirm.power = "self"` is the default. `"other"` asks everybody else in the game who may do the same (two pairs of eyes), and the first answer counts; `"console"` only the console. There is no "never". The console is always asked itself: whoever sits there can change the setting.
+- For a guest the inviter is asked, and with them everybody with `approve` who may do it. (The inviter has to be in the game in any case, 6.9.)
+- If with `"other"` nobody is there who may, the change waits as a proposal; a secret is refused then. Whoever agrees to somebody else's proposal is the second pair of eyes and is asked themself.
 
 ### 6.7 People without a game account
 
@@ -745,15 +746,15 @@ Some want more than blocks: a quest editor, a drawing board. **Three ways, weigh
 
 ### 14.1 Proposals
 
-Who has `propose` but not `edit` saves a proposal, with a sentence why. Those who could make the change themselves and have `approve` see it on the page *Proposals* and at their next join. They see the old, proposed **and present** values. Yes for all or for single fields; the approver's own rights are checked for each value. If a value has changed since, it is a conflict to decide. A proposal is kept 30 days, at most 100. One's own cannot be approved (`proposals.own`). Theme: ChangeProposal.
+Who has `propose` but not `edit` saves a proposal, with a sentence why. Those who could make the change themselves and have `approve` see it on the page *Proposals* and at their next join. They see the old, proposed **and present** values. Yes for all or for single fields; the approver's own rights are checked for each value. If a value has changed since, it is a conflict to decide. A proposal is kept 30 days, at most 100. One's own cannot be approved (`proposals.own`), nor that of one's inviter by a guest. Secrets cannot be proposed, since a proposal is a file. What becomes of it is told to whoever has proposed it, and stands in the log. Theme: ChangeProposal.
 
 ### 14.2 Log
 
-A line for each change, refusal, opened and ended session, question and its answer, invitation: time, person (for guests also the inviter), browser, plugin, page, object, field, old and new value, result. Secrets as "replaced". Long values shortened with their length. In `plugins/soulpanel/log/`, 90 days, at most 50 MB. The line "wanted" is written **before** the plugin is asked, so a crash hides nothing. No function of the panel changes the log.
+A line for each change, refusal, opened and ended session, question and its answer, invitation: time, person (for guests also the inviter), browser, plugin, page, object, field, old and new value, result. Secrets as "replaced". Long values shortened with their length. In `plugins/soulpanel/log/`, 90 days, at most 50 MB. The line "wanted" is written **before** the plugin is asked, so a crash hides nothing. No function of the panel changes the log. In the browser everybody reads their own lines, and with `soulpanel.log` those of all; what is about a page somebody may not see is not there for them, and where they may not see a value, the line has none.
 
 ### 14.3 Undo
 
-`undo` sets the old values again, **as a new change:** rights, versions and questions as always, and if somebody has changed the value since, it is a conflict. Removed objects can come back if the plugin gave the whole object when it was removed (ours do). Work on the ground of a world is undone by the plugin's own means; the page names them. What cannot be undone says so before it happens.
+`undo` sets the old values again, **as a new change:** rights, versions and questions as always, and if somebody has changed the value since, it is a conflict. Removed objects can come back if the plugin gave the whole object when it was removed (ours do). Work on the ground of a world is undone by the plugin's own means; the page names them. What cannot be undone has no number in the log: a change that has set a secret, and what a plugin has not said enough about. The old values are kept in `undo.jsonl` for `undo.keep-days` (14), 32 MB at most. A change that was taken back can be taken back again.
 
 ## 15. The hosted website and self-hosting
 
@@ -823,18 +824,18 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 | `sessions.survive-restart` • | `true` | not if the roles are others by then |
 | `rights.operators` • | `"admin"` | role of operators; `"none"` |
 | `rights.operator-level` • | 4 | from which level on operators have it, 1 to 4 |
-| `confirm.power` | `"self"` | `"other"`, `"console"` |
+| `confirm.power` • | `"self"` | `"other"`, `"console"` |
 | `confirm.valid-minutes` • | 5 | |
 | `marks.power`, `marks.locked` • | `[]` | patterns such as `"shop.settings.*"`, made stricter |
 | `plugins.off` • | `[]` | plugins whose pages are not offered |
 | `guests.enabled`, `.most`, `.valid-days`, `.wait-hours` • | `true`, 20, 7, 24 | guests do not count for `sessions.most` |
 | `guests.standing` | `false` | P3 |
-| `proposals.most`, `.keep`, `.own` | 100, 30 days, `false` | |
+| `proposals.most`, `.keep-days`, `.own` • | 100, 30, `false` | 20 of one person at most |
 | `files.enabled`, `.max-size`, `.per-day` | `true`, 32 MB, 500 MB | |
 | `limits.saves-a-minute` • | 30 | for each session |
 | `log.days`, `.size-mb` • | 90, 50 | |
-| `log.values`, `.also-console` | `true`, `false` | |
-| `undo.keep` | 14 days | |
+| `log.values`, `.also-console` • | `true`, `false` | |
+| `undo.keep-days` • | 14 | 0: never |
 | `frames.allowed` | `[]` | P3 |
 | `messages.saves` • | `true` | one line in the game after a save |
 | `[messages]`, `[colors]` • | as in all our plugins | |

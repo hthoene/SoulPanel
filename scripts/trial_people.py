@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | guests | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | guests | later | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
 - loses       a right goes, or comes, while a page is open
 - guests      somebody without an account of the game, whoever has invited them, and how that ends
+- later       proposals, a question to somebody else, taking a change back, and the log
 - restart     both go on after a restart, and a role that is another one meanwhile does not
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
@@ -18,7 +19,7 @@ import sys
 
 import trial
 from bundle import DIST
-from safety import Safety, change, results
+from safety import Safety, Stranger, change, results, save
 from server import build
 from trial import Player
 
@@ -215,6 +216,92 @@ class People(Safety):
         self.server.expect("a guest of the console", f"soulpanel yes {code}", "Max is in|is in")
         self.check("sees all pages", self.browser.shows("2 plugins of"), self.browser.text())
 
+    def sits_down(self, player, can="proposals-1"):
+        """A page of this player that keeps to no rule."""
+        page = Stranger(player.opens(), can)
+        self.programs.append(page)
+        player.say(f"soulpanel yes {page.code()}")
+        self.check("somebody is let in", page.hears(lambda one: one.get("body", {}).get("news") == "open"), page.lines)
+        return page
+
+    def later(self):
+        mia, tom, server = self.mia, self.tom, self.server
+        self.ends()
+        self.warden("allow", "Tom soulpanel.use")
+        self.warden("allow", "Tom soulpanel.see.shop")
+        self.warden("forget", "Tom soulpanel.role.shop")
+        self.warden("allow", "Tom soulpanel.propose.shop")
+        his, hers = self.sits_down(tom), self.sits_down(mia)
+        does = lambda page, ask, **more: page.answer(page.sends(save() | {"ask": ask} | more))
+        values = his.values()
+        before = self.file()
+        wanted = [change(81, values["price"]["version"]), change("say cheap", values["command"]["version"], "command")]
+        answer = his.saves(*wanted)
+        self.check("a proposal is no save", "saved" not in str(answer) and self.file() == before, answer)
+        start = len(mia.lines)
+        answer = does(his, "propose", changes=wanted, why="for the sale")
+        number = answer.get("proposal")
+        self.check("it is kept", number and self.file() == before, answer)
+        self.hears("who could do it hears of it", mia.hears("proposes a change", start) or "", f"Tom .* {number}")
+        self.hears("and lists it", mia.types("soulpanel proposals", "Tom"), "2 changes · .* · Settings · .* · for the sale")
+        seen = hers.asks("proposal", proposal=number)
+        price = next(one for one in seen["changes"] if one["path"] == "price")
+        command = next(one for one in seen["changes"] if one["path"] == "command")
+        self.check("with old and new", (price["now"], price["value"], price.get("can")) == (before["price"], 81, True), seen)
+        no = does(his, "decide", proposal=number, yes=[{"index": price["index"], "version": price["version"]}], no=[])
+        self.check("Tom does not agree with himself", no.get("refused") == "not-allowed", no)
+        start = len(tom.lines)
+        yes = [{"index": price["index"], "version": price["version"]}]
+        answer = does(hers, "decide", proposal=number, yes=yes, no=[command["index"]], why="no commands")
+        self.check("one yes, one no", results(answer) == {"shop": "saved"} and self.file()["price"] == 81, answer)
+        self.check("the command stays", self.file()["command"] == before["command"], self.file())
+        self.hears("Tom hears it", tom.hears("The reason", start) or "", "no commands")
+        # What gives power, with two pairs of eyes.
+        self.settings.write_text(self.settings.read_text().replace('power = "self"', 'power = "other"'))
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+        version = hers.values()["command"]["version"]
+        start = len(server.lines)
+        answer = hers.saves(change("say two", version, "command"))
+        self.check("nobody else may: it waits", answer.get("proposal") == number + 1, answer)
+        for node in ("edit.shop", "power.shop", "approve.shop"):
+            self.warden("allow", f"Tom soulpanel.{node}")
+        start = len(tom.lines)
+        waiting = hers.sends(save(change("say two", version, "command")))
+        found = tom.hears("somebody else has to agree", start)
+        self.check("Tom is asked", found, tom.lines[start:])
+        self.check("nothing yet", self.file()["command"] == before["command"])
+        tom.say("soulpanel allow")
+        answer = hers.answer(waiting)
+        self.check("with his yes it counts", results(answer) == {"shop": "saved"} and self.file()["command"] == "say two", answer)
+        self.settings.write_text(self.settings.read_text().replace('power = "other"', 'power = "self"'))
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+        # Back again.
+        log = hers.asks("log", count=9, where={"kind": "change"})["log"]
+        undo = next(one["number"] for one in log if "81" in one["detail"])
+        self.hears("a change is taken back", mia.types(f"soulpanel undo {undo}", "taken back"), f"{undo} is taken back")
+        self.check("the old price", self.file()["price"] == before["price"], self.file())
+        self.hears("only once", mia.types(f"soulpanel undo {undo}", "taken back"), "already")
+        # Whoever has not the right does not know the command.
+        self.hears("not without the right", tom.types(f"soulpanel undo {undo}", "."), "^\\s*soulpanel undo")
+        animal = {"plugin": "shop", "page": "animals", "object": "leo"}
+        whole = hers.asks("page", **animal)
+        answer = hers.saves(animal | {"remove": whole["version"]})
+        self.check("an object is gone", results(answer) == {"shop": "saved"} and "leo" not in self.file()["animals"], answer)
+        undo = next(one["number"] for one in hers.asks("log", count=3)["log"] if one.get("undo"))
+        answer = does(hers, "undo", numbers=[undo])
+        self.check("and comes back", results(answer) == {"shop": "saved"} and "leo" in self.file()["animals"], answer)
+        same = {path: one["value"] for path, one in whole["values"].items() if "value" in one}
+        now = {path: one["value"] for path, one in hers.asks("page", **animal)["values"].items() if "value" in one}
+        self.check("as it was", now == same, (now, same))
+        log = str(his.asks("log", count=50))
+        self.check("Tom reads only what is his", "refused, " not in log and "leo" not in log and "proposal" in log, log)
+        self.hears("the log in the game", mia.types("soulpanel log Tom", "Asked in|proposal"), "proposal|Asked")
+        everything = str(self.journal())
+        self.check("the log has all of it", all(word in everything for word in ("Asked in the game: yes, from Tom", "takes back", "opened")), everything[-800:])
+        for node in ("propose.shop", "edit.shop", "power.shop", "approve.shop", "see.shop"):
+            self.warden("forget", f"Tom soulpanel.{node}")
+        self.warden("allow", "Tom soulpanel.role.shop")
+
     def restart(self):
         browser, other, server = self.browser, self.other, self.server
         self.ends()
@@ -251,6 +338,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "later", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

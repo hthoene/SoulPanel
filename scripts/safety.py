@@ -65,8 +65,8 @@ def decoded(data):
 class Stranger(Program):
     """A browser that keeps to no rule."""
 
-    def __init__(self, link):
-        super().__init__("node", ROOT / "scripts/stranger.ts", link)
+    def __init__(self, link, can=""):
+        super().__init__("node", ROOT / "scripts/stranger.ts", link, env=os.environ | {"CAN": can})
         self.asked = 0
 
     def heard(self):

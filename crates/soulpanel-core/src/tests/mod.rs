@@ -1,10 +1,13 @@
 //! Pages, saves and whole sessions against made-up plugins.
 
+mod log;
 mod pages;
 mod people;
+mod proposals;
 mod saves;
 mod session;
 mod shop;
+mod undo;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -97,12 +100,34 @@ impl Scene {
     }
 
     fn answer_of(&self, ask: impl FnOnce(&Desk, crate::Reply)) -> Data {
-        let (send, take) = std::sync::mpsc::channel();
-        ask(
-            &self.desk,
-            Box::new(move |answer| send.send(answer).unwrap()),
-        );
-        take.recv().unwrap()
+        answer_of(&self.desk, ask)
+    }
+
+    /// Another player in the game, with all rights an operator has or only these.
+    fn joins(&self, player: u128, rights: Option<&[&str]>) -> Arc<Desk> {
+        let mut allowed: Vec<_> = rights
+            .into_iter()
+            .flatten()
+            .map(|&node| node.into())
+            .collect();
+        allowed.push("soulpanel.use".to_owned());
+        let standing = crate::Standing {
+            level: if rights.is_some() { 0 } else { 4 },
+            allowed,
+            denied: Vec::new(),
+        };
+        self.town.others.lock().unwrap().insert(player, standing);
+        self.desk_of(Owner {
+            who: Sender::Player(player),
+            name: format!("Player{player}"),
+            guest: None,
+        })
+    }
+
+    /// Everything the game has said since the last time.
+    fn told(&self) -> String {
+        let told = std::mem::take(&mut *self.town.told.lock().unwrap());
+        format!("{told:?}")
     }
 
     /// Everything that is on the disk now.
@@ -114,6 +139,12 @@ impl Scene {
         let open = std::fs::read_to_string(self.folder.join("open.jsonl")).unwrap_or_default();
         log.chain([open]).collect()
     }
+}
+
+fn answer_of(desk: &Desk, ask: impl FnOnce(&Desk, crate::Reply)) -> Data {
+    let (send, take) = std::sync::mpsc::channel();
+    ask(desk, Box::new(move |answer| send.send(answer).unwrap()));
+    take.recv().unwrap()
 }
 
 /// Follows names and numbers into an answer.

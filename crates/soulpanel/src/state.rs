@@ -129,6 +129,16 @@ impl State {
         self.helpers.run(move || shared.settle());
     }
 
+    /// A player has come: what waits for a decision of theirs is told to them.
+    pub fn has_come(&self, player: u128) {
+        let shared = Arc::clone(&self.shared);
+        self.helpers.run(move || {
+            if let Some(name) = shared.server.player_name(player) {
+                shared.tell_what_waits(player, name);
+            }
+        });
+    }
+
     /// Whether an operator has stopped everything.
     pub fn is_stopped(&self) -> bool {
         self.is_stopped.load(Ordering::Acquire)
@@ -251,7 +261,7 @@ impl State {
     /// Lets a player or the console invite somebody. Answers the link. Waits as [`open`](Self::open).
     pub fn invite(
         self: &Arc<Self>,
-        by: Owner,
+        by: &Owner,
         name: &str,
         role: String,
         seconds: Option<u64>,
@@ -269,13 +279,7 @@ impl State {
         let known = roles
             .get(&role)
             .ok_or_else(|| error("roles.unknown").arg(role.clone()))?;
-        let desk = Desk::new(
-            Arc::clone(&self.shared),
-            0,
-            by.clone(),
-            Scope::default(),
-            Box::new(|_| {}),
-        );
+        let desk = Desk::aside(&self.shared, by.clone());
         desk.learn();
         let lacks = desk
             .lacks(known)
@@ -316,8 +320,11 @@ impl State {
             No::Full(most) => error("invite.full").arg(most),
             No::File(why) => error("guest.file").arg(why.to_string()),
         })?;
-        match self.open_for(by.who, by.name, &invited) {
-            Ok(link) => Ok((link, invited)),
+        match self.open_for(by.who, by.name.clone(), &invited) {
+            Ok(link) => {
+                self.shared.note_guest(by, &invited, true);
+                Ok((link, invited))
+            }
             Err(why) => {
                 // Without a link there is nothing they could use.
                 let _ = self.shared.guests.remove(name);

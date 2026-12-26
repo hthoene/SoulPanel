@@ -16,6 +16,7 @@ pub mod guests;
 mod kept;
 mod limit;
 mod pages;
+pub mod record;
 pub mod rights;
 pub mod roles;
 mod save;
@@ -34,7 +35,8 @@ use soulkit::config::Current;
 pub use data::{Answer, plain};
 pub use desk::{Desk, Guest, Owner, Scope, Way};
 pub use kept::Kept;
-pub use save::Reply;
+pub use pages::UNDO;
+pub use save::{Head, Reply};
 pub use server::{Ask, Away, Offers, Server, Standing};
 pub use session::{Browser, CAN, Do, Over, Session, Ticket};
 

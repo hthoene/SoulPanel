@@ -30,14 +30,18 @@ pub struct Open {
     pub id: String,
     /// Whose it is: the id of a player, or nothing for the console.
     pub who: Option<u128>,
-    /// Their name.
+    /// The name of whoever has saved it.
     pub person: String,
+    /// Who has invited them, if it is a guest.
+    pub by: Option<String>,
     /// The plugin.
     pub plugin: String,
     /// Since when, in seconds since 1970.
     pub at: u64,
     /// What was wanted, as `save` writes it.
     pub wanted: Value,
+    /// Which places and values it is about, as the log has it.
+    pub places: Value,
     /// Whether somebody is still at work on it.
     pub care: Care,
 }
@@ -46,8 +50,9 @@ impl Open {
     fn line(&self) -> String {
         let who = self.who.map(|who| format!("{who:032x}"));
         let line = json!({
-            "order": self.order, "id": self.id, "who": who, "person": self.person,
+            "order": self.order, "id": self.id, "who": who, "person": self.person, "by": self.by,
             "plugin": self.plugin, "at": self.at, "wanted": self.wanted,
+            "places": self.places,
         });
         format!("{line}\n")
     }
@@ -64,9 +69,11 @@ impl Open {
             id: text("id")?,
             who,
             person: text("person")?,
+            by: text("by"),
             plugin: text("plugin")?,
             at: line["at"].as_u64()?,
             wanted: line["wanted"].clone(),
+            places: line["places"].clone(),
             care: Care::Old,
         })
     }
@@ -167,9 +174,11 @@ mod tests {
             id: "7f3a".to_owned(),
             who: Some(5),
             person: "Mia".to_owned(),
+            by: None,
             plugin: "shop".to_owned(),
             at: 12,
             wanted: json!([{ "page": "prices" }]),
+            places: json!([{ "page": "prices", "paths": ["price"] }]),
             care: Care::Old,
         };
         let opens = Opens::new(path.clone());

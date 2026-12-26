@@ -240,7 +240,7 @@ fn a_right_taken_away_counts_at_the_next_save() {
 }
 
 /// Answers the question in the game as soon as it is there, after doing something.
-fn reply(
+pub fn reply(
     scene: &Scene,
     said: Said,
     before: impl FnOnce() + Send + 'static,

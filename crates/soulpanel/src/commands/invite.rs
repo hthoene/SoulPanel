@@ -72,7 +72,7 @@ pub const COMMAND: Command = Command::new(&["invite"], INVITE, |given, call| {
     state.address()?;
     Ok(Outcome::later(move |_| {
         let who = by.who;
-        let (url, invited) = state.invite(by, &name, role, seconds)?;
+        let (url, invited) = state.invite(&by, &name, role, seconds)?;
         let done = Message::new("invite.done").arg(invited.name.clone()).arg(invited.role.clone());
         let mut all = vec![done.arg(time(invited.until))];
         all.extend(link(who, url));

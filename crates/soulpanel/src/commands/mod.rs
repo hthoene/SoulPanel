@@ -8,7 +8,7 @@ use crate::{Command, SoulPanel};
 
 mod answer;
 
-soulkit::area! { Command: allow, end, guest_open, guest_remove, guests, invite, log, no, only, open, refuse, reload, roles, sessions, start, status, stop, test, yes }
+soulkit::area! { Command: allow, end, guest_open, guest_remove, guests, invite, log, no, only, open, proposals, refuse, reload, roles, sessions, start, status, stop, test, undo, yes }
 
 /// All commands of the plugin.
 pub const ALL: Commands<SoulPanel> = &[COMMANDS];

@@ -16,7 +16,7 @@ mod work;
 
 use std::sync::Arc;
 
-use soulkit::command::App;
+use soulkit::command::{App, Sender};
 use soulkit_api::panel;
 use soulkit_server::sdk::event::{
     PermissionsChanged, PlayerJoin, PlayerLeave, PluginApiAdded, PluginApiRemoved,
@@ -51,13 +51,15 @@ impl SoulPanelPlugin {
             Ok(())
         })?;
         load.on::<PlayerLeave>().handle(|this, _, event| {
-            this.state
-                .tell_of(event.player().to_u128(), || Event::Person(false));
+            let player = event.player().to_u128();
+            this.state.tell_of(player, || Event::Person(false));
+            this.state.shared.questions.left(Sender::Player(player));
             Ok(())
         })?;
         load.on::<PlayerJoin>().handle(|this, _, event| {
-            this.state
-                .tell_of(event.player().to_u128(), || Event::Person(true));
+            let player = event.player().to_u128();
+            this.state.tell_of(player, || Event::Person(true));
+            this.state.has_come(player);
             Ok(())
         })?;
         load.on::<PluginApiAdded>().handle(|this, _, api| {

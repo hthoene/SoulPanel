@@ -21,7 +21,15 @@ use crate::limit::Bucket;
 use crate::{Shared, digest_name};
 
 /// What this plugin can do beyond the first version of the messages.
-pub const CAN: [&str; 4] = ["find-1", "log-1", "sessions-1", "guests-1"];
+pub const CAN: [&str; 7] = [
+    "find-1",
+    "guests-1",
+    "log-1",
+    "log-2",
+    "proposals-1",
+    "sessions-1",
+    "undo-1",
+];
 
 /// How long a browser has to greet.
 const GREETING: Duration = Duration::from_secs(10);
@@ -94,6 +102,22 @@ impl Over {
             Self::Idle => End::Idle,
             Self::Stopping => End::Stopping,
             Self::Game | Self::Long | Self::Left | Self::Rights | Self::Uninvited => End::Game,
+        }
+    }
+
+    /// The same for the log.
+    const fn says(self) -> &'static str {
+        match self {
+            Self::Expired => "nobody came in time",
+            Self::WrongCodes => "ended after three wrong codes",
+            Self::Browser => "ended in the browser",
+            Self::Game => "ended in the game",
+            Self::Idle => "ended, nobody used it",
+            Self::Long => "ended, it was open for long enough",
+            Self::Left => "ended, its player has left the game",
+            Self::Rights => "ended, its rights are gone",
+            Self::Uninvited => "ended, the invitation is over",
+            Self::Stopping => "ended, the plugin stops",
         }
     }
 
@@ -508,6 +532,13 @@ impl Session {
                 guest.map_or_else(|| Message::new(key), |guest| Message::new(key).arg(guest));
             self.say(vec![line.arg(name.clone()).arg(sign.clone())]);
         }
+        if !is_back || was_long {
+            let mut line = self.desk.line("opened");
+            let word = if is_back { "is back" } else { "opened" };
+            line["text"] = format!("Session {}: {word}", self.desk.number).into();
+            line["sign"] = sign.clone().into();
+            self.shared.note_if_possible(line);
+        }
         self.browser = Some(Browser {
             name,
             sign,
@@ -556,7 +587,7 @@ impl Session {
             ask => {
                 self.asked += 1;
                 vec![match ask {
-                    "save" => Do::Save(ticket, question),
+                    "save" | "propose" | "decide" | "undo" => Do::Save(ticket, question),
                     "saved" => Do::Saved(ticket, question),
                     _ => Do::Answer(ticket, question),
                 }]
@@ -599,6 +630,12 @@ impl Session {
         }
         self.desk.close();
         self.write(None);
+        // Of a link nobody has used nothing is written, except that somebody has tried it.
+        if self.browser.is_some() || over == Over::WrongCodes {
+            let mut line = self.desk.line("ended");
+            line["text"] = format!("Session {}: {}", self.desk.number, over.says()).into();
+            self.shared.note_if_possible(line);
+        }
         self.shared.questions.end(self.desk.number);
         let steps = self.host.end(over.reason());
         let mut all: Vec<_> = steps

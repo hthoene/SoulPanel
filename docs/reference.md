@@ -54,7 +54,7 @@ Makes a link for somebody without an account of the game, with a role from roles
 
 ### `/soulpanel log [who] [-p <page>]`
 
-Shows what was changed in the browser, of everybody or of one player or plugin.
+Shows what has happened in the browser, of everybody or of one player or plugin.
 
 - `who` – a text; put it in quotes if it contains spaces
 - `-p` – Another page (a whole number from 1 to 100000)
@@ -78,6 +78,12 @@ Opens the panel for one plugin only, or for one page of it. Such a session reach
 ### `/soulpanel open`
 
 Opens the settings of your plugins in the browser.
+
+- Permission: `soulpanel.use`
+
+### `/soulpanel proposals`
+
+Lists the changes that wait for somebody's decision: your own proposals, and those you may decide about.
 
 - Permission: `soulpanel.use`
 
@@ -133,6 +139,13 @@ Shows who decides about a right of a player in the game, such as edit.shop.price
 - `right` – a verb and a place, such as edit.shop.prices
 - Permission: `soulpanel.roles`
 
+### `/soulpanel undo <number>`
+
+Takes a change back that was made in the browser, by its number in the log.
+
+- `number` – a whole number from 1 to 4294967295
+- Permission: `soulpanel.undo`
+
 ### `/soulpanel yes <code>`
 
 Lets the browser in that shows this code.
@@ -162,7 +175,8 @@ besides. A role counts only if the permission plugin denies nothing of the way.
 | `soulpanel.see.<plugin>.<page>.<value>` | operators | Seeing a plugin, a page, or one value of it. |
 | `soulpanel.sessions.others` | operators | Seeing and ending the sessions of others. |
 | `soulpanel.stop` | operators | `/soulpanel start`, `/soulpanel stop` |
-| `soulpanel.use` | operators | `/soulpanel allow`, `/soulpanel end`, `/soulpanel no`, `/soulpanel`, `/soulpanel open`, `/soulpanel refuse`, `/soulpanel sessions`, `/soulpanel yes` |
+| `soulpanel.undo` | operators | `/soulpanel undo` |
+| `soulpanel.use` | operators | `/soulpanel allow`, `/soulpanel end`, `/soulpanel no`, `/soulpanel`, `/soulpanel open`, `/soulpanel proposals`, `/soulpanel refuse`, `/soulpanel sessions`, `/soulpanel yes` |
 
 ## Settings
 
@@ -229,6 +243,7 @@ The question in the game before something is changed that gives power over the s
 
 | Setting | Default | What it does |
 |---|---|---|
+| `power` | `"self"` | Who is asked: "self" for whoever wants the change, "other" for somebody else in the game who may do the same, "console" for the console alone. For a guest "self" is whoever has invited them, or somebody with the rights to approve and to do it. With "other", and nobody there, the change waits as a proposal. The console itself is always asked itself. |
 | `valid-minutes` | `5` | Minutes until a question without an answer means no. |
 
 ### `[marks]`
@@ -256,6 +271,16 @@ How much a browser may ask for.
 |---|---|---|
 | `saves-a-minute` | `30` | Saves a minute. |
 
+### `[proposals]`
+
+Changes of people who may only propose them, or which nobody could agree to in time. They are in proposals/ until somebody decides.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `most` | `100` | Proposals at the same time, 20 of one person at most. |
+| `keep-days` | `30` | Days one is kept. |
+| `own` | `false` | Whether somebody who may do both can agree to what they have proposed themselves. |
+
 ### `[log]`
 
 What is changed in the browser is written into log/\<day>.jsonl.
@@ -264,6 +289,16 @@ What is changed in the browser is written into log/\<day>.jsonl.
 |---|---|---|
 | `days` | `90` | Days it is kept. |
 | `size-mb` | `50` | Megabytes all of it takes at most. The oldest day goes first. |
+| `values` | `true` | Whether it has the old and new values, or only the names of what was changed. |
+| `also-console` | `false` | Whether each line is written on the console as well. |
+
+### `[undo]`
+
+Taking changes back with /soulpanel undo, or in the browser. The old values are in undo.jsonl.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `keep-days` | `14` | Days a change can be taken back. 0: never, and nothing is kept for it. |
 
 ### `[messages]`
 

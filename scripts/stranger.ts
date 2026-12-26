@@ -14,7 +14,7 @@ import { parseLink } from '../site/src/wire/link.ts';
 const address = new URL(process.argv[2] ?? '');
 const link = parseLink(address.hash.slice(1));
 const key = await makeBrowserKey();
-const details = { browser: 'Stranger', language: 'en', site: '0', can: [] };
+const details = { browser: 'Stranger', language: 'en', site: '0', can: (process.env['CAN'] ?? '').split(' ').filter(Boolean) };
 const say = (what: object) =>
   console.log(
     JSON.stringify(what, (_, value: unknown) =>

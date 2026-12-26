@@ -11,8 +11,8 @@ use super::private;
 use crate::settings::Log;
 
 const DAY: u64 = 24 * 3600;
-/// So much of a day is read at most, from its end.
-const MOST_BYTES: u64 = 2 << 20;
+/// So much is read at most in one look.
+const MOST_BYTES: u64 = 8 << 20;
 
 /// The log.
 #[derive(Debug)]
@@ -62,27 +62,67 @@ impl Journal {
 
     /// The last lines for which this holds, newest first.
     pub fn last(&self, most: usize, fits: impl Fn(&Value) -> bool) -> Vec<Value> {
-        let mut found = Vec::new();
-        for (day, _) in self.days().into_iter().rev() {
-            // A day that cannot be read has nothing to say here.
-            let Ok(text) = self.end_of(day) else { continue };
-            let lines = text.lines().rev();
-            let lines = lines.filter_map(|line| serde_json::from_str::<Value>(line).ok());
-            found.extend(lines.filter(&fits).take(most - found.len()));
-            if found.len() >= most {
-                break;
-            }
-        }
-        found
+        self.read(most, None, |_, line| fits(&line).then_some(line))
+            .0
     }
 
-    fn end_of(&self, day: u64) -> io::Result<String> {
+    /// What `take` makes of the last lines, newest first, and where to go on, if there is more. It
+    /// gets the place of each line as well, which is a name for it that stays. `before` is such a
+    /// place: only what stands before it is read. A look has an end also if nothing fits.
+    pub fn read<T>(
+        &self,
+        most: usize,
+        before: Option<&str>,
+        mut take: impl FnMut(&str, Value) -> Option<T>,
+    ) -> (Vec<T>, Option<String>) {
+        let mut found = Vec::new();
+        let mut left = MOST_BYTES;
+        let before = match before.map(place_of) {
+            Some(None) => return (found, None),
+            Some(place) => place,
+            None => None,
+        };
+        let mut days = self.days();
+        days.retain(|(day, _)| before.is_none_or(|(last, _)| *day <= last));
+        for (at, (day, length)) in days.iter().enumerate().rev() {
+            let end = before.filter(|(last, _)| last == day);
+            let end = end.map_or(*length, |(_, end)| end.min(*length));
+            // A day that cannot be read has nothing to say here.
+            let Ok((start, text)) = self.part_of(*day, end, left) else {
+                continue;
+            };
+            left -= end - start;
+            let mut place = end;
+            let mut lines = text.split_inclusive(|byte| *byte == b'\n').rev().peekable();
+            while let Some(line) = lines.next() {
+                place -= line.len() as u64;
+                // Its beginning was not read.
+                if start > 0 && lines.peek().is_none() {
+                    place += line.len() as u64;
+                    break;
+                }
+                let read = serde_json::from_slice::<Value>(line).ok();
+                found.extend(read.and_then(|read| take(&write_place(*day, place), read)));
+                if found.len() >= most {
+                    break;
+                }
+            }
+            let is_more = place > 0 || at > 0;
+            if found.len() >= most || start > 0 || left == 0 {
+                return (found, is_more.then(|| write_place(*day, place)));
+            }
+        }
+        (found, None)
+    }
+
+    /// So much of a day before this place, and where that begins.
+    fn part_of(&self, day: u64, end: u64, most: u64) -> io::Result<(u64, Vec<u8>)> {
         let mut file = File::open(self.folder.join(name(day)))?;
-        let start = file.metadata()?.len().saturating_sub(MOST_BYTES);
+        let start = end.saturating_sub(most);
         file.seek(SeekFrom::Start(start))?;
         let mut bytes = Vec::new();
-        file.take(MOST_BYTES).read_to_end(&mut bytes)?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        file.take(end - start).read_to_end(&mut bytes)?;
+        Ok((start, bytes))
     }
 
     /// The days there are, the oldest first, with their bytes. Other files are not ours.
@@ -114,6 +154,16 @@ impl Journal {
             }
         }
     }
+}
+
+/// The place of a line: its day and where it begins there.
+fn write_place(day: u64, at: u64) -> String {
+    format!("{day}-{at}")
+}
+
+fn place_of(text: &str) -> Option<(u64, u64)> {
+    let (day, at) = text.split_once('-')?;
+    Some((day.parse().ok()?, at.parse().ok()?))
 }
 
 /// Whether the last line has no end, as after a power failure.
@@ -211,6 +261,21 @@ mod tests {
         assert_eq!(names(9, &|_| true), ["d", "c", "b"]);
         assert_eq!(names(2, &|_| true), ["d", "c"]);
         assert_eq!(names(9, &|line| line["name"] == "b"), ["b"]);
+        // Page by page, over the days.
+        let mut before = None;
+        let mut pages = Vec::new();
+        loop {
+            let name = |_: &str, line: Value| Some(line["name"].as_str()?.to_owned());
+            let (names, more) = journal.read(1, before.as_deref(), name);
+            pages.extend(names);
+            let Some(more) = more else { break };
+            before = Some(more);
+        }
+        assert_eq!(pages, ["d", "c", "b"]);
+        assert_eq!(
+            journal.read(9, Some("../x"), |_, line| Some(line)).0.len(),
+            0
+        );
     }
 
     #[test]

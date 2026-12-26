@@ -3,16 +3,16 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::Value;
 use soulkit::message::{Message, Tone};
 use soulkit_api::panel::{Apply, Changed, Description, End, Outcome, Progress};
 use soulkit_api::sdk;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::{Fault, Reason, Refused, Value as _};
 
-use super::judge::{Manner, Seen, asked_by};
+use super::judge::{Manner, Seen, Words, asked_by};
 use super::settle::{Found, wanted};
-use super::{Part, refused, result};
+use super::{Cause, Job, Part, refused, result};
 use crate::data::{fields, nothing, plain};
 use crate::desk::{Desk, READING};
 use crate::server::Ask;
@@ -23,6 +23,9 @@ const APPLYING: Duration = Duration::from_secs(30);
 const SAVING: Duration = Duration::from_secs(30);
 /// Pauses between two questions whether something is on the disk: at first, and at most.
 const PAUSES: (Duration, Duration) = (Duration::from_millis(50), Duration::from_secs(1));
+
+/// What a plugin says it has changed, if it has said so.
+type Made = Option<Vec<Changed>>;
 
 /// How it stands with the changes of one plugin.
 #[derive(Debug)]
@@ -46,34 +49,58 @@ impl Desk {
     /// Sends everything and answers a result for each plugin.
     pub(super) fn apply_all(
         &self,
-        id: &str,
+        job: Job<'_>,
         parts: &[Part],
         seen: &[Seen],
         orders: &[String],
-        lines: &[Vec<String>],
+        lines: &[Vec<Words>],
     ) -> Vec<Data> {
+        let id = job.id;
         self.work(id, "saving", None);
         let mut stands = Vec::new();
+        let mut all_made = Vec::new();
         for ((part, seen), order) in parts.iter().zip(seen).zip(orders) {
             // The plugins before may have taken their time, and rights can be gone since.
             let may = self
                 .is_open()
                 .and_then(|()| self.judge(part, seen, Manner::Saves));
+            let mut made = None;
             let stand = match may {
-                Ok(_) => self.apply(id, part, seen, order),
+                Ok(_) => self.apply(job, part, seen, order, &mut made),
                 Err(no) => Stand::Refused(no),
             };
+            all_made.push(made);
             if matches!(stand, Stand::InForce(..)) {
                 self.work(id, "in-force", Some(&part.plugin));
             }
             stands.push(stand);
         }
-        self.wait(parts, seen, &mut stands);
+        self.wait(parts, seen, &mut stands, &mut all_made);
         let mut results = Vec::new();
         for (index, stand) in stands.into_iter().enumerate() {
             let (part, order) = (&parts[index], &orders[index]);
             let title = plain(seen[index].title().unwrap_or(&part.plugin));
-            self.finish(id, order, &title, &lines[index], (part, &stand));
+            let undo = matches!(
+                stand,
+                Stand::Saved | Stand::InForce(..) | Stand::NotSaved(_)
+            )
+            .then(|| {
+                self.keep_undo(
+                    part,
+                    &seen[index],
+                    all_made[index].as_deref(),
+                    &lines[index],
+                )
+            })
+            .flatten();
+            let line = self.line_of_end(
+                job,
+                order,
+                &title,
+                &lines[index],
+                (part, &seen[index], &stand),
+            );
+            self.finish(line, order, &title, &lines[index], (&stand, undo));
             // Whatever has happened, open pages show it.
             if !matches!(stand, Stand::Refused(_)) {
                 self.show_again(part);
@@ -95,7 +122,7 @@ impl Desk {
         results
     }
 
-    fn apply(&self, id: &str, part: &Part, seen: &Seen, order: &str) -> Stand {
+    fn apply(&self, job: Job<'_>, part: &Part, seen: &Seen, order: &str, made: &mut Made) -> Stand {
         let mut apply = Apply::new(order, part.all());
         if let Some(most) = seen.known().map(|known| takes(&known.said))
             && (apply.size() > most.request_bytes || apply.changes.len() > most.changes)
@@ -112,8 +139,14 @@ impl Desk {
                 APPLYING,
             );
             let text = match Outcome::<Vec<Changed>>::read(answer) {
-                Ok(Outcome::Done { saved: true, .. }) => return Stand::Saved,
-                Ok(Outcome::Done { .. }) => return Stand::InForce(apply.id, String::new()),
+                Ok(Outcome::Done { done, saved, .. }) => {
+                    *made = Some(done);
+                    return if saved {
+                        Stand::Saved
+                    } else {
+                        Stand::InForce(apply.id, String::new())
+                    };
+                }
                 Ok(Outcome::Order(order)) => return Stand::Works(order),
                 Ok(Outcome::Ask(text)) => text,
                 Err(Fault::Refused(no)) => return Stand::Refused(no),
@@ -126,8 +159,9 @@ impl Desk {
             if number > 0 {
                 break;
             }
-            if let Err(no) = self.agree(id, &[asked_by(part, seen, &text)]) {
-                return Stand::Refused(no);
+            let (parts, all) = (std::slice::from_ref(part), std::slice::from_ref(seen));
+            if let Err(no) = self.agree(job, parts, all, &[asked_by(part, seen, &text)]) {
+                return Stand::Refused(no.refused());
             }
             if let Err(no) = self.judge(part, seen, Manner::Saves) {
                 return Stand::Refused(no);
@@ -180,12 +214,16 @@ impl Desk {
     }
 
     /// Waits until everything is on the disk, or for as long as somebody waits for an answer.
-    fn wait(&self, parts: &[Part], seen: &[Seen], stands: &mut [Stand]) {
+    fn wait(&self, parts: &[Part], seen: &[Seen], stands: &mut [Stand], made: &mut [Made]) {
         let until = Instant::now() + SAVING;
         let (mut pause, most) = PAUSES;
         loop {
             let mut is_open = false;
-            for ((part, seen), now) in parts.iter().zip(seen).zip(&mut *stands) {
+            let all = parts
+                .iter()
+                .zip(seen)
+                .zip(stands.iter_mut().zip(&mut *made));
+            for ((part, seen), (now, made)) in all {
                 let (Stand::InForce(order, _) | Stand::Works(order)) = &*now else {
                     continue;
                 };
@@ -196,6 +234,11 @@ impl Desk {
                 let progress = self.shared.progress(&part.plugin, &self.asked(), &order);
                 if let Some(progress) = progress {
                     let text = progress.text.clone().unwrap_or_default();
+                    let answer = progress.answer.clone().filter(|_| made.is_none());
+                    let answer = answer.map(|answer| Outcome::<Vec<Changed>>::read(Ok(answer)));
+                    if let Some(Ok(Outcome::Done { done, .. })) = answer {
+                        *made = Some(done);
+                    }
                     match (&mut *now, stand(&order, progress)) {
                         // What counts already does not become less certain by a question.
                         (Stand::InForce(_, why), Stand::Works(_)) => *why = text,
@@ -212,16 +255,15 @@ impl Desk {
         }
     }
 
-    /// Writes how it has ended into the log, and says it in the game.
-    fn finish(
+    /// How it has ended, for the log.
+    fn line_of_end(
         &self,
-        id: &str,
+        job: Job<'_>,
         order: &str,
         title: &str,
-        lines: &[String],
-        (part, stand): (&Part, &Stand),
-    ) {
-        let count = lines.len();
+        lines: &[Words],
+        (part, seen, stand): (&Part, &Seen, &Stand),
+    ) -> Value {
         let (word, says) = match stand {
             Stand::Saved => ("saved", "saved"),
             Stand::InForce(..) | Stand::NotSaved(_) => {
@@ -233,23 +275,49 @@ impl Desk {
             Stand::Refused(_) => ("refused", "refused"),
             Stand::Works(_) | Stand::Unknown => ("unknown", "nobody knows whether it was changed"),
         };
-        let what = match lines {
-            [one] => one.clone(),
-            all => format!("{count} changes: {}", all.join("; ")),
-        };
+        let mut line = self.line("done");
+        line["id"] = job.id.into();
+        line["order"] = order.into();
+        line["plugin"] = part.plugin.clone().into();
+        line["places"] = part.places(seen);
+        line["result"] = word.into();
+        line["text"] = format!("{title}: {says}{}", job.cause.text()).into();
+        line["detail"] = all_of(lines, self.shared.settings.get().log.values).into();
         let why = match stand {
-            Stand::Refused(no) => no.text.clone(),
-            Stand::InForce(_, why) | Stand::NotSaved(why) => why.clone(),
-            _ => String::new(),
+            Stand::Refused(no) => &no.text,
+            Stand::InForce(_, why) | Stand::NotSaved(why) => why,
+            _ => "",
         };
-        let line = json!({
-            "what": "done", "id": id, "order": order, "person": self.owner.name,
-            "browser": self.browser(), "plugin": part.plugin, "pages": part.pages(), "result": word,
-            "text": format!("{title}: {says}"), "detail": what, "why": why,
-        });
+        if !why.is_empty() {
+            line["why"] = why.into();
+        }
+        match job.cause {
+            Cause::Typed => {}
+            Cause::Undo(numbers) => line["takes-back"] = numbers.into(),
+            Cause::Proposal(one) => {
+                line["proposal"] = one.number.into();
+                line["for"] = one.person.clone().into();
+            }
+        }
+        line
+    }
+
+    /// Writes how it has ended into the log, and says it in the game. `undo`: the number under which
+    /// it can be taken back.
+    fn finish(
+        &self,
+        mut line: Value,
+        order: &str,
+        title: &str,
+        lines: &[Words],
+        (stand, undo): (&Stand, Option<u64>),
+    ) {
+        if let Some(undo) = undo {
+            line["undo"] = undo.into();
+        }
         let disk = &self.shared.disk;
         let settings = self.shared.settings.get();
-        let written = disk.journal.write(line, crate::now(), &settings.log);
+        let written = self.shared.note(line);
         // What is not certain is looked up from now on.
         let is_over = matches!(stand, Stand::Saved | Stand::Refused(_));
         let closed = written.and_then(|()| {
@@ -275,7 +343,7 @@ impl Desk {
             } else {
                 "saves.in-force"
             };
-            let what = Message::text(what).tone(Tone::Value);
+            let what = Message::text(all_of(lines, true)).tone(Tone::Value);
             let line = Message::new(key).arg(title.to_owned()).arg(what);
             self.shared.server.tell(self.owner.who, vec![line]);
         }
@@ -294,6 +362,15 @@ impl Desk {
                 told.push(place);
             }
         }
+    }
+}
+
+/// All changes in one line.
+fn all_of(lines: &[Words], has_values: bool) -> String {
+    let all: Vec<_> = lines.iter().map(|line| line.text(has_values)).collect();
+    match &all[..] {
+        [one] => one.clone(),
+        all => format!("{} changes: {}", all.len(), all.join("; ")),
     }
 }
 
