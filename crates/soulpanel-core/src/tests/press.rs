@@ -5,7 +5,7 @@ use soulkit_api::panel::{Block, End, Mark, Progress, Shape};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
-use super::shop::{SECRET, Way};
+use super::shop::{LION, SECRET, Way};
 use super::{Scene, answer_of, at};
 
 const SEES: &str = "soulpanel.see.shop";
@@ -161,9 +161,23 @@ fn power_and_what_the_plugin_doubts_are_asked_in_the_game() {
     answering.join().unwrap();
     assert!(at(&answer, "done/text") != &Data::Null, "{answer:?}");
     let applied = scene.town.shops()["shop"].applied.clone();
-    assert_eq!(applied.len(), 2);
-    assert_eq!(applied[1], format!("{}-asked", applied[0]));
-    assert!(scene.told().contains("The lion is loose"));
+    assert_eq!(applied.len(), 3);
+    assert_eq!(applied[2], format!("{}-asked", applied[0]));
+    assert_eq!(scene.told().matches(LION).count(), 1);
+    // A yes is one to the question that was shown, for this one time.
+    let town = std::sync::Arc::clone(&scene.town);
+    let becomes =
+        move || "The ape is loose.".clone_into(&mut town.shops().get_mut("shop").unwrap().loose);
+    let all = vec![crate::ask::Said::Yes, crate::ask::Said::No];
+    let answering = super::saves::replies(&scene, all, becomes);
+    let answer = scene.save(&press("c", "feed", nothing()));
+    answering.join().unwrap();
+    assert_eq!(at(&answer, "refused"), &"not-agreed".into(), "{answer:?}");
+    let told = scene.told();
+    assert!(
+        told.contains(LION) && told.contains("The ape is loose."),
+        "{told}"
+    );
 }
 
 #[test]

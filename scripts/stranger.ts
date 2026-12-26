@@ -20,7 +20,7 @@ const details = { browser: 'Stranger', language: 'en', site: '0', can: (process.
 const say = (what: object) =>
   console.log(
     JSON.stringify(what, (_, value: unknown) =>
-      value instanceof Uint8Array ? Buffer.from(value).toString('hex') : value,
+      value instanceof Uint8Array ? Buffer.from(value).toString('hex') : typeof value === 'bigint' ? String(value) : value,
     ),
   );
 

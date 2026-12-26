@@ -15,7 +15,7 @@ use soulkit_api::sdk::data;
 use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
 
 use super::agree::Wish;
-use super::apply::{APPLYING, NOT_CERTAIN};
+use super::apply::{APPLYING, MOST_QUESTIONS, NOT_CERTAIN};
 use super::judge::{Seen, asked_by};
 use super::{CHECKING, Job, Part, at, chosen};
 use crate::data::{
@@ -83,6 +83,8 @@ struct Said {
     file: Option<Moving>,
     /// The objects it is done to, of a button for several.
     chosen: Option<Vec<Chosen>>,
+    /// What its plugin has said and a person has agreed to in the game already.
+    agreed: Option<String>,
 }
 
 impl Desk {
@@ -142,6 +144,9 @@ impl Desk {
         let Some(wanted) = wanted else {
             if has_power {
                 self.agree_to_press(job, &place, &seen, name, &said)?;
+                // What its plugin has said of the file was in the question.
+                let preview = said.file.as_ref().and_then(|file| file.preview.as_ref());
+                said.agreed = preview.map(|(text, _)| text.clone());
             }
             return self.send(job, (&place, &part), &seen, name, &typed, &said);
         };
@@ -451,7 +456,7 @@ impl Desk {
         }
     }
 
-    /// Sends it, a second time only if the plugin wants a yes, and that is another request.
+    /// Sends it, and again only if the plugin wants a yes, which is another request each time.
     fn sent(
         &self,
         job: Job<'_>,
@@ -465,7 +470,11 @@ impl Desk {
             page: press.page.clone(),
             object: press.object.clone(),
         };
-        for number in 0..2 {
+        let order = press.id.clone();
+        // What a file would do was part of the question, if there was one.
+        let mut agreed = said.agreed.clone();
+        let mut questions = 0;
+        loop {
             let request = self.asked().sign(press.clone());
             let answer = self.ask_once(&place.plugin, "do", request, APPLYING);
             let wants = match Outcome::<Pressed>::read(answer) {
@@ -485,9 +494,19 @@ impl Desk {
                 }
                 Ok(_) | Err(_) => return self.ended(&place.plugin, seen, &press.id),
             };
-            if number > 0 {
+            if press.asked {
                 break;
             }
+            // Nobody is asked twice for the same.
+            if agreed.as_ref() == Some(&plain(&wants)) {
+                press.id = format!("{order}-asked");
+                press.asked = true;
+                continue;
+            }
+            if questions == MOST_QUESTIONS {
+                break;
+            }
+            questions += 1;
             let said = Said {
                 asks: vec![asked_by(part, seen, &wants)],
                 ..said.clone()
@@ -495,8 +514,9 @@ impl Desk {
             if let Err(no) = self.agree_to_press(job, &place, seen, &press.button, &said) {
                 return Ended::Refused(no);
             }
-            press.id.push_str("-asked");
-            press.asked = true;
+            // As for a save: the yes is one to this question only.
+            agreed = Some(plain(&wants));
+            press.id = format!("{order}-again-{questions}");
         }
         let text = "The plugin wants to be asked again and again. Nothing was done.";
         Ended::Refused(Refused::new("not-agreed".into(), text))
@@ -842,5 +862,6 @@ fn said(
         names: typed.keys().map(name).collect::<Vec<_>>().join(", "),
         file: None,
         chosen: None,
+        agreed: None,
     }
 }

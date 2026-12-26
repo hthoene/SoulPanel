@@ -5,7 +5,7 @@ use soulkit_api::panel::{Block, Mark, Shape};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
-use super::shop::Way;
+use super::shop::{LION, Way};
 use super::{Scene, answer_of, at, results, save, set};
 use crate::ask::Said;
 use crate::settings::Who;
@@ -133,6 +133,22 @@ fn somebody_else_decides_about_each_part_with_what_is_there_now() {
         "saved, proposal 1 of Player8",
     ];
     assert!(said.iter().all(|text| log.contains(text)), "{log}");
+}
+
+#[test]
+fn whoever_agrees_to_a_proposal_is_asked_the_same_once() {
+    let scene = Scene::new("propose-once", &[("shop", Way::Asks)]);
+    scene.town.shops().get_mut("shop").unwrap().doubts = Some(LION.to_owned());
+    let tom = scene.joins(8, Some(&PROPOSES));
+    does(&tom, &propose("a", vec![set("shop", "price", 20, "1")], ""));
+    scene.told();
+    let answering = super::saves::reply(&scene, Said::Yes, || {});
+    assert_eq!(
+        results(&scene.save(&decide("b", &[(0, "1")], &[]))),
+        ["saved"]
+    );
+    answering.join().unwrap();
+    assert_eq!(scene.told().matches(LION).count(), 1);
 }
 
 #[test]

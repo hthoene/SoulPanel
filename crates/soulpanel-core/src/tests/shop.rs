@@ -76,6 +76,8 @@ pub struct Shop {
     pub is_newer: bool,
     /// What it wants to be agreed to when it is asked whether a change would work.
     pub doubts: Option<String>,
+    /// What it wants to be agreed to when it is asked to change something, if its way is to ask.
+    pub loose: String,
 }
 
 /// A file on its way into a shop.
@@ -85,6 +87,9 @@ pub struct Coming {
     pub came: Vec<u8>,
 }
 
+/// What a shop asks that is not sure.
+pub const LION: &str = "The lion is loose.";
+
 /// What a shop gives as a file.
 pub const LIST: &[u8] = &[b'x'; 70_000];
 
@@ -92,6 +97,7 @@ impl Shop {
     pub fn new(way: Way) -> Self {
         let mut shop = Self {
             way,
+            loose: LION.to_owned(),
             ..Self::default()
         };
         shop.put(
@@ -244,7 +250,7 @@ impl Shop {
             Way::HearsNothing => return silent(),
             Way::RefusesLate => return Ok(refused(Refused::new(Reason::Busy, "the lion sleeps"))),
             Way::Asks if !apply.asked => {
-                return Ok(Outcome::<Data>::Ask("The lion is loose.".into()).into_data());
+                return Ok(Outcome::<Data>::Ask(self.loose.clone()).into_data());
             }
             _ => {}
         }
@@ -271,7 +277,7 @@ impl Shop {
             return Err(Error::new(ErrorCode::Unclear, "no answer in time"));
         }
         if self.way == Way::Asks && !press.asked {
-            return Ok(Outcome::<Data>::Ask("The lion is loose.".into()).into_data());
+            return Ok(Outcome::<Data>::Ask(self.loose.clone()).into_data());
         }
         if press.button == "count" {
             self.works.insert("counting".into(), Progress::going_on());

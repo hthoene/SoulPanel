@@ -194,7 +194,7 @@ An answer to `apply`, `do` or `check` has exactly one of these fields, and that 
 | Answer | |
 |---|---|
 | `refused: "<word>"`, `text`, `at?` | nothing changed. `at` names each place: `change`, `path?`, `text?`, and for a conflict `value`, `version`, `by?` |
-| `ask: "confirm"`, `text` | nothing changed; the plugin wants a person's yes. Repeated with `asked`. Another word: nothing changed, and it cannot be answered here |
+| `ask: "confirm"`, `text` | nothing changed; the plugin wants a person's yes. Repeated with `asked` once a person has agreed to exactly this text for exactly this request; after a yes given while it is carried out it is first repeated without, so that a question that has changed meanwhile is asked anew, at most three times. Another word: nothing changed, and it cannot be answered here |
 | `order: "<id>"` | takes longer, or was asked on a tick and has to touch files; `order` tells how far it is. `check` on a tick may answer `busy` |
 | `done: [ { page, object?, values, before } ]`, `saved` | in force. `saved: false`: `order` with the same `id` says when it is on the disk (`end: "done"`) or why not (`text` without `end`: it goes on trying). Other ends: `unsaved`, in force and nobody tries any more; `refused`; `failed`, a part may have happened |
 | `checked: [ … ]` | only from `check`: it would work, and when it would count |
