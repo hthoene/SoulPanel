@@ -302,6 +302,11 @@ body > .sp-hidden {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 
+  & ul {
+    margin: 0;
+    padding-inline-start: var(--s2g-space-4);
+  }
+
   & del {
     color: var(--s2g-text-muted);
     text-decoration: none;

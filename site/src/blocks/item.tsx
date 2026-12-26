@@ -46,7 +46,7 @@ function ItemView({
   if (!isShown) return null;
   if (isField(item)) {
     return (
-      <Boundary>
+      <Boundary title={item.title}>
         <FieldRow
           {...where}
           field={item}
@@ -66,7 +66,7 @@ function ItemView({
     );
   }
   return (
-    <Boundary>
+    <Boundary title={item.title}>
       <Suspense fallback={<Shape />}>
         <kind.Draw {...where} block={item} can={can} />
       </Suspense>

@@ -147,9 +147,12 @@ test('whoever_decides_sees_all_of_a_value', () => {
   const word = { kind: 'text' };
   const fields = ['a', 'b', 'c', 'd'].map((name) => ({ name, shape: word }));
   const five = { a: '1', b: '2', c: '3', d: 'EVIL', e: 'WORSE' };
-  assert.match(shown({ kind: 'list', of: word }, Object.values(five)), /1, 2, 3, EVIL, WORSE/);
-  assert.match(shown({ kind: 'record', fields }, five), /d: EVIL, e: WORSE/);
-  assert.match(shown({ kind: 'map', of: word }, five), /d: EVIL, e: WORSE/);
+  assert.match(
+    shown({ kind: 'list', of: word }, Object.values(five)),
+    /<li>1<.*<li>EVIL<\/li><li>WORSE<\/li>/,
+  );
+  assert.match(shown({ kind: 'record', fields }, five), /<li>d: EVIL<\/li><li>e: WORSE<\/li>/);
+  assert.match(shown({ kind: 'map', of: word }, five), /<li>d: EVIL<\/li><li>e: WORSE<\/li>/);
   assert.match(shown({ kind: 'yes-no' }, 'EVIL'), /EVIL/);
   assert.match(
     shown({ kind: 'text', markup: 'minimessage' }, '<click:run_command:/op me>Hi</click>'),
@@ -175,6 +178,13 @@ test('an_address_looks_like_where_it_leads', () => {
   ]) {
     assert.equal(outsideOf(no), undefined);
   }
+});
+
+test('an_address_that_hides_where_it_leads_is_only_text', () => {
+  const text = '[Soulshale](https://soulshale.org@evil.example/)';
+  const shown = renderToStaticMarkup(createElement(Words, { text }));
+  assert.match(shown, /evil\.example.*This address is not opened/);
+  assert.doesNotMatch(shown, /<a/);
 });
 
 test('a_block_cannot_make_the_link_of_a_session', () => {
