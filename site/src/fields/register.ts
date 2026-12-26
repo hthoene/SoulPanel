@@ -120,6 +120,15 @@ export function readField(kind: string, raw: Fields, base: Field): Field | null 
 /** A field whose kind is not known here has none. */
 export const kindOf = (field: Field): FieldKind | undefined => editors.get(field.kind);
 
+/** Whether it needs the whole width, whatever its owner says about the room for it. */
+export function isWide(field: Field): boolean {
+  const { wide = false } = kindOf(field) ?? {};
+  return typeof wide === 'function' ? wide(field) : wide;
+}
+
+/** Whether another one can stand beside it. */
+export const isHalf = (field: Field): boolean => field.size === 'half' && !isWide(field);
+
 const NOBODY: Names = new Map();
 
 /** A value in words, for summaries. */

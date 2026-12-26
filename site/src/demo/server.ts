@@ -90,6 +90,7 @@ const TITLES: Readonly<Record<string, string>> = {
 };
 const ITEMS: Place = { plugin: 'shop', page: 'items' };
 const REGIONS: Place = { plugin: 'soulguard', page: 'regions' };
+const SHOP: Place = { plugin: 'shop', page: 'settings' };
 const STALLS: Place = { plugin: 'shop', page: 'stalls' };
 const NEWER: Place = { plugin: 'timekeeper', page: 'hours' };
 
@@ -270,7 +271,9 @@ export class MadeUpServer {
           'log-1',
           'log-2',
           'do-1',
+          'do-2',
           'read-1',
+          'read-2',
           'sessions-1',
           'guests-1',
           'proposals-1',
@@ -629,13 +632,21 @@ export class MadeUpServer {
     };
   }
 
+  /** What a dozen eggs cost, with the price that is typed or the one that is there. */
+  #dozen(egg: Value = this.#data.values[keyOf(SHOP)]?.egg?.value ?? 10): Fields {
+    const value = Number(egg) * 12;
+    return { dozen: { value, version: versionOf(value) } };
+  }
+
   #values(place: Place, paths?: readonly string[]): Fields {
-    return Object.fromEntries(
+    const follows = keyOf(place) === keyOf(SHOP) && !paths ? this.#dozen() : {};
+    const own = Object.fromEntries(
       Object.entries(this.#data.values[keyOf(place)] ?? {})
         // What nobody has set needs no words.
         .filter(([path, { value }]) => (paths ? paths.includes(path) : value !== null))
         .map(([path, kept]) => [path, this.#stamped(path, kept)]),
     );
+    return { ...own, ...follows };
   }
 
   /** Of a whole object. */
@@ -889,6 +900,7 @@ export class MadeUpServer {
   /** Only what is shown; the values of fields come with the page. */
   #read(question: Fields): Fields {
     const place = readPlace(question);
+    if (keyOf(place) === keyOf(SHOP)) return this.#dozen(at(map(question, 'with') ?? {}, 'egg'));
     if (place.plugin !== WORLDS) return {};
     const shown = this.#worlds.shown(place, map(question, 'with'));
     const wanted = list(question, 'paths');
@@ -903,10 +915,39 @@ export class MadeUpServer {
     if (this.on.has('look')) return refuse('no-right', 'You may not do this.');
     await wait(this.delay ? 250 : 0);
     const answer = await this.#files.press(id, question);
+    const objects = maps(question, 'objects');
     return (
       answer ??
+      (objects.length ? this.#forStalls(id, question, objects) : undefined) ??
       this.#worlds.press(id, readPlace(question), text(question, 'button') ?? '', question)
     );
+  }
+
+  /** A button for several stalls: each stands for itself. */
+  #forStalls(id: string, question: Fields, objects: readonly Fields[]): Fields {
+    const button = text(question, 'button');
+    const each = objects.map((one): Fields => {
+      const object = text(one, 'object') ?? '';
+      const place = { ...STALLS, object };
+      if (!this.#stalls().some((stall) => stall.id === object)) {
+        return { object, refused: 'not-found' };
+      }
+      const version = this.#versionOf(place);
+      if (version !== text(one, 'version')) return { object, refused: 'conflict', version };
+      if (button === 'collect' && this.#data.values[keyOf(place)]?.area?.value === null) {
+        return { object, refused: 'nobody', text: 'Nobody has rented it, because it has no area.' };
+      }
+      return { object, version };
+    });
+    const isDone = (one: Fields) => one.refused === undefined;
+    const good = each.filter(isDone);
+    if (button !== 'repair' || !good.length) {
+      return { done: { text: `Rent of ${good.length} stalls is in the till.`, objects: each } };
+    }
+    return {
+      ...this.#worlds.repair(id, { ...STALLS }, good),
+      objects: each.filter((one) => !isDone(one)),
+    };
   }
 
   /** What the page of an object, or a page without rows, begins with. */
@@ -946,7 +987,9 @@ export class MadeUpServer {
     if (!page) return refuse('not-found');
     const place = { plugin, page: 'settings' };
     const proposes: Fields = this.on.has('propose') ? { proposes: true } : {};
-    const all = fieldsOf(page).map((sketch): Known => {
+    // What follows from others is not taken along.
+    const own = fieldsOf(page).filter((sketch) => !sketch.with);
+    const all = own.map((sketch): Known => {
       const value = this.#data.values[keyOf(place)]?.[sketch.path]?.value ?? null;
       const { path, title, kind } = sketch;
       const about = { ...field(sketch), ...proposes };

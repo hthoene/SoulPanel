@@ -18,6 +18,9 @@ export type Names = ReadonlyMap<string, string>;
 /** `unknown`: a word of a newer version. */
 export type Counts = 'now' | 'reload' | 'restart' | 'unknown';
 
+/** A few letters, as much as leaves room for another one beside it, or all there is. */
+export type Size = 'short' | 'half' | 'full';
+
 /** What a change needs besides the right to edit. A word this site does not know is `power`. */
 export type Mark = 'normal' | 'careful' | 'private' | 'power' | 'locked';
 
@@ -89,6 +92,8 @@ export type Field = Common & {
   readonly proposes: boolean;
   /** Whether it may be missing. */
   readonly optional: boolean;
+  /** How much room it needs, if its owner says so. */
+  readonly size?: Size;
   /** Paths it had in older versions of the plugin. */
   readonly was: readonly string[];
 };
@@ -232,6 +237,16 @@ export type SaveStep =
   /** The connection broke; whether the save arrived is not known yet. */
   | { readonly step: 'looking' };
 
+/** What became of one of several objects a button was pressed for. */
+export type Fate = {
+  readonly object: string;
+  /** Why it was not done to this one: a word, such as `conflict`. */
+  readonly refused?: string;
+  readonly text?: string;
+  /** Of the whole object as it is now. */
+  readonly version?: string;
+};
+
 /** What a plugin answered to a button. */
 export type Done =
   | {
@@ -241,9 +256,14 @@ export type Done =
       readonly values: Fields;
       readonly link?: Place & { readonly path?: string };
       readonly items: readonly Item[];
+      /** With several objects, of each of them. */
+      readonly each: readonly Fate[];
     }
-  /** It goes on. How far it is stands in the list of work. */
-  | { readonly kind: 'work'; readonly id: string }
+  /**
+   * It goes on. How far it is stands in the list of work. `each`: those of several objects it is not
+   * done to.
+   */
+  | { readonly kind: 'work'; readonly id: string; readonly each: readonly Fate[] }
   /** Nothing has happened: the person should agree first. */
   | { readonly kind: 'ask'; readonly text: string };
 
@@ -262,6 +282,9 @@ export type Work = {
   readonly canStop: boolean;
   /** `other`: it is over, and a part may have happened. */
   readonly end?: 'done' | 'unsaved' | 'refused' | 'other';
+  /** Once it is over: what the plugin says, and of each of several objects. */
+  readonly said?: string;
+  readonly each: readonly Fate[];
 };
 
 /** What is asked with a button: what was typed into its fields, and which step was finished. */
@@ -272,6 +295,8 @@ export type Pressed = {
   readonly agreed?: boolean;
   /** The file whose preview the person has seen. */
   readonly file?: string;
+  /** Those it is pressed for, as they were seen. Needs `do-2`. */
+  readonly objects?: readonly { readonly object: string; readonly version: string }[];
 };
 
 export type SaveResult = {

@@ -5,7 +5,9 @@ import { LockIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel, usePart } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
 import { keyOf, same } from '../values.ts';
-import { kindOf, show, showOwn } from './register.ts';
+import { Follows } from './follows.tsx';
+import { isWide, kindOf, show, showOwn } from './register.ts';
+import { needsOf, useFollowed } from './use-followed.ts';
 import { anchorOf, controlOf, useField, type Where } from './use-field.ts';
 import { later, t } from '../text.ts';
 import { text } from '../read/parts.ts';
@@ -47,10 +49,13 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const isPower = field.mark === 'power';
   const isBarred = fixed === true || field.missing !== undefined || field.mark === 'locked';
   const locked = isBarred || Control === undefined;
-  const isWide = typeof kind?.wide === 'function' ? kind.wide(field) : kind?.wide;
   const aboveTitle = text(field.raw, 'above-title');
   const inherits = now?.above !== undefined || aboveTitle !== undefined;
   const isInherited = inherits && value === null;
+  const followed = useFollowed(where.place, field.path, needsOf(field.raw));
+  // Whoever types a value of their own means that one.
+  const would = draft ? undefined : followed;
+  const wouldBe = would?.now && showOwn(field, would.now.value, would.now, names);
   const counts = now?.counts ?? field.counts;
   const notes = [
     !bare && <code key="path">{field.path}</code>,
@@ -78,7 +83,11 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       </span>
     ),
     field.mark === 'locked' && (
-      <span key="locked">{t('Can only be changed in its file or in the game')}</span>
+      <span key="locked">
+        {needsOf(field.raw).length > 0
+          ? t('Is worked out of other values')
+          : t('Can only be changed in its file or in the game')}
+      </span>
     ),
     // Whoever may not change it anyway gains nothing by a newer site.
     !kind && !isBarred && (
@@ -86,6 +95,16 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     ),
     isPower && !locked && !field.proposes && (
       <span key="mark">{t('Asks for your yes in the game')}</span>
+    ),
+    would && (
+      <span key="would" data-strong="">
+        <Follows
+          followed={would}
+          again={() => panel.following.again(where.place, field.path)}
+          {...(wouldBe !== undefined &&
+            (locked ? { saved: showOwn(field, value, now, names) } : { wouldBe }))}
+        />
+      </span>
     ),
     isAlone && !locked && <span key="proposes">{t('Is proposed; somebody else decides')}</span>,
   ].filter(Boolean);
@@ -95,7 +114,14 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       className="sp-field"
       id={`${id}-row`}
       data-changed={entry ? '' : undefined}
-      data-wide={isWide && !locked && !isInherited ? '' : undefined}
+      data-wide={
+        (isWide(field) || (field.size === 'full' && field.kind !== 'switch')) &&
+        !locked &&
+        !isInherited
+          ? ''
+          : undefined
+      }
+      data-size={field.size === 'short' && !isWide(field) ? 'short' : undefined}
       data-kind={field.kind}
     >
       <SettingRow
@@ -133,7 +159,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
               ? now?.isSet
                 ? t('Is set')
                 : t('Not set')
-              : showOwn(field, value, now, names)}
+              : (wouldBe ?? showOwn(field, value, now, names))}
           </Locked>
         ) : isInherited ? (
           <Inherited

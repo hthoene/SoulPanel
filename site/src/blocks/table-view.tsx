@@ -15,7 +15,18 @@ import { kindOf } from '../fields/register.ts';
 import { TextButton } from '../fields/row.tsx';
 import { at, readOptions, shapeOf } from '../read/parts.ts';
 import { fieldsOf, usePanel, usePart } from '../panel.ts';
-import type { Field, Noun, Option, Place, Query, Row, Rows, Sort, Verb } from '../protocol.ts';
+import type {
+  Fate,
+  Field,
+  Noun,
+  Option,
+  Place,
+  Query,
+  Row,
+  Rows,
+  Sort,
+  Verb,
+} from '../protocol.ts';
 import { UNKNOWN } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
 import { count, keyOf } from '../values.ts';
@@ -319,11 +330,20 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
   const only = group === undefined ? undefined : groupKey(group);
   const shown = arranged ? sizeOf(arranged.after, only) : (rows?.rows.length ?? 0);
 
+  const buttons = connection.can.has('do-2') ? block.chosen : NO_BUTTONS;
   const canSelect =
     look === 'table' &&
-    (edited.size > 0 || (can.has('remove') && rows?.rows.some((row) => row.version) === true));
+    (edited.size > 0 ||
+      ((can.has('remove') || buttons.length > 0) &&
+        rows?.rows.some((row) => row.version) === true));
   const canMake = look !== 'list' && can.has('make');
   const isWhole = chosen && rows?.rows.every(({ id }) => chosen.has(id));
+
+  /** Those that are selected, as they were seen last. */
+  const selected = useMemo(() => {
+    const seenNow = new Map(rows?.rows.map((row) => [row.id, row]));
+    return chosen && new Map([...chosen].map(([id, row]) => [id, seenNow.get(id) ?? row]));
+  }, [chosen, rows]);
 
   function choose(some: readonly Row[], isOn: boolean) {
     const next = new Map(chosen);
@@ -364,17 +384,21 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
         {canSelect && !chosen && shown > 1 && (
           <Button onClick={() => setChosen(new Map())}>{t('Select')}</Button>
         )}
+        {chosen?.size === 0 && (
+          <Button onClick={() => setChosen(undefined)}>{t('Stop selecting')}</Button>
+        )}
         {canMake && (shown > 0 || narrowed) && <Making place={place} noun={noun} />}
       </div>
       {chosen && (
         <Several
-          chosen={chosen}
+          chosen={selected ?? chosen}
           total={rows?.total}
           most={MOST_CHOSEN}
           fields={[...edited.values()]}
           place={place}
           noun={noun}
           canRemove={can.has('remove')}
+          buttons={buttons}
           onAll={async () => {
             const all = await fetchAll(asked, MOST_CHOSEN);
             if (!all) return;
@@ -382,6 +406,11 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
             setChosen(new Map(all.rows.map((row) => [row.id, row])));
           }}
           onDone={() => setChosen(undefined)}
+          onEnd={(each) => {
+            const fates = new Map(each.map((fate) => [fate.object, fate]));
+            setChosen((before) => before && stillChosen(before, fates));
+            setAttempt((last) => last + 1);
+          }}
         />
       )}
       {movable && !chosen && look === 'table' && shown > 0 && isVersioned && (
@@ -557,6 +586,23 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
     </div>
   );
 }
+
+const NO_BUTTONS: TableBlock['chosen'] = [];
+
+/** What was not done to an object can be tried again, as long as there is one. */
+const stillChosen = (
+  chosen: ReadonlyMap<string, Row>,
+  fates: ReadonlyMap<string, Fate>,
+): ReadonlyMap<string, Row> =>
+  new Map(
+    [...chosen].flatMap(([id, row]): [string, Row][] => {
+      const fate = fates.get(id);
+      if (!fate) return [[id, row]];
+      const { refused, version } = fate;
+      if (refused === undefined || refused === 'not-found') return [];
+      return [[id, version === undefined ? row : { ...row, version }]];
+    }),
+  );
 
 /** The question whose answer comes with the page. */
 const isFirst = ({ search, where, sort, page, size }: Query): boolean =>

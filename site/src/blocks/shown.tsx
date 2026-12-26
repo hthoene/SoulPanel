@@ -11,6 +11,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Follows } from '../fields/follows.tsx';
+import { useFollowed } from '../fields/use-followed.ts';
+import type { Followed } from '../following.ts';
 import { usePanel, usePart } from '../panel.ts';
 import type { Block, Place, Value } from '../protocol.ts';
 import { at, flag, isFields, number, text, texts } from '../read/parts.ts';
@@ -36,21 +39,27 @@ type Shown = {
   readonly state: 'ready' | 'coming' | 'none';
   readonly problem: string | undefined;
   readonly again: () => void;
+  readonly followed: Followed | undefined;
 };
 
 function useShown({ raw }: Block, place: Place, element: RefObject<HTMLElement | null>): Shown {
   const panel = usePanel();
   const path = text(raw, 'content');
-  const value = usePart((state) =>
+  const needed = texts(raw, 'with');
+  const followed = useFollowed(place, path, needed);
+  const saved = usePart((state) =>
     path === undefined ? undefined : state.values[keyOf(place)]?.get(path)?.value,
   );
+  const value = followed?.now ? followed.now.value : saved;
   const canRead = path !== undefined && panel.connection.can.has('read-1');
   const seconds = canRead ? number(raw, 'live') : undefined;
+  // What follows from something typed is asked for apart, where the server can say it.
+  const isApart = needed.length > 0 && panel.connection.can.has('read-2');
+  const isFollowing = followed !== undefined;
   const isAsked = canRead && flag(raw, 'ask');
-  const needed = texts(raw, 'with');
   // As a text, so that it is the same as long as nothing is different.
   const others = usePart(() =>
-    isAsked
+    isAsked && !isApart
       ? JSON.stringify(
           needed.map((one) => panel.valueOf(place, one)),
           plain,
@@ -71,14 +80,17 @@ function useShown({ raw }: Block, place: Place, element: RefObject<HTMLElement |
 
   const first = useRef(true);
   useEffect(() => {
-    if (!isSeen || path === undefined) return;
+    if (!isSeen || path === undefined || isFollowing) return;
     let timer: ReturnType<typeof setTimeout>;
     let isOver = false;
     const wait = Math.max(LEAST_SECONDS, seconds ?? 0) * 1000;
     const ask = async () => {
       if (!document.hidden && panel.state.online) {
-        const values = Object.fromEntries(needed.map((one) => [one, panel.valueOf(place, one)]));
-        const why = await panel.read(place, [path], needed.length ? values : undefined);
+        const values =
+          needed.length && !isApart
+            ? Object.fromEntries(needed.map((one) => [one, panel.valueOf(place, one)]))
+            : undefined;
+        const why = await panel.read(place, [path], values, () => !isOver);
         if (isOver) return;
         setProblem(why);
       }
@@ -92,7 +104,7 @@ function useShown({ raw }: Block, place: Place, element: RefObject<HTMLElement |
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `others` says what `needed` holds, the place stays
-  }, [isSeen, path, seconds, isAsked, others, attempt, panel]);
+  }, [isSeen, path, seconds, isAsked, isFollowing, others, attempt, panel]);
 
   const has = path === undefined ? raw : isFields(value) ? { ...raw, ...value } : { ...raw, value };
   return {
@@ -104,6 +116,7 @@ function useShown({ raw }: Block, place: Place, element: RefObject<HTMLElement |
           ? 'coming'
           : 'none',
     problem,
+    followed,
     again: () => setAttempt((before) => before + 1),
   };
 }
@@ -120,8 +133,10 @@ export type DisplayProps = {
 /** A block that shows something. `named`: it says its title itself. */
 export function display(Draw: ComponentType<DisplayProps>, { named = false } = {}) {
   return function Display({ block, place }: BlockProps) {
+    const panel = usePanel();
+    const path = text(block.raw, 'content') ?? '';
     const element = useRef<HTMLDivElement>(null);
-    const { has, state, problem, again } = useShown(block, place, element);
+    const { has, state, problem, again, followed } = useShown(block, place, element);
     return (
       <Frame block={block} named={named} element={element}>
         {problem && (
@@ -135,6 +150,11 @@ export function display(Draw: ComponentType<DisplayProps>, { named = false } = {
           <p className="sp-help">
             {named && `${block.title}: `}
             {t('There is nothing to show yet.')}
+          </p>
+        )}
+        {followed && (
+          <p className="sp-help sp-follows" role="status">
+            <Follows followed={followed} again={() => panel.following.again(place, path)} />
           </p>
         )}
       </Frame>

@@ -27,6 +27,10 @@ export type Scene = {
   /** What a button answers, as the plugin sends it, and what it is still working on. */
   readonly answer?: Fields;
   readonly work?: Fields;
+  /** What a value would be with others that are typed. */
+  readonly follows?: (others: Fields) => Value;
+  /** A server that cannot do what came last. */
+  readonly isOlder?: boolean;
   /** Nothing is answered, or that it cannot be. */
   readonly silent?: 'waiting' | 'failing';
   /** What a block for files works with, and where it stays for somebody to look at. */
@@ -82,24 +86,20 @@ const OPTIONS: Fields = {
 const has = (text: string) => (option: Option) =>
   `${option.label} ${option.value}`.toLowerCase().includes(text.toLowerCase());
 
+const CAN = ['names-1', 'here-1', 'with-1', 'do-1', 'read-1', 'file-1'];
+
 /** A game server that knows one page, for a single example. It answers at once and saves nothing. */
 export class StillServer implements Connection {
   readonly phase = { phase: 'open' } as const;
   online = true;
-  readonly can: ReadonlySet<string> = new Set([
-    'names-1',
-    'here-1',
-    'with-1',
-    'do-1',
-    'read-1',
-    'file-1',
-  ]);
+  readonly can: ReadonlySet<string>;
   readonly #scene: Scene;
   readonly #ears = new Set<(news: News) => void>();
   #news: Values = new Map();
 
   constructor(scene: Scene) {
     this.#scene = scene;
+    this.can = new Set([...CAN, ...(scene.isOlder ? [] : ['do-2', 'read-2'])]);
   }
 
   listen(hear: (news: News) => void) {
@@ -127,12 +127,12 @@ export class StillServer implements Connection {
   log = () => Promise.resolve([]);
 
   page(): Promise<PageAnswer> {
-    const { blocks, object, values, can, silent } = this.#scene;
+    const { blocks, object, values, can, silent, follows } = this.#scene;
     return Promise.resolve({
       page: readPage({ blocks, ...(object && { object }) }),
       head: {},
       // What is asked for later is not here yet.
-      values: new Map([...(silent ? [] : readValues(values)), ...this.#news]),
+      values: new Map([...(silent && !follows ? [] : readValues(values)), ...this.#news]),
       can: new Set(can),
       proposes: new Set(),
       rows: new Map(),
@@ -151,10 +151,21 @@ export class StillServer implements Connection {
 
   list = () => this.#quiet(readRows(this.#scene.rows ?? {}));
 
-  read = (_place: Place, paths: readonly string[]) =>
-    this.#quiet(
-      new Map([...readValues(this.#scene.values)].filter(([path]) => paths.includes(path))),
+  read = (_place: Place, paths: readonly string[], others?: Fields) => {
+    const { values, follows, refusal } = this.#scene;
+    if (others && refusal !== undefined) {
+      return Promise.reject(new NoAnswer(refusal, 'other', new Map([['price', refusal]])));
+    }
+    const known = [...readValues(values)].filter(([path]) => paths.includes(path));
+    return this.#quiet<Values>(
+      new Map(
+        known.map(([path, own]) => [
+          path,
+          others && follows ? { ...own, value: follows(others) } : own,
+        ]),
+      ),
     );
+  };
 
   press = (): Promise<Done> => {
     const { answer = {}, refusal } = this.#scene;
