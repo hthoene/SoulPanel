@@ -300,6 +300,7 @@ class Trial:
     def saving(self):
         browser, mia = self.browser, self.mia
         browser.change("shop", "settings", price=20)
+        self.check("a dozen with the typed price", browser.shows("240 coins") and browser.shows("not saved yet"), browser.text())
         browser.change("zoo", "settings", price=30, name="Little zoo")
         self.check("saved in two plugins", browser.saves("shop", "zoo"))
         self.hears("the game says so", mia.hears("saved from the browser") or "", "Price|price")
@@ -347,6 +348,16 @@ class Trial:
         self.check("an object is changed", browser.saves("shop"))
         browser.go("shop", "animals")
         self.check("the row is as it is now", browser.shows("205"))
+        browser.press("Select")
+        for name in ("leo", "max"):
+            box = f"document.querySelector('input[aria-label=\"Select {name}\"]')"
+            browser.order(until=f"!!{box}")
+            browser.order(see=f"{box}.click()")
+        browser.press("Feed")
+        self.check("the page says which are fed", browser.shows("leo and max", "document.querySelector('dialog[open]')"))
+        browser.press("Feed")
+        self.check("and that it was done to them", browser.shows("done to 2 animals"), browser.text())
+        self.check("the rows show it", browser.shows("206"), browser.text())
 
     def breaks(self):
         browser, mia = self.browser, self.mia
@@ -385,7 +396,7 @@ class Trial:
         server.expect("the log says how it ended", "soulpanel log", "shop: The server stopped meanwhile. It was saved. · settings: price = 77")
         server.expect("and that zoo has lost it", "soulpanel log zoo", "zoo: The server stopped before this was on the disk. It was not changed. · settings: price = 77")
         said = [line for file in (server.folder / "plugins/soulpanel/log").iterdir() for line in file.read_text().splitlines()]
-        looked = [line for line in said if "looked-up" in line]
+        looked = [line for line in said if "looked-up" in line and "price = 77" in line]
         self.check("each is looked up once", len(looked) == 2, looked)
         self.check("no save is open any more", not opens.exists() or not opens.read_text().strip(), opens.exists() and opens.read_text())
         self.mia = Player(server, "Mia")

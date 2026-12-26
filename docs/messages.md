@@ -309,8 +309,9 @@ A change of a proposal is `{index, plugin, page, object?, where, title, verb, pa
 
 - Every value of `with` can be sent, also those nobody has touched: what is the same as on the server does not count.
 - `not-understood`: the plugin cannot say it before it is saved. `not-allowed`: a value that gives power or is a secret, which is only sent to be saved. `invalid` with `at`: it does not fit its field, such as a number somebody is still typing. `not-found`: a path this person may not see. The site keeps what it shows then, marked as the saved state.
+- The site asks 0.4 seconds after the last letter, and sends only what was typed. It does so for fields and for blocks that show something, but not for a field with `options`, whose `with` is about [its choices](#3-a-page).
 
-**`size` of a field:** `short`, `half` or `full` says how much room it needs. It is a hint from the plugin; without it or with another word the site chooses.
+**`size` of a field:** `short`, `half` or `full` says how much room it needs. It is a hint from the plugin; without it or with another word the site chooses. The site puts neighbours with `half` beside each other where there is room, and gives a kind that always needs the whole width, such as a list, that width.
 
 **`file-1`: there.** Files into a plugin and out of it, in pieces. SoulPanel hands each piece on and keeps none.
 
