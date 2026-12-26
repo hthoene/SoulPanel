@@ -251,8 +251,8 @@ def alone():
 
 
 def behind():
-    """compose.behind-proxy.yaml with a password, behind Caddy, which believes that this machine is
-    Cloudflare."""
+    """compose.behind-proxy.yaml with a password, behind Caddy. The service believes that this machine
+    is Cloudflare."""
     name = "compose.behind-proxy.yaml"
     folder_with("compose.behind-proxy.yaml", "IMAGE=" + IMAGE + ":0\n")
     compose("up", "-d", "--pull", "always")
@@ -273,8 +273,7 @@ SOULPANEL_LOG_ADDRESSES=true
     (FOLDER / ".env").write_text(env)
     compose("up", "-d", "--pull", "always")
     caddyfile = (ROOT / "deploy/Caddyfile.behind-cloudflare").read_text()
-    caddyfile = re.sub(r"trusted_proxies static .*", "trusted_proxies static 127.0.0.0/8 ::1", caddyfile)
-    caddyfile = caddyfile.replace("panel.example.org", "localhost:8443").replace("{\n\tservers", "{\n\tadmin off\n\tservers", 1)
+    caddyfile = "{\n\tadmin off\n}\n" + caddyfile.replace("panel.example.org", "localhost:8443")
     (FOLDER / "Caddyfile").write_text(caddyfile)
     run("docker", "run", "-d", "--name", "trial-caddy", "--network", "host", "-v", f"{FOLDER.resolve()}/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:2")
     try:
@@ -302,12 +301,11 @@ SOULPANEL_LOG_ADDRESSES=true
             ("203.0.113.8", 200),
             ("2001:db8::7", 403),
             ("2001:db9::7", 200),
-            # What a visitor writes stands in front of what Cloudflare adds.
-            ("203.0.113.7, 203.0.113.8", 200),
-            ("203.0.113.8, 203.0.113.7", 403),
         ]:
-            found = get("https://localhost:8443/healthz", X_Forwarded_For=said)[0]
-            check(f"{name}: the visitor is the last of {said}", found == status, found)
+            # The other header holds what the visitor has written, too.
+            for forged in ("203.0.113.7", "203.0.113.8"):
+                found = get("https://localhost:8443/healthz", CF_Connecting_IP=said, X_Forwarded_For=forged)[0]
+                check(f"{name}: the visitor is {said}, not {forged}", found == status, found)
 
         update(name)
         check(f"{name}: the password is needed still", get("https://localhost:8443/1/")[0] == 401)
