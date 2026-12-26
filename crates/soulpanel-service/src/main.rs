@@ -4,8 +4,11 @@
 
 #![forbid(unsafe_code)]
 
+use std::io::{Read as _, Write as _};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use soulpanel_service::orders::Orders;
@@ -33,6 +36,34 @@ fn allow_files(connections: u64) {
             "warning: the system allows fewer open files than the {needed} that \
              {connections} connections need; raise its limit (nofile)"
         ));
+    }
+}
+
+/// For each step of the question whether it works.
+const HEALTHY: Duration = Duration::from_secs(3);
+
+/// Asks the service on this machine, as `/healthz` does. For a container, which has no other program
+/// that could ask.
+fn is_healthy(settings: &Settings) -> Result<(), String> {
+    let ip = match settings.listen.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+        ip => ip,
+    };
+    let at = SocketAddr::new(ip, settings.listen.port());
+    let ask = || {
+        let mut stream = TcpStream::connect_timeout(&at, HEALTHY)?;
+        stream.set_read_timeout(Some(HEALTHY))?;
+        stream
+            .write_all(b"GET /healthz HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n")?;
+        let mut answer = [0; 12];
+        stream.read_exact(&mut answer)?;
+        Ok::<_, std::io::Error>(answer)
+    };
+    match ask() {
+        Ok(answer) if &answer == b"HTTP/1.1 200" => Ok(()),
+        Ok(answer) => Err(String::from_utf8_lossy(&answer).into_owned()),
+        Err(error) => Err(format!("{at}: {error}")),
     }
 }
 
@@ -83,6 +114,9 @@ async fn run(settings: Settings) -> Result<(), String> {
     if site.versions().is_empty() {
         log::line("warning: there is no website, only the way for messages");
     }
+    if settings.operator.is_empty() {
+        log::line("warning: SOULPANEL_OPERATOR is empty, so the page about privacy names nobody");
+    }
     let orders = read_orders(&settings)?;
     let mut terminate = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
@@ -120,9 +154,26 @@ fn main() -> ExitCode {
             println!("{}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
+        Some("--healthy") => {
+            // Of its settings only this one matters here.
+            let listen = std::env::vars_os()
+                .filter_map(|(name, value)| {
+                    Some((name.into_string().ok()?, value.into_string().ok()?))
+                })
+                .filter(|(name, _)| name == "SOULPANEL_LISTEN");
+            let asked = Settings::read(listen).map_err(|wrong| wrong.to_string());
+            return match asked.and_then(|(settings, _)| is_healthy(&settings)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    println!("{error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(_) => {
             println!(
-                "Settings are environment variables:\n\n{}",
+                "--healthy asks the service that runs here whether it works, --version names the \
+                 version.\n\nSettings are environment variables:\n\n{}",
                 Settings::table()
             );
             return ExitCode::SUCCESS;

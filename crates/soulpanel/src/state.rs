@@ -25,7 +25,7 @@ use soulpanel_wire::limits::VERSION;
 
 use crate::helpers::Helpers;
 use crate::live::{Live, plugin_of};
-use crate::work::{Event, Line, Work, events};
+use crate::work::{Event, Line, NotReady, Work, events};
 
 /// How long somebody waits for the website before they hear that it cannot be reached.
 const REACHING: Duration = Duration::from_secs(10);
@@ -62,7 +62,7 @@ struct Begins {
     way: Way<Event>,
     events: Receiver<Event>,
     /// Hears whether the service has taken it. `None`: it goes on after a restart, and nobody waits.
-    ready: Option<Way<Result<(), String>>>,
+    ready: Option<Way<Result<(), NotReady>>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -200,7 +200,16 @@ impl State {
         })?;
         match taken.recv_timeout(REACHING) {
             Ok(Ok(())) => Ok(link),
-            Ok(Err(why)) => Err(error("open.unreachable").arg(at).arg(why)),
+            Ok(Err(NotReady::Why(why))) => Err(error("open.unreachable").arg(at).arg(why)),
+            Ok(Err(NotReady::Token)) => {
+                let is_given = !self.shared.settings.get().site.token.trim().is_empty();
+                let why = if is_given {
+                    "open.wrong-token"
+                } else {
+                    "open.no-token"
+                };
+                Err(error(why).arg(at))
+            }
             Err(RecvTimeoutError::Timeout) => {
                 self.shared.sessions.end(number, Over::Game);
                 let why = "it does not answer";

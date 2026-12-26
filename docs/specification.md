@@ -360,6 +360,8 @@ This is the attack encryption does not stop: **whoever delivers the page deliver
 | do it for ever | the session ends; the site holds no lasting key of the server |
 | reach other servers | each session is its own room with its own key |
 
+**A service that is not open to everybody** (7.6) changes nothing about that: its password decides who gets the page, not what the page may do.
+
 What we do besides: the website is built in public from the repository, and each release names the checksum of every file; the service delivers no script from elsewhere and no inline script; a check compares what `soulshale.org` delivers with the release every day **(P2)**. What remains: during an attack nobody notices, regions, plots and settings that are not `power` can be changed or read. **Whoever does not accept that hosts the site themself** (15.3). The documentation says it in these words.
 
 ### 7.5 A malicious plugin or file
@@ -367,6 +369,20 @@ What we do besides: the website is built in public from the repository, and each
 - A native or Java plugin has the whole server already; SoulPanel adds nothing to its power. Its texts are shown as text, never as HTML.
 - A sandboxed plugin's pages carry "runs in a sandbox". It can ask for input, so the page always names the plugin that asks, and a field of the kind password is offered by the panel only for `secret` values.
 - Files: section 12.3.
+
+### 7.6 A service that is not open to everybody
+
+For a trial, or for one's own servers alone, the operator can set a password and tokens ([hosting](hosting.md#only-for-some-people)). Both are off by default and cost nothing then.
+
+| | |
+|---|---|
+| **Browsers** | get neither the panel nor `/ws` before the password was typed. Then they have a cookie for 30 days (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`): when it ends, sealed with a key made of the password. It names nobody, counts after a restart, and no more after a new password |
+| **Game servers** | show a token with the first request, `site.token`. Without the right one no room is opened; the game and the console say so, and a session that is open ends |
+| **Guessing** | 20 wrong ones an hour for an address, passwords and tokens together, then right ones are refused, too. A /48 of IPv6 has four times that. Comparing takes the same time whatever was wrong |
+| **Where it stands** | only in the environment or a file of the service, and in `config.toml`. Never in a log, a message or the browser's address |
+| **Open all the same** | `/healthz`, `/version.json`, the page about privacy, and the page that asks |
+
+It says who may use the service. Who gets into a game server is still decided by the link, the code and the rights there.
 
 ## 8. The contract: one owner for every value
 
@@ -784,11 +800,7 @@ An address is one of IPv4 or a /64 of IPv6. A /48 of IPv6 can be all of one cust
 
 **One container image, one port, no volume, no database:**
 
-```sh
-docker run -d -p 127.0.0.1:8080:8080 ghcr.io/hthoene/soulpanel:1
-```
-
-and in SoulPanel's settings `site.address = "https://panel.example.org"`. Browsers allow the encryption only on pages with HTTPS or on `localhost` **[A]**, so a certificate is needed for anything else. For that the documentation has a file for Docker Compose with Caddy, in which only the domain is filled in; Caddy gets the certificate by itself.
+A file for Docker Compose brings the certificate along, a second one is for machines with a web server; what is one's own stands in `.env` ([hosting.md](hosting.md)). In SoulPanel's settings stands `site.address = "https://panel.example.org"`. Browsers allow the encryption only on pages with HTTPS or on `localhost` **[A]**, so a certificate is needed for anything else.
 
 **On one's own computer or through an SSH tunnel** `http://localhost:8080` works without a certificate. The same program also comes as a single file without Docker.
 
@@ -807,7 +819,7 @@ What the service processes, as a base for the privacy page:
 
 [hosting.md](hosting.md#what-is-stored) has the same with the log and proxies. The page `privacy.html` of the website says it to visitors, with who runs the service (`SOULPANEL_OPERATOR`).
 
-No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: language, light or dark, descriptions of pages (encrypted, 30 days), what was typed and not saved, and the key by which it is recognised, which stays until a button or the browser removes it. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
+No cookies (but one if the operator has set a password, 7.6), no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: language, light or dark, descriptions of pages (encrypted, 30 days), what was typed and not saved, and the key by which it is recognised, which stays until a button or the browser removes it. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
 
 ## 17. Settings
 
@@ -816,6 +828,7 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 | Setting | Default | |
 |---|---|---|
 | `site.address` • | none; the hosted site once there is one | where page and service are |
+| `site.token` • | none | secret; for a website that is not open to everybody (7.6) |
 | `site.enabled` • | `true` | off: no connection outwards, the plugin rests |
 | `site.certificates` • | none | a file with certificates of one's own |
 | `links.valid-minutes` • | 10 | |

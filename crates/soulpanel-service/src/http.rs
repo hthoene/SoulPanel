@@ -2,6 +2,7 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use http_body_util::Full;
 use hyper::body::Bytes;
@@ -11,6 +12,7 @@ use ring::digest;
 
 use crate::Service;
 use crate::connection::Kind;
+use crate::guard::Shown;
 use crate::service::{Presence, Visitors};
 use crate::settings::Settings;
 use crate::site::File;
@@ -19,6 +21,9 @@ use crate::site::File;
 pub const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
     font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; \
     base-uri 'none'; form-action 'none'";
+
+/// Where the page sends the password to.
+const PASSWORD: &str = "/password";
 
 type Answer = Response<Full<Bytes>>;
 
@@ -96,7 +101,7 @@ fn answer(status: StatusCode, kind: &'static str, body: impl Into<Bytes>) -> Ans
         (header::REFERRER_POLICY, "no-referrer"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::X_FRAME_OPTIONS, "DENY"),
-        (header::CACHE_CONTROL, "no-store"),
+        (header::CACHE_CONTROL, "no-store, no-transform"),
         (
             HeaderName::from_static("cross-origin-opener-policy"),
             "same-origin",
@@ -129,7 +134,7 @@ const OFF: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><tit
     <p>The link comes from an older version of the plugin SoulPanel, which this website does not \
     serve any more. Update the plugin on the game server, then make a new link.</p></html>";
 
-fn deliver(file: &File, headers: &HeaderMap) -> Answer {
+fn deliver(file: &File, headers: &HeaderMap, is_for_all: bool) -> Answer {
     let tag = format!("\"{}\"", file.tag);
     let known = has_word(headers, header::IF_NONE_MATCH, &tag)
         // A proxy that packs by itself calls it weak.
@@ -154,10 +159,12 @@ fn deliver(file: &File, headers: &HeaderMap) -> Answer {
     if file.packed.is_some() {
         headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     }
-    let keep = if file.is_lasting {
-        "public, max-age=31536000, immutable"
-    } else {
-        "no-cache"
+    // Nobody between us and the browser may change a file, such as by putting scripts into a page. What
+    // needs the password is not kept there either.
+    let keep = match (file.is_lasting, is_for_all) {
+        (true, true) => "public, max-age=31536000, immutable, no-transform",
+        (true, false) => "private, max-age=31536000, immutable, no-transform",
+        (false, _) => "no-cache, no-transform",
     };
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(keep));
     if let Ok(tag) = HeaderValue::from_str(&tag) {
@@ -184,6 +191,9 @@ pub fn handle<B>(
             "Too many connections from this address.\n",
         );
     };
+    if request.uri().path() == PASSWORD && service.guard.has_password() {
+        return password(service, request, address);
+    }
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         let mut answer = text(StatusCode::METHOD_NOT_ALLOWED, "Only GET.\n");
         let allow = HeaderValue::from_static("GET, HEAD");
@@ -224,13 +234,101 @@ fn file(service: &Service, path: &str, headers: &HeaderMap) -> Answer {
         return answer(StatusCode::GONE, "text/html; charset=utf-8", OFF);
     }
     if let Some(file) = service.site.get(path) {
-        deliver(file, headers)
+        if service.guard.knows(headers, seconds()) || service.site.is_open(path) {
+            deliver(file, headers, !service.guard.has_password())
+        } else {
+            closed(service, path, file)
+        }
     } else if service.site.get(&format!("{path}/")).is_some() {
         // The part behind the # stays: browsers hand it on.
         redirect(&format!("/{path}/"))
     } else {
         text(StatusCode::NOT_FOUND, "There is nothing here.\n")
     }
+}
+
+/// Seconds since 1970, for what counts longer than the program runs.
+fn seconds() -> u64 {
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    // Before 1970 nothing is too old.
+    now.map_or(0, |now| now.as_secs())
+}
+
+/// Said to whoever has not shown what they need. `way` is how to show it.
+fn unknown(mut answer: Answer, way: &'static str) -> Answer {
+    *answer.status_mut() = StatusCode::UNAUTHORIZED;
+    let headers = answer.headers_mut();
+    headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static(way));
+    answer
+}
+
+/// Instead of a file that needs the password: for a page the one that asks for it, at the same
+/// address, so that the part of the link behind the # stays.
+fn closed(service: &Service, path: &str, file: &File) -> Answer {
+    let version = path.split('/').next().unwrap_or_default();
+    let page = service.site.password_page(version);
+    // Of a page we know that somebody looks at it.
+    let is_page = !file.is_lasting;
+    let answer = match page.filter(|_| is_page) {
+        Some(page) => answer(StatusCode::UNAUTHORIZED, page.kind, page.plain.clone()),
+        None => text(StatusCode::UNAUTHORIZED, "This needs the password.\n"),
+    };
+    unknown(answer, "SoulPanel")
+}
+
+fn too_many_guesses(service: &Service, address: IpAddr) -> Answer {
+    service.tally("too many wrong passwords", address);
+    text(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Too many wrong passwords or tokens. Try again later.\n",
+    )
+}
+
+/// Takes the password: asked with GET whether it is needed still, with POST whether it is right.
+fn password<B>(service: &Service, request: &Request<B>, address: IpAddr) -> Answer {
+    let headers = request.headers();
+    let now = seconds();
+    let is_typed = *request.method() == Method::POST;
+    if !is_typed && service.guard.knows(headers, now) {
+        return text(StatusCode::NO_CONTENT, "");
+    }
+    if !is_typed {
+        return unknown(text(StatusCode::UNAUTHORIZED, ""), "SoulPanel");
+    }
+    if !service.may_guess(address) {
+        return too_many_guesses(service, address);
+    }
+    if service.guard.typed(headers) != Shown::Right {
+        service.wrong_guess("wrong password", address);
+        return text(StatusCode::FORBIDDEN, "This is not the password.\n");
+    }
+    let mut answer = text(StatusCode::NO_CONTENT, "");
+    let cookie = service.guard.cookie(now);
+    if let Some(Ok(cookie)) = cookie.map(|cookie| HeaderValue::from_str(&cookie)) {
+        answer.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    answer
+}
+
+/// Why somebody may not connect while the service is not open to everybody.
+fn refused(service: &Service, headers: &HeaderMap, address: IpAddr, kind: Kind) -> Option<Answer> {
+    if kind == Kind::Browser {
+        let needed = "This needs the password.\n";
+        let is_known = service.guard.knows(headers, seconds());
+        return (!is_known).then(|| unknown(text(StatusCode::UNAUTHORIZED, needed), "SoulPanel"));
+    }
+    let shown = service.guard.token(headers);
+    // A right one is refused as well after too many wrong ones, or they could go on guessing.
+    if shown != Shown::Nothing && !service.may_guess(address) {
+        return Some(too_many_guesses(service, address));
+    }
+    match shown {
+        Shown::Right => return None,
+        Shown::Nothing => service.tally("no token", address),
+        Shown::Wrong => service.wrong_guess("wrong token", address),
+    }
+    let needed = "Only for game servers with a token.\n";
+    Some(unknown(text(StatusCode::UNAUTHORIZED, needed), "Bearer"))
 }
 
 fn web_socket<B>(
@@ -271,6 +369,9 @@ fn web_socket<B>(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many mistakes. Try again later.\n",
         );
+    }
+    if let Some(refused) = refused(service, headers, address, kind) {
+        return refused;
     }
     let upgrade = hyper::upgrade::on(request);
     service.go_on(upgrade, address, kind, presence);
@@ -325,6 +426,31 @@ mod tests {
         );
         headers.insert("x-forwarded-for", HeaderValue::from_static("nonsense"));
         assert_eq!(visitor(&headers, ip("10.0.0.2"), &settings), ip("10.0.0.2"));
+    }
+
+    #[test]
+    fn behind_two_proxies_the_last_address_that_is_not_trusted_counts() {
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let trusted = "172.30.80.0/24 173.245.48.0/20\n2400:cb00::/32";
+        let trusted = trusted.split_whitespace().map(|one| one.parse().unwrap());
+        let settings = Settings {
+            trusted_proxies: trusted.collect(),
+            ..Settings::default()
+        };
+        for (header, address) in [
+            ("203.0.113.7, 173.245.48.9", "203.0.113.7"),
+            ("2001:db8::7, 2400:cb00::9", "2001:db8::7"),
+            // What a visitor has written stands in front, also if it is an address we trust.
+            ("173.245.48.1, 203.0.113.7, 2400:cb00::9", "203.0.113.7"),
+            ("nonsense, 2001:db8::7, 173.245.48.9", "2001:db8::7"),
+            // Past the first proxy: its address is not trusted, so nothing before it is believed.
+            ("173.245.48.1, 203.0.113.7", "203.0.113.7"),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-forwarded-for", HeaderValue::from_static(header));
+            let found = visitor(&headers, ip("172.30.80.2"), &settings);
+            assert_eq!(found, ip(address), "{header}");
+        }
     }
 
     #[test]

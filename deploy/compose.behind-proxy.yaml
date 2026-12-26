@@ -1,0 +1,46 @@
+# SoulPanel's website for a machine on which a web server runs already, such as nginx, Caddy, Traefik
+# or Nginx Proxy Manager. That one has the domain and the certificate and passes on to here. Save this
+# as compose.yaml. Nothing has to be changed in it: settings stand in a file named .env beside it, and
+# .env.example lists all of them.
+#
+# Start, and later update:   docker compose up -d --pull always
+# What the web server has to do: https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md
+name: soulpanel
+
+services:
+  soulpanel:
+    image: ${IMAGE:-ghcr.io/hthoene/soulpanel:0}
+    restart: unless-stopped
+    # Only for programs on this machine. A web server in a container needs no port, but the network.
+    ports: ["${ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"]
+    # All lines of .env that begin with SOULPANEL_ are settings.
+    env_file: [{ path: .env, required: false }]
+    environment:
+      # Whoever comes from this machine or this network is the web server. What .env names comes on top.
+      SOULPANEL_TRUSTED_PROXIES: ${SUBNET:-172.30.80.0/24},${SOULPANEL_TRUSTED_PROXIES:-}
+    # Files for the settings, such as orders.txt. They stand at /orders/ for the service.
+    volumes: ["./orders:/orders:ro"]
+    networks: [soulpanel]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/soulpanel-service", "--healthy"]
+      interval: 30s
+      timeout: 10s
+      start_period: 5s
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "3" }
+
+networks:
+  soulpanel:
+    # A web server in another container joins it by this name.
+    name: soulpanel
+    ipam:
+      config: [{ subnet: "${SUBNET:-172.30.80.0/24}" }]

@@ -1,6 +1,7 @@
 //! The website and its headers.
 
 use super::*;
+use crate::settings::Secret;
 
 /// Asks for a path and gives the head of the answer and its body.
 async fn get(service: &Arc<Service>, path: &str, headers: &str) -> (String, Vec<u8>) {
@@ -59,7 +60,7 @@ async fn files_are_packed_and_kept() {
     let (head, packed) = get(&service, "/1/main-ABC.js", "accept-encoding: br, gzip\r\n").await;
     assert!(head.contains("content-encoding: gzip") && packed.len() < plain.len() / 4);
     let (head, _) = get(&service, "/1/", "").await;
-    assert!(head.contains("cache-control: no-cache"));
+    assert!(head.contains("cache-control: no-cache, no-transform"));
     let tag = head
         .lines()
         .find_map(|line| line.strip_prefix("etag: "))
@@ -118,4 +119,124 @@ async fn nobody_holds_a_connection_for_ever() {
     );
     wait(1).await;
     assert_eq!(service.connections(), 0);
+}
+
+/// A service with a password and a token, and the pages that belong to it.
+fn closed() -> Arc<Service> {
+    let mut settings = Settings {
+        password: Some(Secret::new(WORD)),
+        tokens: vec![Secret::new("one"), Secret::new("two")],
+        address_guesses: 3,
+        ..Settings::default()
+    };
+    settings.network_times = 1;
+    let mut site = Site::default();
+    for (name, contents) in [
+        ("1/index.html", "the panel"),
+        ("1/main-ABC.js", "its script"),
+        ("1/password.html", "./ask-ABC.js"),
+        ("1/ask-ABC.js", "asks"),
+        ("1/privacy.html", "privacy"),
+    ] {
+        site.add(name, contents.into()).unwrap();
+    }
+    Service::new(settings, site, Orders::default())
+}
+
+const WORD: &str = "öffne dich";
+
+async fn types(service: &Arc<Service>, word: &str) -> String {
+    let word = word
+        .bytes()
+        .fold(String::new(), |all, byte| all + &format!("{byte:02x}"));
+    let mut stream = pipe(service, HOME);
+    let request = format!(
+        "POST /password HTTP/1.1\r\nhost: panel.example.org\r\nconnection: close\r\n\
+         content-length: 0\r\nauthorization: SoulPanel {word}\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    answer
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_page_needs_the_password() {
+    let service = closed();
+    for (path, status, says) in [
+        ("/", "302", ""),
+        ("/1/", "401", "./ask-ABC.js"),
+        ("/1/index.html", "401", "./ask-ABC.js"),
+        ("/1/main-ABC.js", "401", "This needs"),
+        ("/1/ask-ABC.js", "200", "asks"),
+        ("/1/privacy.html", "200", "privacy"),
+        ("/healthz", "200", "ok"),
+        ("/password", "401", ""),
+    ] {
+        let (head, body) = get(&service, path, "").await;
+        let body = String::from_utf8(body).unwrap();
+        assert!(
+            head.starts_with(&format!("HTTP/1.1 {status}")),
+            "{path}: {head}"
+        );
+        assert!(
+            body.contains(says) && !head.contains("public"),
+            "{path}: {body}"
+        );
+    }
+    let browser = [("origin", PAGE)];
+    assert_eq!(connect(&service, HOME, &browser).await.err(), Some(401));
+
+    let answer = types(&service, WORD).await;
+    assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+    let set = answer
+        .lines()
+        .find_map(|line| line.strip_prefix("set-cookie: "));
+    let (cookie, rules) = set.unwrap().split_once(';').unwrap();
+    assert!(
+        rules.contains("; Secure; HttpOnly; SameSite=Strict"),
+        "{rules}"
+    );
+    let shows = format!("cookie: {cookie}\r\n");
+    let (_, body) = get(&service, "/1/", &shows).await;
+    assert_eq!(body, b"the panel");
+    let (head, _) = get(&service, "/1/main-ABC.js", &shows).await;
+    assert!(head.contains("cache-control: private"), "{head}");
+    let browser = [("origin", PAGE), ("cookie", cookie)];
+    assert!(connect(&service, HOME, &browser).await.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn game_servers_need_a_token_and_nobody_guesses_for_long() {
+    let service = closed();
+    let shows = |token| [("authorization", token)];
+    assert!(connect(&service, HOST, &shows("Bearer two")).await.is_ok());
+    // Without one it is no attempt.
+    for _ in 0..5 {
+        assert_eq!(connect(&service, HOST, &[]).await.err(), Some(401));
+    }
+    for _ in 0..2 {
+        let wrong = connect(&service, HOST, &shows("Bearer three")).await;
+        assert_eq!(wrong.err(), Some(401));
+    }
+    assert!(connect(&service, HOST, &shows("Bearer one")).await.is_ok());
+    assert_eq!(
+        connect(&service, HOST, &shows("one")).await.err(),
+        Some(401)
+    );
+    assert_eq!(
+        connect(&service, HOST, &shows("Bearer o")).await.err(),
+        Some(401)
+    );
+    assert_eq!(
+        connect(&service, HOST, &shows("Bearer one")).await.err(),
+        Some(429)
+    );
+
+    for _ in 0..3 {
+        assert!(types(&service, "wrong").await.starts_with("HTTP/1.1 403"));
+    }
+    assert!(types(&service, WORD).await.starts_with("HTTP/1.1 429"));
+    wait(20 * 60).await;
+    assert!(types(&service, WORD).await.starts_with("HTTP/1.1 204"));
 }

@@ -10,6 +10,9 @@ settings! {
         /// It passes on what browser and game server say to each other and cannot read it. How to
         /// run one: docs/hosting.md of SoulPanel.
         address: String = String::new() => Text; mark(locked),
+        /// What the website wants to see from game servers if it is not open to everybody. Whoever
+        /// runs it gives it to you. It stands only here and is shown nowhere.
+        token: String = String::new() => Text; secret mark(locked),
         /// Whether SoulPanel may connect to it at all.
         enabled: bool = true => Switch; mark(locked),
         /// A file with certificates to trust besides those of the system, for a website with a

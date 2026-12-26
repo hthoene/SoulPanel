@@ -1,9 +1,9 @@
-# SoulPanel behind Caddy, which gets the certificate by itself. DOMAIN and SERVICE are variables of
-# the environment, set in compose.yaml.
-{$DOMAIN} {
+# SoulPanel behind a Caddy that runs already: change the domain, or set DOMAIN and SERVICE in its
+# environment. compose.yaml brings a Caddy along and needs no such file.
+{$DOMAIN:panel.example.org} {
 	# A WebSocket goes through without further settings, and X-Forwarded-For holds the visitor's
 	# address only: what a visitor writes there is thrown away.
-	reverse_proxy {$SERVICE:soulpanel:8080} {
+	reverse_proxy {$SERVICE:127.0.0.1:8080} {
 		# When this file is read again, open sessions may go on for a while.
 		stream_close_delay 1h
 	}

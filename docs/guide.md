@@ -130,6 +130,7 @@ All are in `plugins/soulpanel/config.toml`, explained there and in the [referenc
 |---|---|
 | “nobody can open the panel yet” on the console | set `address` in `[site]` |
 | `/soulpanel` says that the website cannot be reached | open the address in a browser on the same machine. For a certificate of your own name its file in `certificates` |
+| `/soulpanel` says that the website lets in only game servers it knows, or does not know the token | whoever runs the website gives you a token. It stands as `token` below `[site]` in `config.toml`, then `/soulpanel reload` |
 | the page does not open, or shows no code | the link is older than 10 minutes or was used: `/soulpanel` makes a new one |
 | a plugin is missing | `/soulpanel status` lists those with pages. It offers none, needs another version of SoulPanel, is in `off`, or you may not see it: `/soulpanel test <you> see.<plugin>` |
 | a page is empty and names permissions of the plugin | the plugin has rights of its own besides SoulPanel's; give yourself those too |

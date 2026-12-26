@@ -20,6 +20,9 @@ const CATALOG = 'src/demo/catalog/main.tsx';
 /** The page about privacy has its styles, and a script that only chooses the language. */
 const PRIVACY = 'src/style/privacy.css';
 const PRIVACY_LANGUAGE = 'src/privacy.ts';
+/** The page for a password, which the service shows if it has one. */
+const PASSWORD = 'src/style/password.css';
+const PASSWORD_PAGE = 'src/password.ts';
 const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 
 // Goal G7 of the specification: what is loaded until the start page, and the part of it that goal G1
@@ -73,13 +76,18 @@ const page = {
         .replace('%parts%', parts.join('\n    '));
       await writeFile(join(out, 'index.html'), html);
 
-      const [privacy] = entries.find(([, { entryPoint }]) => entryPoint === PRIVACY);
-      const [language] = entries.find(([, { entryPoint }]) => entryPoint === PRIVACY_LANGUAGE);
-      const text = (await readFile('src/privacy.html', 'utf8'))
-        .replace('%mode%', name(mode))
-        .replace('%language%', name(language))
-        .replace('%style%', name(privacy));
-      await writeFile(join(out, 'privacy.html'), text);
+      const built = (source) => name(entries.find(([, one]) => one.entryPoint === source)[0]);
+      for (const [file, style] of [
+        ['privacy.html', PRIVACY],
+        ['password.html', PASSWORD],
+      ]) {
+        const text = (await readFile(`src/${file}`, 'utf8'))
+          .replace('%mode%', name(mode))
+          .replace('%language%', built(PRIVACY_LANGUAGE))
+          .replace('%password%', built(PASSWORD_PAGE))
+          .replace('%style%', built(style));
+        await writeFile(join(out, file), text);
+      }
 
       if (demo) {
         const [catalog] = entries.find(([, { entryPoint }]) => entryPoint === CATALOG);
@@ -121,8 +129,9 @@ const once = {
     };
     await collect(join(root, 'src/style/door.css'));
     await collect(join(root, 'src/style/site.css'));
-    // A page of its own, where nothing is there yet.
+    // Pages of their own, where nothing is there yet.
     there.add(join(root, PRIVACY));
+    there.add(join(root, PASSWORD));
     build.onResolve({ filter: /\.css$/ }, ({ kind, path, importer }) => {
       if (kind !== 'import-rule' || there.has(importer)) return undefined;
       const file = path.startsWith('.')
@@ -195,6 +204,8 @@ const options = {
     mode: 'src/mode.ts',
     privacy: PRIVACY,
     'privacy-language': PRIVACY_LANGUAGE,
+    password: PASSWORD,
+    'password-page': PASSWORD_PAGE,
     ...(demo && { catalog: CATALOG }),
     ...(!demo && { inside: 'src/style/site.css', more: 'src/style/more.css' }),
   },

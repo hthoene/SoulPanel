@@ -1,0 +1,78 @@
+# Builds the image of the service for all architectures and tries the Compose files of deploy/ with it
+# under Docker. Started by hand, before each release: the file it leaves behind is what
+# `scripts/image.sh push` hands to a registry, so what is published is what was tried.
+name: Docker
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version the image gets, such as 0.1.0-trial.1. Empty for that of the repository
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VERSION: ${{ inputs.version }}
+      RUSTC_WRAPPER: ""
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/soulshale-plugin-tools/release
+            target
+          key: docker-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/image.sh') }}
+      - name: Image
+        run: scripts/image.sh archive
+      - name: Game server for the trial
+        run: |
+          cargo build --locked -p soulpanel-service --example game
+          cp target/debug/examples/game target/image/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: |
+            target/image/soulpanel.tar
+            target/image/site.sha256
+            target/image/game
+          if-no-files-found: error
+
+  trial:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [alone, behind, arm]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+          path: target/image
+      # It drives the Chrome of this machine.
+      - run: npm install --prefix "$RUNNER_TEMP/playwright" --no-save playwright-core@1.56.0
+      - run: chmod +x target/image/game && python3 scripts/trial_docker.py ${{ matrix.part }}
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/playwright/node_modules/playwright-core

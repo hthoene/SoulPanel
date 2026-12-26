@@ -1,5 +1,5 @@
-// Runs before the page about privacy is painted, so that the wrong language never flashes. It chooses
-// as `language.tsx` does, of the languages that page is written in.
+// Runs before the page about privacy, or the one that asks for a password, is painted, so that the
+// wrong language never flashes. It chooses as `language.tsx` does, of the languages they are written in.
 {
   let chosen: string | null = null;
   try {
@@ -14,5 +14,5 @@
   const page = document.documentElement;
   page.lang = only;
   page.dataset.only = only;
-  if (only === 'de') document.title = 'Datenschutz · SoulPanel';
+  if (only === 'de') document.title = page.dataset.titleDe ?? document.title;
 }

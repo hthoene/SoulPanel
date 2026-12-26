@@ -1,7 +1,8 @@
 //! A game server for trying the service: one session over a real connection, that answers questions
 //! with their own body. `site/tests/talk/service.ts` drives it.
 //!
-//! usage: `game <address>`, such as `ws://localhost:8080/ws`. In, a line each: `type <code>`; `restart`
+//! usage: `game <address>`, such as `ws://localhost:8080/ws`. TOKEN is shown to a
+//! service that wants one. In, a line each: `type <code>`; `restart`
 //! forgets everything but what a game server keeps, and connects anew; `new` begins another session.
 //! Out: `link <text>`, `here`, `gone <code>`, `waits <browser>`, `opened <browser>`, `typed <what>`,
 //! `refused <why>`.
@@ -16,6 +17,7 @@ use soulpanel_wire::{Host, Invitation, Step};
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin, stdin};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::{WebSocketStream, client_async};
 
 type Fallible<T> = Result<T, Box<dyn Error>>;
@@ -115,8 +117,13 @@ async fn main() -> Fallible<()> {
     let mut host = new(&random)?;
     let mut lines = BufReader::new(stdin()).lines();
     loop {
+        let mut request = address.as_str().into_client_request()?;
+        if let Ok(token) = std::env::var("TOKEN") {
+            let shown = format!("Bearer {token}").parse()?;
+            request.headers_mut().insert("authorization", shown);
+        }
         if let Ok(stream) = TcpStream::connect(place).await
-            && let Ok((mut socket, _)) = client_async(address.as_str(), stream).await
+            && let Ok((mut socket, _)) = client_async(request, stream).await
         {
             // An error ends this connection, as anything else does.
             match talk(&mut host, &mut socket, &mut lines, &random).await {
