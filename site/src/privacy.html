@@ -6,159 +6,316 @@
     <meta name="color-scheme" content="light dark" />
     <title>Privacy · SoulPanel</title>
     <script src="./%mode%"></script>
+    <script src="./%language%"></script>
     <link rel="stylesheet" href="./%style%" />
   </head>
   <body>
     <main class="sp-privacy">
       <p><a href="./">SoulPanel</a></p>
-      <h1>Privacy</h1>
-      <p class="sp-draft"><strong>Draft.</strong> This text has not been approved yet.</p>
+      <article lang="en">
+        <h1>Privacy</h1>
 
-      <p>
-        With SoulPanel you change the settings of a Minecraft server in your browser. This website
-        delivers the page and passes messages between your browser and that game server.
-        <strong>It cannot read these messages.</strong> There are no accounts, no cookies, no
-        analytics, no advertising, and nothing is loaded from other websites.
-      </p>
+        <p>
+          With SoulPanel you change the settings of a Minecraft server in your browser. This website
+          delivers the page and passes messages between your browser and that game server.
+          <strong>It cannot read these messages.</strong> There are no accounts, no cookies, no
+          analytics, no advertising, and nothing is loaded from other websites.
+        </p>
 
-      <h2>Who is responsible</h2>
-      <p class="sp-operator">%operator%</p>
-      <p>
-        That holds for this website and the service behind it. For the game server its owner is
-        responsible: see <a href="#game-server">below</a>.
-      </p>
+        <h2>Who is responsible</h2>
+        <p class="sp-operator">%operator%</p>
+        <p>
+          That holds for this website and the service behind it. For the game server its owner is
+          responsible: see <a href="#game-server">below</a>.
+        </p>
 
-      <h2>What this service processes</h2>
-      <p>
-        Only in memory. It writes nothing of this to a disk, apart from the log described below.
-      </p>
-      <div class="sp-table">
-        <table>
-          <thead>
-            <tr>
-              <th>What</th>
-              <th>What for</th>
-              <th>How long</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>IP address of your browser and of the game server</td>
-              <td>to answer, and to limit how much one address can use up</td>
-              <td>
-                while connected. How many connections, new sessions and mistakes an address had:
-                about an hour. How much the sessions of a game server have passed on: 24 hours
-              </td>
-            </tr>
-            <tr>
-              <td>
-                Random name of a session, and the public keys with which your browser and the game
-                server agree on a secret
-              </td>
-              <td>to bring both together</td>
-              <td>
-                the name while the session exists, usually 24 hours at most; the keys are only
-                passed on
-              </td>
-            </tr>
-            <tr>
-              <td>Encrypted messages</td>
-              <td>to pass them on</td>
-              <td>until the other side has taken them, usually within seconds</td>
-            </tr>
-            <tr>
-              <td>When messages are sent, in which direction, and how much</td>
-              <td>to limit it</td>
-              <td>only sums are kept, as long as the session exists</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p>
-        <strong>The log</strong> says when the service starts and stops, and how often limits were
-        reached. Usually no addresses stand in it. To find out about abuse, the operator can have
-        addresses written into it. Such a log is deleted after 14 days at the latest.
-      </p>
+        <h2>What this service processes</h2>
+        <p>
+          Only in memory. It writes nothing of this to a disk, apart from the log described below.
+        </p>
+        <div class="sp-table">
+          <table>
+            <thead>
+              <tr>
+                <th>What</th>
+                <th>What for</th>
+                <th>How long</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>IP address of your browser and of the game server</td>
+                <td>to answer, and to limit how much one address can use up</td>
+                <td>
+                  while connected. How many connections, new sessions and mistakes an address had:
+                  about an hour. How much the sessions of a game server have passed on: 24 hours
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Random name of a session, and the public keys with which your browser and the game
+                  server agree on a secret
+                </td>
+                <td>to bring both together</td>
+                <td>
+                  the name while the session exists, usually 24 hours at most; the keys are only
+                  passed on
+                </td>
+              </tr>
+              <tr>
+                <td>Encrypted messages</td>
+                <td>to pass them on</td>
+                <td>until the other side has taken them, usually within seconds</td>
+              </tr>
+              <tr>
+                <td>When messages are sent, in which direction, and how much</td>
+                <td>to limit it</td>
+                <td>only sums are kept, as long as the session exists</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>The log</strong> says when the service starts and stops, and how often limits were
+          reached. Usually no addresses stand in it. To find out about abuse, the operator can have
+          addresses written into it. Such a log is deleted after 14 days at the latest.
+        </p>
 
-      <h2>What this service cannot see</h2>
-      <p>
-        Your name in the game, the name of the server, its plugins, settings, regions, plots, files
-        and everything you type are encrypted between your browser and the game server. The secret
-        for that is in the last part of the link you were given in the game, which browsers do not
-        send to any website.
-      </p>
-      <p>
-        <strong>One thing encryption does not prevent:</strong> whoever delivers this page could
-        deliver a changed one that reads along. If you do not want to rely on us for that, you can
-        <a href="https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md"
-          >run the service yourself</a
-        >.
-      </p>
+        <h2>What this service cannot see</h2>
+        <p>
+          Your name in the game, the name of the server, its plugins, settings, regions, plots,
+          files and everything you type are encrypted between your browser and the game server. The
+          secret for that is in the last part of the link you were given in the game, which browsers
+          do not send to any website.
+        </p>
+        <p>
+          <strong>One thing encryption does not prevent:</strong> whoever delivers this page could
+          deliver a changed one that reads along. If you do not want to rely on us for that, you can
+          <a href="https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md"
+            >run the service yourself</a
+          >.
+        </p>
 
-      <h2>What is kept in your browser</h2>
-      <p>No cookies, and nothing of this is sent to this service in a form it can read.</p>
-      <div class="sp-table">
-        <table>
-          <thead>
-            <tr>
-              <th>What</th>
-              <th>What for</th>
-              <th>How long</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>The link of the session</td>
-              <td>so that you can load the page again</td>
-              <td>until the session ends or you close the tab</td>
-            </tr>
-            <tr>
-              <td>A key made by your browser</td>
-              <td>so that the game server recognises it within a session</td>
-              <td>until you remove it</td>
-            </tr>
-            <tr>
-              <td>Descriptions of pages, and changes you have not saved; both encrypted</td>
-              <td>so that pages open faster and nothing you typed is lost</td>
-              <td>30 days. What is older is removed the next time you open a session</td>
-            </tr>
-            <tr>
-              <td>Language, and light or dark</td>
-              <td>if you have chosen them</td>
-              <td>until you remove them</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p>
-        <strong>To remove it:</strong> “Forget this browser” in the panel deletes the key, the
-        descriptions and the changes. Deleting the data of this website in your browser removes
-        everything.
-      </p>
+        <h2>What is kept in your browser</h2>
+        <p>No cookies, and nothing of this is sent to this service in a form it can read.</p>
+        <div class="sp-table">
+          <table>
+            <thead>
+              <tr>
+                <th>What</th>
+                <th>What for</th>
+                <th>How long</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>The link of the session</td>
+                <td>so that you can load the page again</td>
+                <td>until the session ends or you close the tab</td>
+              </tr>
+              <tr>
+                <td>A key made by your browser</td>
+                <td>so that the game server recognises it within a session</td>
+                <td>until you remove it</td>
+              </tr>
+              <tr>
+                <td>Descriptions of pages, and changes you have not saved; both encrypted</td>
+                <td>so that pages open faster and nothing you typed is lost</td>
+                <td>30 days. What is older is removed the next time you open a session</td>
+              </tr>
+              <tr>
+                <td>Language, and light or dark</td>
+                <td>if you have chosen them</td>
+                <td>until you remove them</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>To remove it:</strong> “Forget this browser” in the panel deletes the key, the
+          descriptions and the changes. Deleting the data of this website in your browser removes
+          everything.
+        </p>
 
-      <h2 id="game-server">What the game server keeps</h2>
-      <p>
-        The game server is not part of this service. It gets the kind of your browser and system,
-        such as “Firefox on Linux”, and your language. The plugin SoulPanel on it writes down who
-        has opened a session and changed what, with time, browser, and old and new values: for 90
-        days, and for 14 days what is needed to take a change back, unless its owner has set
-        something else. Guests stand there with the name they were invited under. If you have
-        questions about that, or want something deleted, ask the owner of the server. The game
-        server does not learn your IP address from SoulPanel.
-      </p>
+        <h2 id="game-server">What the game server keeps</h2>
+        <p>
+          The game server is not part of this service. It gets the kind of your browser and system,
+          such as “Firefox on Linux”, and your language. The plugin SoulPanel on it writes down who
+          has opened a session and changed what, with time, browser, and old and new values: for 90
+          days, and for 14 days what is needed to take a change back, unless its owner has set
+          something else. Guests stand there with the name they were invited under. If you have
+          questions about that, or want something deleted, ask the owner of the server. The game
+          server does not learn your IP address from SoulPanel.
+        </p>
 
-      <h2>Legal basis and your rights</h2>
-      <p>
-        Without an address no website can answer, and without limits a few could use up the service
-        for everybody. That is our legitimate interest (Article 6(1)(f) GDPR). We do not pass data
-        on to others, except to the company that runs the machine for us, if there is one.
-      </p>
-      <p>
-        You have the right to know what is stored about you, to have it corrected or deleted, to
-        have its processing restricted, to object to it, and to complain to an authority for data
-        protection. As we keep so little for so short a time and do not know who an address belongs
-        to, we can mostly tell nothing about a single person.
-      </p>
+        <h2>Legal basis and your rights</h2>
+        <p>
+          Without an address no website can answer, and without limits a few could use up the
+          service for everybody. That is our legitimate interest (Article 6(1)(f) GDPR). We do not
+          pass data on to others, except to the company that runs the machine for us, if there is
+          one.
+        </p>
+        <p>
+          You have the right to know what is stored about you, to have it corrected or deleted, to
+          have its processing restricted, to object to it, and to complain to an authority for data
+          protection. As we keep so little for so short a time and do not know who an address
+          belongs to, we can mostly tell nothing about a single person.
+        </p>
+      </article>
+      <article lang="de">
+        <h1>Datenschutz</h1>
+        <p>
+          Mit SoulPanel änderst du die Einstellungen eines Minecraft-Servers im Browser. Diese
+          Website liefert die Seite aus und reicht Nachrichten zwischen deinem Browser und dem
+          Spielserver weiter. <strong>Sie kann diese Nachrichten nicht lesen.</strong> Es gibt keine
+          Konten, keine Cookies, keine Auswertung des Verhaltens und keine Werbung, und nichts wird
+          von anderen Websites geladen.
+        </p>
+        <h2>Wer verantwortlich ist</h2>
+        <p class="sp-operator">%operator:de%</p>
+        <p>
+          Das gilt für diese Website und den Dienst dahinter. Für den Spielserver ist dessen
+          Betreiber verantwortlich, siehe <a href="#spielserver">unten</a>.
+        </p>
+        <h2>Was dieser Dienst verarbeitet</h2>
+        <p>
+          Nur im Arbeitsspeicher. Auf eine Festplatte schreibt er davon nichts, außer dem unten
+          beschriebenen Log.
+        </p>
+        <div class="sp-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Was</th>
+                <th>Wofür</th>
+                <th>Wie lange</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>IP-Adresse deines Browsers und des Spiel&shy;servers</td>
+                <td>um zu antworten und zu begrenzen, wie viel eine Adresse verbrauchen kann</td>
+                <td>
+                  solange verbunden. Wie viele Verbin&shy;dungen, neue Sitzungen und Fehler eine
+                  Adresse hatte: etwa eine Stunde. Wie viel die Sitzungen eines Spiel&shy;servers
+                  über&shy;tragen haben: 24 Stunden
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  Zufälliger Name einer Sitzung und die öffentlichen Schlüssel, mit denen Browser
+                  und Spiel&shy;server ein Geheimnis verein&shy;baren
+                </td>
+                <td>um beide zusammen&shy;zubringen</td>
+                <td>
+                  der Name, solange es die Sitzung gibt, normaler&shy;weise höchstens 24 Stunden;
+                  die Schlüssel werden nur weiter&shy;gereicht
+                </td>
+              </tr>
+              <tr>
+                <td>Ver&shy;schlüsselte Nachrichten</td>
+                <td>um sie weiter&shy;zureichen</td>
+                <td>bis die andere Seite sie hat, normaler&shy;weise wenige Sekunden</td>
+              </tr>
+              <tr>
+                <td>Wann Nachrichten gesendet werden, in welche Richtung und wie viel</td>
+                <td>um es zu begrenzen</td>
+                <td>nur Summen, solange es die Sitzung gibt</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>Das Log</strong> sagt, wann der Dienst startet und endet und wie oft Grenzen
+          erreicht wurden. Normalerweise stehen keine Adressen darin. Um Missbrauch aufzuklären,
+          kann der Betreiber Adressen hineinschreiben lassen. Ein solches Log wird spätestens nach
+          14 Tagen gelöscht.
+        </p>
+        <h2>Was dieser Dienst nicht sehen kann</h2>
+        <p>
+          Dein Name im Spiel, der Name des Servers, seine Plugins, Einstellungen, Regionen, Plots,
+          Dateien und alles, was du eintippst, sind zwischen deinem Browser und dem Spielserver
+          verschlüsselt. Das Geheimnis dafür steht im letzten Teil des Links, den du im Spiel
+          bekommen hast. Diesen Teil senden Browser an keine Website.
+        </p>
+        <p>
+          <strong>Eines verhindert die Verschlüsselung nicht:</strong> Wer diese Seite ausliefert,
+          könnte eine veränderte ausliefern, die mitliest. Wenn du uns dabei nicht vertrauen willst,
+          kannst du
+          <a href="https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md"
+            >den Dienst selbst betreiben</a
+          >.
+        </p>
+        <h2>Was in deinem Browser bleibt</h2>
+        <p>Keine Cookies, und nichts davon geht in lesbarer Form an diesen Dienst.</p>
+        <div class="sp-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Was</th>
+                <th>Wofür</th>
+                <th>Wie lange</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Der Link der Sitzung</td>
+                <td>damit du die Seite neu laden kannst</td>
+                <td>bis die Sitzung endet oder du den Tab schließt</td>
+              </tr>
+              <tr>
+                <td>Ein Schlüssel, den dein Browser erzeugt</td>
+                <td>damit der Spiel&shy;server ihn innerhalb einer Sitzung wieder&shy;erkennt</td>
+                <td>bis du ihn entfernst</td>
+              </tr>
+              <tr>
+                <td>
+                  Beschrei&shy;bungen von Seiten und noch nicht gespei&shy;cherte Änderungen, beides
+                  ver&shy;schlüsselt
+                </td>
+                <td>damit Seiten schneller öffnen und nichts Einge&shy;tipptes verloren geht</td>
+                <td>
+                  30 Tage. Älteres wird entfernt, wenn du das nächste Mal eine Sitzung öffnest
+                </td>
+              </tr>
+              <tr>
+                <td>Sprache, hell oder dunkel</td>
+                <td>falls du sie gewählt hast</td>
+                <td>bis du sie entfernst</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>So entfernst du es:</strong> „Diesen Browser vergessen“ im Panel löscht den
+          Schlüssel, die Beschreibungen und die Änderungen. Wenn du die Daten dieser Website im
+          Browser löschst, ist alles weg.
+        </p>
+        <h2 id="spielserver">Was der Spielserver aufbewahrt</h2>
+        <p>
+          Der Spielserver gehört nicht zu diesem Dienst. Er erfährt die Art deines Browsers und
+          Systems, etwa „Firefox unter Linux“, und deine Sprache. Das Plugin SoulPanel auf ihm
+          schreibt auf, wer eine Sitzung geöffnet und was geändert hat, mit Zeit, Browser sowie
+          alten und neuen Werten: 90 Tage lang, und 14 Tage lang, was nötig ist, um eine Änderung
+          zurückzunehmen, sofern sein Betreiber nichts anderes eingestellt hat. Gäste stehen dort
+          mit dem Namen, unter dem sie eingeladen wurden. Wenn du dazu Fragen hast oder etwas
+          gelöscht haben willst, wende dich an den Betreiber des Servers. Deine IP-Adresse erfährt
+          der Spielserver durch SoulPanel nicht.
+        </p>
+        <h2>Rechtsgrundlage und deine Rechte</h2>
+        <p>
+          Ohne Adresse kann keine Website antworten, und ohne Grenzen könnten wenige den Dienst für
+          alle aufbrauchen. Das ist unser berechtigtes Interesse (Artikel 6 Absatz 1 Buchstabe f
+          DSGVO). Wir geben keine Daten weiter, außer an das Unternehmen, das den Rechner für uns
+          betreibt, falls es eines gibt.
+        </p>
+        <p>
+          Du hast das Recht zu erfahren, was über dich gespeichert ist, es berichtigen oder löschen
+          zu lassen, die Verarbeitung einschränken zu lassen, ihr zu widersprechen und dich bei
+          einer Datenschutzbehörde zu beschweren. Weil wir so wenig so kurz aufbewahren und nicht
+          wissen, wem eine Adresse gehört, können wir über eine einzelne Person meist nichts sagen.
+        </p>
+      </article>
     </main>
   </body>
 </html>

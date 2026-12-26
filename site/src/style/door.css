@@ -50,6 +50,7 @@
 
 .sp-command {
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   gap: var(--s2g-space-2);
 

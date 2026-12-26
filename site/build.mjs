@@ -17,8 +17,9 @@ const out = new URL(`${folder}/`, import.meta.url).pathname;
 const entry = demo ? 'src/demo/main.tsx' : 'src/main.ts';
 /** All building blocks with their states, a page of its own in the demo. */
 const CATALOG = 'src/demo/catalog/main.tsx';
-/** The page about privacy has no code, only its styles. */
+/** The page about privacy has its styles, and a script that only chooses the language. */
 const PRIVACY = 'src/style/privacy.css';
+const PRIVACY_LANGUAGE = 'src/privacy.ts';
 const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 
 // Goal G7 of the specification: what is loaded until the start page, and the part of it that goal G1
@@ -73,8 +74,10 @@ const page = {
       await writeFile(join(out, 'index.html'), html);
 
       const [privacy] = entries.find(([, { entryPoint }]) => entryPoint === PRIVACY);
+      const [language] = entries.find(([, { entryPoint }]) => entryPoint === PRIVACY_LANGUAGE);
       const text = (await readFile('src/privacy.html', 'utf8'))
         .replace('%mode%', name(mode))
+        .replace('%language%', name(language))
         .replace('%style%', name(privacy));
       await writeFile(join(out, 'privacy.html'), text);
 
@@ -191,6 +194,7 @@ const options = {
     main: entry,
     mode: 'src/mode.ts',
     privacy: PRIVACY,
+    'privacy-language': PRIVACY_LANGUAGE,
     ...(demo && { catalog: CATALOG }),
     ...(!demo && { inside: 'src/style/site.css', more: 'src/style/more.css' }),
   },

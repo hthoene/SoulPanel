@@ -61,7 +61,7 @@ Then look whether the rest is true for you:
 - **Something in front of the service,** such as a proxy with a log, a protection against attacks or a content delivery network, sees addresses as well. The files in `deploy/` keep no such log. Whatever else you use belongs on the page.
 - **Another text:** take the website out of the program (`site/dist` after `npm run build` in `site/`), put it into a folder `1` below the one `SOULPANEL_SITE` names, and change `1/privacy.html` there. After an update it has to be done again.
 
-This is no legal advice. The text is a draft until the first release.
+The page has the text in English and in German and shows the one the visitor's browser is set to. Whoever changes one changes both. This is no legal advice.
 
 ## Settings
 

@@ -73,7 +73,7 @@ export function readNumber(raw: Fields, base: Field): NumberField | null {
 }
 
 export function showNumber({ digits, unit }: NumberField, value: Value): string {
-  if (!isNumber(value)) return `“${textOf(value)}”`;
+  if (!isNumber(value)) return t('“{text}”', { text: textOf(value) });
   return unit ? `${written(value, digits)} ${unit}` : written(value, digits);
 }
 
