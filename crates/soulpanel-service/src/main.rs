@@ -179,9 +179,8 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
     }
-    let variables = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
-    let result = Settings::read(variables)
+    let result = Settings::texts(std::env::vars_os())
+        .and_then(Settings::read)
         .map_err(|wrong| wrong.to_string())
         .and_then(|(settings, unknown)| {
             for name in unknown {

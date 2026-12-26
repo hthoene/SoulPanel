@@ -3,6 +3,7 @@
 
 use hyper::header::{self, HeaderMap};
 use ring::{hmac, pbkdf2};
+use std::fmt;
 use std::num::NonZeroU32;
 
 use crate::settings::Secret;
@@ -15,7 +16,8 @@ const SHOWN: &str = "Bearer ";
 /// A name with this beginning only counts with `Secure`, for all paths and for this host alone.
 const COOKIE: &str = "__Host-soulpanel";
 const COOKIE_SECONDS: u64 = 30 * 24 * 3600;
-/// Whoever has a cookie could try passwords against it on their own computer, so each try costs.
+/// Whoever has a cookie and the tokens could try passwords against it on their own computer, so each
+/// try costs.
 const ROUNDS: NonZeroU32 = NonZeroU32::new(600_000).unwrap();
 
 /// What somebody has shown.
@@ -29,41 +31,53 @@ pub enum Shown {
     Wrong,
 }
 
-#[derive(Debug)]
 struct Password {
     seal: hmac::Tag,
-    /// Seals the cookies. It is made of the password, so that they count after a restart, and no more
-    /// once the password is another one.
+    /// Seals the cookies. It is made of the password and the tokens, so that they count after a
+    /// restart, and no more once one of these is another one. Of the password alone anybody could
+    /// make cookies, and so try passwords without being counted.
     cookies: hmac::Key,
 }
 
 /// Compares without telling by its time how much was right, and holds nothing in plain text.
-#[derive(Debug)]
 pub struct Guard {
     compare: hmac::Key,
     password: Option<Password>,
     tokens: Vec<hmac::Tag>,
 }
 
+impl fmt::Debug for Guard {
+    /// Without the seals: passwords could be tried against them.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Guard").finish_non_exhaustive()
+    }
+}
+
 impl Guard {
     /// With what the settings say. Takes a moment if there is a password.
     pub fn new(password: Option<&Secret>, tokens: &[Secret]) -> Self {
         let compare = hmac::Key::new(hmac::HMAC_SHA256, b"soulpanel compare");
+        let seals = tokens.iter().map(|one| hmac::sign(&compare, one.bytes()));
+        let tokens: Vec<_> = seals.collect();
         let password = password.map(|password| {
+            let salt = tokens
+                .iter()
+                .fold(b"soulpanel cookie".to_vec(), |all, one| {
+                    [&all, one.as_ref()].concat()
+                });
             let mut key = [0; 32];
             let algorithm = pbkdf2::PBKDF2_HMAC_SHA256;
             let bytes = password.bytes();
-            pbkdf2::derive(algorithm, ROUNDS, b"soulpanel cookie", bytes, &mut key);
+            pbkdf2::derive(algorithm, ROUNDS, &salt, bytes, &mut key);
             Password {
                 seal: hmac::sign(&compare, bytes),
                 cookies: hmac::Key::new(hmac::HMAC_SHA256, &key),
             }
         });
-        let seals = tokens.iter().map(|one| hmac::sign(&compare, one.bytes()));
         Self {
-            tokens: seals.collect(),
             compare,
             password,
+            tokens,
         }
     }
 
@@ -162,8 +176,8 @@ mod tests {
 
     #[test]
     fn a_cookie_counts_for_its_password_and_its_time() {
-        let guard = |password| Guard::new(Some(&Secret::new(password)), &[]);
-        let mine = guard("open sesame");
+        let guard = |word, token| Guard::new(Some(&Secret::new(word)), &[Secret::new(token)]);
+        let mine = guard("open sesame", "one");
         let set = mine.cookie(1000).unwrap();
         let cookie = set.split(';').next().unwrap();
         let knows = |guard: &Guard, cookie: &str, now| {
@@ -173,9 +187,15 @@ mod tests {
         };
         assert!(knows(&mine, cookie, 1000 + COOKIE_SECONDS - 1));
         assert!(!knows(&mine, cookie, 1000 + COOKIE_SECONDS));
-        assert!(!knows(&guard("open barley"), cookie, 1000));
+        assert!(!knows(&guard("open barley", "one"), cookie, 1000));
+        // Else passwords could be tried with cookies, which nobody counts.
+        assert!(!knows(&guard("open sesame", "two"), cookie, 1000));
         let later = cookie.replacen("=2", "=3", 1);
         assert_ne!(later, cookie);
+        let said = format!("{mine:?}");
+        let seal = mine.password.as_ref().unwrap().seal;
+        let seal = format!("{seal:?}");
+        assert!(!said.contains(seal.rsplit(':').next().unwrap()), "{said}");
         for wrong in [&*later, "__Host-soulpanel=", "__Host-soulpanel=9.zz", "x"] {
             assert!(!knows(&mine, wrong, 1000), "{wrong}");
         }

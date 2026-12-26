@@ -164,7 +164,8 @@ fn deliver(file: &File, headers: &HeaderMap, is_for_all: bool) -> Answer {
     let keep = match (file.is_lasting, is_for_all) {
         (true, true) => "public, max-age=31536000, immutable, no-transform",
         (true, false) => "private, max-age=31536000, immutable, no-transform",
-        (false, _) => "no-cache, no-transform",
+        (false, true) => "no-cache, no-transform",
+        (false, false) => "private, no-cache, no-transform",
     };
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(keep));
     if let Ok(tag) = HeaderValue::from_str(&tag) {

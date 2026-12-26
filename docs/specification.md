@@ -376,7 +376,7 @@ For a trial, or for one's own servers alone, the operator can set a password and
 
 | | |
 |---|---|
-| **Browsers** | get neither the panel nor `/ws` before the password was typed. Then they have a cookie for 30 days (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`): when it ends, sealed with a key made of the password. It names nobody, counts after a restart, and no more after a new password |
+| **Browsers** | get neither the panel nor `/ws` before the password was typed. Then they have a cookie for 30 days (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`): when it ends, sealed with a key made of the password and the tokens, so that nobody without a token can try passwords by making cookies. It names nobody, counts after a restart, and no more after a new password or token |
 | **Game servers** | show a token with the first request, `site.token`. Without the right one no room is opened; the game and the console say so, and a session that is open ends |
 | **Guessing** | 20 wrong ones an hour for an address, passwords and tokens together, then right ones are refused, too. A /48 of IPv6 has four times that. Comparing takes the same time whatever was wrong |
 | **Where it stands** | only in the environment or a file of the service, and in `config.toml`. Never in a log, a message or the browser's address |

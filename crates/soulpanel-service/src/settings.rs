@@ -1,5 +1,6 @@
 //! What the operator can set: environment variables, each with a default.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -264,8 +265,14 @@ fn list<T>(value: &str, one: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
 /// Said if there is both a value and a file with it.
 const TWICE: &str = "given once: by itself or as a file";
 
+/// Reads a file with a secret. An empty one would leave the service open to everybody.
 fn read(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("a file the service can read ({error})"))
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("a file the service can read ({error})"))?;
+    if text.trim().is_empty() {
+        return Err("a file that is not empty".to_owned());
+    }
+    Ok(text)
 }
 
 fn origin(text: &str) -> Option<String> {
@@ -276,6 +283,31 @@ fn origin(text: &str) -> Option<String> {
 }
 
 impl Settings {
+    /// The variables whose value is text. One of ours that is none is a mistake: passed over, a
+    /// password would leave the service open to everybody.
+    pub fn texts(
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
+    ) -> Result<Vec<(String, String)>, Wrong> {
+        let mut all = Vec::new();
+        for (name, value) in variables {
+            let Ok(name) = name.into_string() else {
+                continue;
+            };
+            match value.into_string() {
+                Ok(value) => all.push((name, value)),
+                Err(_) if name.starts_with(PREFIX) => {
+                    return Err(Wrong {
+                        name,
+                        value: None,
+                        expected: "text in UTF-8".to_owned(),
+                    });
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(all)
+    }
+
     /// Reads environment variables. Gives the settings and the names it does not know, which may
     /// belong to something else.
     pub fn read(
@@ -292,8 +324,10 @@ impl Settings {
                 Ok(true) => {}
                 Ok(false) => unknown.push(whole),
                 Err(expected) => {
+                    // Some write the secret itself where the name of its file belongs.
+                    let is_secret = name.starts_with("PASSWORD") || name.starts_with("TOKEN");
                     return Err(Wrong {
-                        value: (!matches!(name, "PASSWORD" | "TOKEN")).then(|| value.to_owned()),
+                        value: (!is_secret).then(|| value.to_owned()),
                         name: whole,
                         expected,
                     });
@@ -422,6 +456,8 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStringExt as _;
+
     use super::*;
 
     fn read(name: &str, value: &str) -> Result<Settings, Wrong> {
@@ -482,6 +518,8 @@ mod tests {
             (&[("TOKEN", "sesame")], "20 letters"),
             (&[("TOKEN", "sesame-sesame-sesame ö")], "20 letters"),
             (&[("TOKEN_FILE", "/no/such/file")], "can read"),
+            // Mistaken for the setting of the password itself.
+            (&[("PASSWORD_FILE", "open sesame")], "can read"),
         ] {
             let said = all(wrong).unwrap_err().to_string();
             assert!(said.contains(words) && !said.contains("sesame"), "{said}");
@@ -499,6 +537,22 @@ mod tests {
         assert_eq!(settings.set("PASSWORD_FILE", own), Ok(true));
         assert!(settings.password.is_some());
         assert!(settings.set("PASSWORD", "open sesame").is_err());
+    }
+
+    /// Else the service would be open to everybody, and nobody would notice.
+    #[test]
+    fn a_secret_that_cannot_be_used_stops_the_start() {
+        for name in ["PASSWORD_FILE", "TOKEN_FILE"] {
+            assert!(
+                Settings::default().set(name, "/dev/null").is_err(),
+                "{name}"
+            );
+        }
+        let odd = OsString::from_vec(b"Schl\xfcsselwort".to_vec());
+        let all = |name: &str| Settings::texts([(name.into(), odd.clone())]);
+        let wrong = all("SOULPANEL_PASSWORD").unwrap_err().to_string();
+        assert!(wrong.starts_with("SOULPANEL_PASSWORD should be"), "{wrong}");
+        assert_eq!(all("LS_COLORS"), Ok(Vec::new()));
     }
 
     #[test]
