@@ -12,6 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/release-none%20yet-e2ac3f" alt="No release yet">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.40%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.40 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
   <a href="https://soulshale.org"><img src="https://img.shields.io/badge/website-soulshale.org-e2ac3f" alt="Website of Soulshale"></a>
   <a href="https://discord.soulshale.org"><img src="https://img.shields.io/badge/Discord-join-5865f2?logo=discord&logoColor=white" alt="Discord"></a>
@@ -51,7 +52,7 @@ You want to raise the price of wheat in your shop. Instead of looking for the fi
 
 | | |
 |---|---|
-| Server | [Soulshale](https://soulshale.org). The plugin is native; there is none for the sandbox, which has no way to the outside |
+| Server | [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.40 or newer. The plugin is native; there is none for the sandbox, which has no way to the outside |
 | Website | not public yet, so for now [your own](docs/hosting.md): one program or container, without a database |
 | Plugins with pages | those that [offer some](docs/for-developers.md) |
 | What is stored | by the website no contents and nothing on a disk: [exactly](docs/hosting.md#what-is-stored). On your game server a [log](docs/guide.md#the-log-and-taking-something-back) |
@@ -75,7 +76,7 @@ PROFILE=trial scripts/package.sh --native             # dist/soulpanel.soul
 PLUGIN=examples/shop PROFILE=trial scripts/package.sh --native  # dist/shop.soul, a plugin with pages
 ```
 
-Put both packages into `plugins/` of a Soulshale server and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
+Put both packages into `plugins/` of a Soulshale server, 0.1.0-beta.40 or newer, and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
 
 ## Your own website
 

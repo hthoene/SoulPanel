@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start.
 - The protocol between browser and game server, in Rust and TypeScript ([docs/protocol.md](docs/protocol.md)). Later versions can add to it without breaking it.
 - The website: opens with a link and a code, draws the pages of plugins from their descriptions, collects changes and saves them together, shows conflicts and refusals, and loses nothing that was typed ([docs/messages.md](docs/messages.md)). `scripts/site.sh` shows it with a made-up game server.
 - Pages can hold many more kinds of values: ranges, durations, dates, colours, texts with the colours of the game and what they will look like, code, positions, lists, records, tables of values, conditions, and values that come from above. They can show numbers that live, charts, lists of what happened, trees and cards, and have buttons, forms in steps and work that goes on in the background. The demo shows each building block in all its states (`catalog.html`).
@@ -13,7 +14,6 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - The service between browser and game server, with the website in it: one program or container, limits, orders for the operator, examples for Caddy and nginx ([docs/hosting.md](docs/hosting.md)).
 - One's own website with Docker in a few minutes: `deploy/compose.yaml` brings Caddy and the certificate along, `deploy/compose.behind-proxy.yaml` is for a web server that runs already, and everything of one's own stands in `.env`. The image is there for x86-64 and ARM, and says by itself whether it works (`--healthy`).
 - The website can be closed: with `SOULPANEL_PASSWORD` browsers have to know a password, with `SOULPANEL_TOKEN` game servers show a token, `site.token` in the settings of the plugin. Wrong attempts are limited for each address.
-- **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start.
 - **German:** players whose game is set to German read SoulPanel in German. The new setting `messages.default-language` says what players read whose own language has no texts. [How to add a language](https://github.com/hthoene/SoulKit/blob/main/docs/translating.md)
 - Plugins are asked for their pages in the language the website is in, and again when somebody chooses another one; what was typed stays. Whoever knows only English goes on as before (ability `language-1`, [docs/messages.md](docs/messages.md)).
 - What a save has become is said and logged only as far as it is on the disk, also after a crash, a full disk or a file changed by hand. `scripts/safety.py` tries this and the ways around the rights.
