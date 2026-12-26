@@ -4,9 +4,11 @@ import type {
   LogEntry,
   Names,
   Option,
+  PageAnswer,
   Place,
   Row,
   Rows,
+  Saved,
   SaveResult,
   SaveStep,
   Stamped,
@@ -47,6 +49,7 @@ export function readStart(from: Fields): Start {
     server: text(from, 'server') ?? 'your server',
     person: text(from, 'person') ?? '',
     role: text(from, 'role') ?? '',
+    may: new Set(texts(from, 'may')),
     plugins: maps(from, 'plugins').map((plugin) => ({
       id: text(plugin, 'id') ?? '',
       title: text(plugin, 'title') ?? text(plugin, 'id') ?? '',
@@ -71,7 +74,7 @@ export const readLog = (from: Fields): readonly LogEntry[] =>
     id: text(one, 'id') ?? String(index),
     at: number(one, 'at') ?? 0,
     text: text(one, 'text') ?? '',
-    ...given({ detail: text(one, 'detail') }),
+    ...given({ person: text(one, 'person'), detail: text(one, 'detail') }),
   }));
 
 export function readStamped(from: Fields): Stamped {
@@ -115,9 +118,17 @@ export function readValues(from: Fields | undefined): Values {
 
 const VERBS: readonly Verb[] = ['change', 'make', 'remove'];
 
-/** Verbs this site does not know allow nothing here. */
-export const readCan = (from: Fields): ReadonlySet<Verb> =>
-  new Set(VERBS.filter((verb) => texts(from, 'can').includes(verb)));
+const PROPOSED = { change: 'propose', make: 'propose-make', remove: 'propose-remove' } as const;
+
+/** What the person can do here, and what of it only as a proposal. Other words allow nothing. */
+export function readCan(from: Fields): Pick<PageAnswer, 'can' | 'proposes'> {
+  const said = new Set(texts(from, 'can'));
+  const proposes = VERBS.filter((verb) => !said.has(verb) && said.has(PROPOSED[verb]));
+  return {
+    can: new Set([...VERBS.filter((verb) => said.has(verb)), ...proposes]),
+    proposes: new Set(proposes),
+  };
+}
 
 /**
  * Rows name their columns once: `paths`, then for each row `[id, title, cells, more]`. In `more` are
@@ -285,3 +296,8 @@ export const readResults = (from: Fields): readonly SaveResult[] =>
       }),
     };
   });
+
+export const readSaved = (from: Fields): Saved => ({
+  results: readResults(from),
+  isProposed: at(from, 'proposal') !== undefined,
+});

@@ -37,6 +37,7 @@ import {
   soulguardSettings,
   souledit,
 } from './pages.ts';
+import { beginning, People, type PeopleData, proposing } from './people.ts';
 import { stallFields, stalls, stallsPage } from './stalls.ts';
 import {
   fieldsOfWorlds,
@@ -51,7 +52,8 @@ import {
 } from './worlds.ts';
 
 /** What somebody trying the site can switch on. It stays until it is switched off. */
-export type Situation = 'offline' | 'slow' | 'silent' | 'empty' | 'look' | 'many' | 'newer';
+export type Situation =
+  'offline' | 'slow' | 'silent' | 'empty' | 'look' | 'propose' | 'many' | 'newer';
 /** What happens with the next save, once. */
 export type NextSave = 'lost' | 'disk-full' | 'slow';
 
@@ -59,14 +61,13 @@ type By = { name: string; how: string; at: number };
 /** `live`: what is in force until a restart. */
 type Kept = { value: Value; live?: Value; by?: By };
 type Item = { id: string; title: string; help: string; colour: string };
-type Log = { id: string; at: number; text: string; detail: string };
 type Data = {
   values: Record<string, Record<string, Kept>>;
   items: Item[];
   gone: string[];
   /** What was made here in addition, by its page. */
   made: Record<string, Omit<Made, 'values'>[]>;
-  log: Log[];
+  people: PeopleData;
   session: KeptSession | null;
   /** As the lasting secret of SoulPanel: what a browser keeps can be read in the next session. */
   keep: number[];
@@ -150,12 +151,6 @@ function fresh(): Data {
     return row;
   });
   values[keyOf(ITEMS)] = { order: { value: order } };
-  const log = (id: string, minutes: number, line: string, detail: string) => ({
-    id,
-    at: now() - minutes * 60,
-    text: line,
-    detail,
-  });
   return {
     values,
     items: list,
@@ -163,11 +158,7 @@ function fresh(): Data {
     made: {},
     session: null,
     keep: [...crypto.getRandomValues(new Uint8Array(32))],
-    log: [
-      log('c', 12, 'Mia changed 3 prices in Shop', 'Items, in the browser'),
-      log('b', 95, 'Steve added Nova to the members of arena', 'SoulGuard, Regions, by command'),
-      log('a', 1560, 'Alex changed “Blocks in one edit”', 'SoulEdit, Settings, in the browser'),
-    ],
+    people: beginning(people.find(({ label }) => label === 'Mia')?.value ?? ''),
   };
 }
 
@@ -213,6 +204,30 @@ export class MadeUpServer {
     changed: () => this.host.tell({ news: 'pages' }),
   });
 
+  readonly #people = new People({
+    data: () => this.#data.people,
+    keep: (people) => {
+      this.#data.people = people;
+      this.#keep();
+    },
+    value: (place, path) => this.#data.values[keyOf(place)]?.[path]?.value ?? null,
+    versionOf,
+    version: (place) => this.#versionOf(place),
+    field: (place, path) => {
+      const sketch = this.#field(place, path);
+      return sketch && field(sketch);
+    },
+    where: (place) => this.#where(place),
+    namesIn: (value) => {
+      const names = items(value).flatMap((one) =>
+        typeof one === 'string' && NAMES.has(one) ? [[one, NAMES.get(one) ?? '']] : [],
+      );
+      return names.length ? (Object.fromEntries(names) as Fields) : undefined;
+    },
+    save: (id, changes) => this.#save(id, changes),
+    tell: (news) => this.host.tell({ news }),
+  });
+
   private constructor(memory: Memory) {
     this.#memory = memory;
     const kept = memory.read();
@@ -234,7 +249,18 @@ export class MadeUpServer {
     this.#host = await Host.start(
       {
         plugin: '0.1.0',
-        can: ['base-1', 'find-1', 'log-1', 'do-1', 'read-1'],
+        can: [
+          'base-1',
+          'find-1',
+          'log-1',
+          'log-2',
+          'do-1',
+          'read-1',
+          'sessions-1',
+          'guests-1',
+          'proposals-1',
+          'undo-1',
+        ],
         answer: (question) => this.#reply(question),
         onCode: (code) => {
           this.code = code;
@@ -326,7 +352,14 @@ export class MadeUpServer {
     const by = { name, how: 'by command', at: now() };
     for (const [path, value] of Object.entries(values)) this.#write(place, path, { value, by });
     const where = place.object?.split('/').at(-1) ?? 'Settings';
-    this.#log(name, `${where}: ${Object.keys(values).join(', ')}`, 'by command');
+    const plugin = TITLES[place.plugin] ?? place.plugin;
+    const text = `${plugin}: ${where} changed by command`;
+    this.#people.note({
+      kind: 'change',
+      person: name,
+      text,
+      detail: Object.keys(values).join(', '),
+    });
     this.#keep();
     this.#tellChanged(place, Object.keys(values));
   }
@@ -358,11 +391,6 @@ export class MadeUpServer {
     }
   }
 
-  #log(name: string, what: string, detail: string): void {
-    const entry = { id: `${now()}-${this.#data.log.length}`, at: now(), detail };
-    this.#data.log = [{ ...entry, text: `${name} changed ${what}` }, ...this.#data.log].slice(0, 8);
-  }
-
   // ---- Questions
 
   async #reply(question: Fields): Promise<Fields | null> {
@@ -388,7 +416,12 @@ export class MadeUpServer {
       case 'start':
         return this.#start();
       case 'log':
-        return { log: this.#data.log.map((one) => ({ ...one })) };
+      case 'sessions':
+      case 'end-session':
+      case 'guests':
+      case 'proposals':
+      case 'proposal':
+        return (await this.#people.answer('', question)) ?? refuse('not-found');
       case 'page':
         return this.#page(question);
       case 'list':
@@ -404,6 +437,9 @@ export class MadeUpServer {
       case 'cancel':
         return this.#worlds.cancel(text(question, 'order') ?? '');
       case 'do':
+      case 'propose':
+      case 'decide':
+      case 'undo':
       case 'save':
       case 'saved': {
         const id = text(question, 'id') ?? '';
@@ -411,13 +447,21 @@ export class MadeUpServer {
         if (known) return known;
         if (ask === 'saved') return refuse('not-found');
         const order =
-          ask === 'do' ? this.#press(id, question) : this.#save(id, maps(question, 'changes'));
+          ask === 'do'
+            ? this.#press(id, question)
+            : ask === 'save'
+              ? this.#save(id, maps(question, 'changes'))
+              : this.#ofPeople(id, question);
         this.#orders.set(id, order);
         return order;
       }
       default:
         return refuse('unknown-question');
     }
+  }
+
+  async #ofPeople(id: string, question: Fields): Promise<Fields> {
+    return (await this.#people.answer(id, question)) ?? refuse('not-found');
   }
 
   #regions() {
@@ -455,7 +499,12 @@ export class MadeUpServer {
     return {
       server: 'play.example.net',
       person: 'Alex',
-      role: this.on.has('look') ? 'May look' : 'Admin',
+      role: this.on.has('look') ? 'May look' : this.on.has('propose') ? 'Helper' : 'Admin',
+      may: this.on.has('look')
+        ? []
+        : this.on.has('propose')
+          ? ['proposals']
+          : ['sessions', 'guests', 'proposals', 'log', 'undo'],
       keep: Uint8Array.from(this.#data.keep),
       plugins: [
         {
@@ -594,7 +643,9 @@ export class MadeUpServer {
       return refuse('not-found');
     }
     this.#open.set(keyOf(place), place);
-    const { description, ...head } = described;
+    const isProposal = this.on.has('propose');
+    const { description: whole, ...head } = described;
+    const description = isProposal ? proposing(whole) : whole;
     const hash = versionOf(description);
     const common = {
       ...head,
@@ -602,7 +653,9 @@ export class MadeUpServer {
       ...(at(question, 'have') !== hash && { description }),
       can: this.on.has('look')
         ? []
-        : ['change', 'remove', ...(MAKING.has(place.page) ? ['make'] : [])],
+        : isProposal
+          ? ['propose', 'propose-remove', ...(MAKING.has(place.page) ? ['propose-make'] : [])]
+          : ['change', 'remove', ...(MAKING.has(place.page) ? ['make'] : [])],
     };
     if (region) {
       const around = { value: regionPlace(region, this.#regions()), version: 'place' };
@@ -929,6 +982,18 @@ export class MadeUpServer {
     return { plugins };
   }
 
+  /** Of a plugin, a page and an object. */
+  #where({ plugin, page, object }: Place): string {
+    const { title = page } = this.#describe({ plugin, page }) ?? {};
+    return [TITLES[plugin] ?? plugin, title, object?.split('/').at(-1)].filter(Boolean).join(' · ');
+  }
+
+  #line(place: Place, path: string, was: Value, value: Value): string {
+    const title = this.#field(place, path)?.title ?? path;
+    const [from, to] = path.includes('token') ? ['•••', '•••'] : [words(was), words(value)];
+    return `${this.#where(place)} · ${title}: ${from} → ${to}`;
+  }
+
   #question(place: Place, path: string, wanted: Value): string {
     const where = place.object ? `region ${place.object.split('/').at(-1) ?? ''} · ` : '';
     const before = this.#data.values[keyOf(place)]?.[path]?.value ?? null;
@@ -999,6 +1064,7 @@ export class MadeUpServer {
       this.#write(ITEMS, 'order', { value: next, by });
       note(ITEMS, 'order');
     };
+    const back: { place: Place; path: string; was: Value; value: Value }[] = [];
     let count = 0;
     let isListed = false;
     for (const { change, place, sent } of own) {
@@ -1009,6 +1075,7 @@ export class MadeUpServer {
         const isLater = this.#field(place, path)?.counts === 'restart';
         const live = isLater ? (before?.live ?? before?.value) : undefined;
         const waits = live !== undefined && !same(live, value);
+        back.push({ place, path, was: before?.value ?? null, value });
         this.#write(place, path, { value, by, ...(waits && { live }) });
         note(place, path);
         count++;
@@ -1076,8 +1143,19 @@ export class MadeUpServer {
     }
     for (const { place, paths } of changed.values()) this.#tellChanged(place, paths);
     const plugin = own[0]?.place.plugin ?? '';
-    const what = `${count === 1 ? '1 value' : `${count} values`} in ${TITLES[plugin] ?? plugin}`;
-    this.#log('You', what, 'In the browser');
+    this.#people.note(
+      given({
+        kind: 'change',
+        person: 'Alex',
+        browser: 'This browser',
+        plugin,
+        text: `${TITLES[plugin] ?? plugin}: ${count === 1 ? '1 value' : `${count} values`} saved`,
+        detail: back
+          .map(({ place, path, was, value }) => this.#line(place, path, was, value))
+          .join('\n'),
+        back: back.length === count ? back : undefined,
+      }),
+    );
     this.#keep();
     if (isListed) this.host.tell({ news: 'pages' });
   }

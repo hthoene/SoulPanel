@@ -83,6 +83,8 @@ export type Field = Common & {
   readonly noneTitle?: string;
   /** The right somebody lacks to change it. */
   readonly missing?: string;
+  /** A change is only proposed, and somebody else decides about it. */
+  readonly proposes: boolean;
   /** Whether it may be missing. */
   readonly optional: boolean;
   /** Paths it had in older versions of the plugin. */
@@ -148,6 +150,8 @@ export type Start = {
   readonly server: string;
   readonly person: string;
   readonly role: string;
+  /** Beside pages, such as `log` or `undo`. */
+  readonly may: ReadonlySet<string>;
   readonly plugins: readonly PluginInfo[];
   /** Settings that wait for a restart. */
   readonly waiting: readonly {
@@ -161,6 +165,7 @@ export type LogEntry = {
   readonly id: string;
   /** Seconds since 1970. */
   readonly at: number;
+  readonly person?: string;
   readonly text: string;
   readonly detail?: string;
 };
@@ -175,7 +180,9 @@ export type PageAnswer = {
   /** Of the whole object, for its removal. */
   readonly version?: string;
   readonly values: Values;
+  /** Also what is only proposed. */
   readonly can: ReadonlySet<Verb>;
+  readonly proposes: ReadonlySet<Verb>;
   /** The first rows of tables, by the id of their block. */
   readonly rows: ReadonlyMap<string, Rows>;
 };
@@ -278,6 +285,13 @@ export type SaveResult = {
   }[];
 };
 
+/** What became of changes. */
+export type Saved = {
+  readonly results: readonly SaveResult[];
+  /** They wait for somebody else, who decides about them. */
+  readonly isProposed: boolean;
+};
+
 export type Phase =
   /** The page was opened without a link, or with a damaged one. */
   | { readonly phase: 'no-link'; readonly damaged: boolean }
@@ -306,5 +320,7 @@ export type News =
       readonly order: boolean;
     }
   | { readonly kind: 'gone'; readonly place: Place }
+  /** Something about people is different, which the page that shows it asks for again. */
+  | { readonly kind: 'people'; readonly of: 'sessions' | 'guests' | 'proposals' }
   /** Rights or plugins are different now. */
   | { readonly kind: 'pages' };

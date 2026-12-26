@@ -88,7 +88,12 @@ export function PageScreen({ place }: { readonly place: Place }) {
             page?.state === 'ready' &&
             place.object !== undefined &&
             page.answer.can.has('remove') && (
-              <Remove place={place} title={name} text={page.answer.page.object?.removal} />
+              <Remove
+                place={place}
+                title={name}
+                text={page.answer.page.object?.removal}
+                isProposal={page.answer.proposes.has('remove')}
+              />
             )
           }
         />
@@ -193,7 +198,7 @@ function Content({
   readonly place: Place;
   readonly title: string;
 }) {
-  const { page, can } = answer;
+  const { page, can, proposes } = answer;
   const { items, aside } = place.object === undefined ? page : (page.object ?? page);
   const parts = { can, place, home: place, where: title };
   const { query } = useRoute();
@@ -235,6 +240,11 @@ function Content({
               </>
             )}
           </span>
+        </p>
+      )}
+      {proposes.has('change') && (
+        <p className="sp-look-only">
+          <span>{t('What you change here is proposed. Somebody else decides about it.')}</span>
         </p>
       )}
       {items.length === 0 && (
@@ -283,10 +293,12 @@ function Remove({
   place,
   title,
   text = t('It is deleted at once.'),
+  isProposal,
 }: {
   readonly place: Place;
   readonly title: string;
   readonly text: string | undefined;
+  readonly isProposal: boolean;
 }) {
   const panel = usePanel();
   const [asking, setAsking] = useState(false);
@@ -296,25 +308,37 @@ function Remove({
   );
   return (
     <>
-      <Button onClick={() => setAsking(true)}>{t('Delete …')}</Button>
+      <Button onClick={() => setAsking(true)}>
+        {isProposal ? t('Propose to delete …') : t('Delete …')}
+      </Button>
       {asking && (
         <Modal
-          title={t('Delete {title}?', { title })}
-          action={t('Delete {title}', { title })}
+          title={
+            isProposal
+              ? t('Propose to delete {title}?', { title })
+              : t('Delete {title}?', { title })
+          }
+          action={isProposal ? t('Propose it') : t('Delete {title}', { title })}
           danger
           onClose={() => setAsking(false)}
           onSubmit={() => {
-            void panel.remove(place).then((reason) => {
+            void panel.remove(place).then(({ problem: reason, isProposed }) => {
               setProblem(reason);
               if (reason !== undefined) return;
+              if (isProposed) {
+                setAsking(false);
+                panel.toast(t('Proposed. Somebody else decides about it.'));
+                return;
+              }
               go(addressOf({ plugin: place.plugin, page: place.page }));
               panel.toast(t('{title} was deleted', { title }));
             });
           }}
         >
           <p>
-            {text}
-            {unsaved > 0 &&
+            {isProposal ? t('It stays until somebody who may do so agrees.') : text}
+            {!isProposal &&
+              unsaved > 0 &&
               ` ${plural(unsaved, 'Your unsaved change to it goes with it.', 'Your {n} unsaved changes to it go with it.')}`}
           </p>
           {problem && <p className="sp-problem">{problem}</p>}

@@ -20,6 +20,8 @@ const isFinal = (code: number) => code >= 4100 && code < 4200;
 
 /** How often a browser that was never in asks for a room that may be back soon. */
 const TRIES = 5;
+/** So long one that was in does: the game server may be starting. */
+const MISSING_MS = 10 * 60_000;
 
 /** The way to the service. */
 export type Wire = { send(bytes: Bytes): void; close(): void };
@@ -92,6 +94,8 @@ export class Client {
   #tries = 0;
   /** Whether this session was open once, so that a missing room may come back. */
   #wasOpen = false;
+  /** How long it has waited for a room that is not there. */
+  #missing = 0;
   /** After a restart of the service the game server may need longer than we do. */
   #restarted: boolean;
   #ended = false;
@@ -149,13 +153,15 @@ export class Client {
 
   /** Never at once and never all browsers at the same moment: a service that comes back would have
    * them all in its first second. */
-  #again(least = 0): void {
+  #again(least = 0): number {
     this.#drop();
-    if (this.#ended) return;
+    if (this.#ended) return 0;
     this.#setup.hear({ kind: 'lost' });
     const { later = setTimeout, random = Math.random } = this.#setup;
     const most = Math.max(least, Math.min(1000 * 2 ** this.#tries++, 30_000));
-    later(() => this.#connect(), most * (0.5 + random() / 2));
+    const ms = most * (0.5 + random() / 2);
+    later(() => this.#connect(), ms);
+    return ms;
   }
 
   #fail(line: Line, error: unknown): void {
@@ -177,8 +183,10 @@ export class Client {
     if (code === OVER || isFinal(code)) this.#end('over');
     else if (code === PROTOCOL || code === VERSION_OFF) this.#end('version');
     else if (code === FULL && !this.#wasOpen) this.#end('full');
-    else if (code === NO_ROOM && !(this.#wasOpen || (this.#restarted && patient))) {
-      this.#end('expired');
+    else if (code === NO_ROOM) {
+      const mayBeBack = (this.#wasOpen || this.#restarted) && this.#missing < MISSING_MS;
+      if (mayBeBack) this.#missing += this.#again();
+      else this.#end('expired');
     } else if (code === DISMISSED && !patient) this.#end('over');
     else if (code === RESTART) {
       this.#restarted = true;
@@ -221,6 +229,7 @@ export class Client {
       return;
     }
     this.#tries = 0;
+    this.#missing = 0;
     if (news.news === 'end') this.#end(news.reason);
     else if (news.news === 'code') this.#setup.hear({ kind: 'code', code: news.code });
     else {

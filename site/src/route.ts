@@ -5,8 +5,13 @@ import type { Place } from './protocol.ts';
  * Pages have addresses of the form `#/plugin/page/object?search=…`, so that Back, reloading and
  * bookmarks work without asking the service for anything.
  */
+/** What SoulPanel shows of itself, beside the pages of plugins: `#/log?search=…`. */
+const OWN = ['proposals', 'log', 'sessions'] as const;
+export type Own = (typeof OWN)[number];
+
 export type Route = {
   readonly place?: Place;
+  readonly own?: Own;
   readonly query: URLSearchParams;
 };
 
@@ -15,6 +20,11 @@ export function addressOf(place?: Place, query?: URLSearchParams): string {
   const search = query?.toString();
   return `#/${parts.map(encodeURIComponent).join('/')}${search ? `?${search}` : ''}`;
 }
+
+export const ownAddress = (own: Own, query?: URLSearchParams): string => {
+  const search = query?.toString();
+  return `#/${own}${search ? `?${search}` : ''}`;
+};
 
 function decode(text: string): string {
   try {
@@ -28,6 +38,8 @@ function read(hash: string): Route {
   const [path = '', search] = hash.replace(/^#\/?/, '').split('?');
   const [plugin, page, ...object] = path.split('/').filter(Boolean).map(decode);
   const query = new URLSearchParams(search);
+  const own = page === undefined && OWN.find((one) => one === plugin);
+  if (own) return { own, query };
   if (!plugin || !page) return { query };
   return { place: { plugin, page, ...(object.length && { object: object.join('/') }) }, query };
 }

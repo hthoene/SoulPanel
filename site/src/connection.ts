@@ -10,7 +10,7 @@ import type {
   Pressed,
   Query,
   Rows,
-  SaveResult,
+  Saved,
   SaveStep,
   Start,
   Value,
@@ -81,8 +81,13 @@ export interface Connection {
   /** What goes on, or was finished a moment ago. */
   work(): Promise<readonly Work[]>;
   stop(id: string): Promise<void>;
-  /** Sends the changes once. Everything of one plugin happens or nothing. */
-  save(changes: readonly Fields[], tell: (step: SaveStep) => void): Promise<readonly SaveResult[]>;
+  /**
+   * Sends once what changes something: `save`, `propose`, `decide` or `undo`. Everything of one
+   * plugin happens or nothing.
+   */
+  send(question: Fields, tell: (step: SaveStep) => void): Promise<Saved>;
+  /** For pages that read the answer themselves, such as the log. */
+  ask(question: Fields, signal?: AbortSignal): Promise<Fields>;
   end(): void;
   /** Ends the session, and removes everything this browser has kept. */
   forget(): Promise<void>;

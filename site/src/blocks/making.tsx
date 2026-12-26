@@ -82,6 +82,10 @@ function MakingDialog({
     return [name, ...others.filter((one) => one.path !== name.path && isNeeded(one))];
   }, [answer, place]);
   const [name] = items;
+  const isProposal = answer?.proposes.has('make') === true;
+  const title = isProposal
+    ? t('Propose {one}', { one: noun.one })
+    : t('Add {one}', { one: noun.one });
 
   async function send() {
     if (!name || isBusy || !form.check(items)) return;
@@ -96,19 +100,25 @@ function MakingDialog({
     }
     form.clear();
     onClose();
+    if ('isProposed' in made) {
+      panel.toast(t('Proposed. Somebody else decides about it.'));
+      return;
+    }
     go(addressOf({ ...place, object: made.object }));
   }
 
   return (
     <Modal
-      title={t('Add {one}', { one: noun.one })}
-      action={isBusy ? t('Being made …') : t('Add {one}', { one: noun.one })}
+      title={title}
+      action={isBusy ? (isProposal ? t('Being proposed …') : t('Being made …')) : title}
       onClose={onClose}
       onSubmit={() => void send()}
     >
       <FormItems items={items} form={form} />
       <p className="sp-help">
-        {t('It is made at once. Everything else is set on its page after that.')}
+        {isProposal
+          ? t('It is made as soon as somebody who may do so agrees.')
+          : t('It is made at once. Everything else is set on its page after that.')}
       </p>
       <div role="status">
         {problem !== undefined && <p className="sp-problem">{problem}</p>}

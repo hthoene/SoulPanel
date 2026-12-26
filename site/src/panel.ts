@@ -37,11 +37,12 @@ import {
   type Start,
   type Value,
   type Values,
+  type Verb,
   UNKNOWN,
   type Work,
 } from './protocol.ts';
 import type { Fields } from './wire/news.ts';
-import { flag } from './read/parts.ts';
+import { flag, given, maps } from './read/parts.ts';
 import { ago, arrangement, keyOf, nameOf, record, same } from './values.ts';
 import { plural, t } from './text.ts';
 
@@ -66,6 +67,8 @@ export type Outcome = {
   readonly problems: readonly { readonly title: string; readonly text: string }[];
   /** In force, but not on the disk. */
   readonly waiting: readonly { readonly title: string; readonly text: string }[];
+  /** So many changes wait for somebody else. */
+  readonly proposed: number;
 };
 
 export type State = {
@@ -73,6 +76,8 @@ export type State = {
   readonly online: boolean;
   readonly start?: Start;
   readonly log?: readonly LogEntry[];
+  /** How many proposals this person can decide about. */
+  readonly toDecide: number;
   readonly pages: Readonly<Record<string, Loaded>>;
   readonly values: Readonly<Record<string, Values>>;
   readonly drafts: Drafts;
@@ -135,6 +140,7 @@ export class Panel {
       drafts: new Map(),
       forms: {},
       work: [],
+      toDecide: 0,
       kept: true,
     };
     connection.listen((news) => this.#hear(news));
@@ -195,6 +201,9 @@ export class Panel {
       case 'gone':
         this.#page(news.place, { state: 'gone' });
         break;
+      case 'people':
+        if (news.of === 'proposals') void this.#countProposals();
+        break;
       case 'pages':
         void this.#refresh();
         break;
@@ -236,6 +245,7 @@ export class Panel {
       withStart && this.#start(),
       this.#state.log && this.loadLog(),
       this.loadWork(),
+      this.#countProposals(),
       ...[...each.values()].map((place) => this.load(place)),
     ]);
   }
@@ -247,6 +257,25 @@ export class Panel {
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
     }
+  }
+
+  /** Whether the plugin has something of its own beside pages, and this person may use it. */
+  offers(ability: string, right: string): boolean {
+    return this.connection.can.has(ability) && this.#state.start?.may.has(right) === true;
+  }
+
+  async #countProposals(): Promise<void> {
+    let toDecide = 0;
+    if (this.offers('proposals-1', 'proposals')) {
+      try {
+        const all = maps(await this.connection.ask({ ask: 'proposals' }), 'proposals');
+        toDecide = all.filter((one) => !flag(one, 'own')).length;
+      } catch (error) {
+        if (!(error instanceof NoAnswer)) throw error;
+        return;
+      }
+    }
+    if (toDecide !== this.#state.toDecide) this.#set({ toDecide });
   }
 
   /** Loads a page and keeps it up to date until the function it gives is called. */
@@ -886,34 +915,77 @@ export class Panel {
     return undefined;
   }
 
-  /** Saves everything that can be saved. What may not be changed any more stays as it is. */
-  async save(): Promise<void> {
+  /** Whether a change is only proposed. */
+  isProposal({ field, home }: Draft): boolean {
+    const page = this.#state.pages[keyOf(home)];
+    const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : undefined;
+    if (!verb) return field.proposes;
+    return page?.state === 'ready' && page.answer.proposes.has(verb);
+  }
+
+  /**
+   * Saves everything that can be saved, and proposes what somebody else decides about, with a
+   * reason. What may not be changed any more stays as it is.
+   */
+  async save(why = ''): Promise<void> {
     const sendable = new Set(
       this.#listed()
         .all.filter(({ issue }) => issue !== 'locked' && issue !== 'gone')
         .map(({ draft }) => draft),
     );
-    const sent = new Map([...this.#state.drafts].filter(([, draft]) => sendable.has(draft)));
-    if (!sent.size) return;
-    const { changes, keyFor } = orderOf(sent, this.#versionOf);
-    const results = await this.#send(changes);
-    if (results) await this.#settle(sent, results, keyFor);
+    const all = [...this.#state.drafts].filter(([, draft]) => sendable.has(draft));
+    const direct = all.filter(([, draft]) => !this.isProposal(draft));
+    const proposed = all.filter(([, draft]) => this.isProposal(draft));
+    await this.#deliver(new Map(direct), { ask: 'save' });
+    if (!proposed.length) return;
+    const { outcome: before } = this.#state;
+    await this.#deliver(new Map(proposed), given({ ask: 'propose', why: why || undefined }));
+    const { outcome: after } = this.#state;
+    if (before && after) this.#set({ outcome: joined(before, after) });
   }
 
-  /** Deletes the object of a page at once. Gives the reason if that was not possible. */
-  async remove(place: Place): Promise<string | undefined> {
+  async #deliver(sent: Drafts, question: Fields): Promise<void> {
+    if (!sent.size) return;
+    const { changes, keyFor } = orderOf(sent, this.#versionOf);
+    const saved = await this.#send({ ...question, changes });
+    if (saved?.isProposed) this.#proposed(sent);
+    else if (saved) await this.#settle(sent, saved.results, keyFor);
+  }
+
+  /** Nothing has changed yet, so what was there is shown again. */
+  #proposed(sent: Drafts): void {
+    const drafts = new Map(this.#state.drafts);
+    for (const [key, { value }] of sent) {
+      const present = drafts.get(key);
+      if (present && same(present.value, value)) drafts.delete(key);
+    }
+    const outcome = { saved: [], problems: [], waiting: [], proposed: sent.size };
+    this.#set({ drafts, outcome });
+    if (this.#state.log) void this.loadLog();
+  }
+
+  #proposes(place: Place, verb: Verb): boolean {
+    const page = this.#state.pages[keyOf(place)];
+    return page?.state === 'ready' && page.answer.proposes.has(verb);
+  }
+
+  /** Deletes the object of a page at once, or proposes it. Gives the reason if neither was possible. */
+  async remove(place: Place): Promise<{ problem?: string; isProposed?: boolean }> {
     const { plugin, page, object } = place;
-    if (object === undefined) return undefined;
+    if (object === undefined) return {};
+    const ask = this.#proposes(place, 'remove') ? 'propose' : 'save';
     const remove = this.#versionOf(place);
     this.#set({ removing: keyOf(place) });
-    const results = await this.#send([{ plugin, page, object, remove }]);
-    const [result] = results ?? [];
+    const saved = await this.#send({ ask, changes: [{ plugin, page, object, remove }] });
+    const [result] = saved?.results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
     this.#set({ outcome: undefined, removing: undefined });
-    if (!result) return problem ?? t('Your server did not answer.');
+    if (saved?.isProposed) return { isProposed: true };
+    if (!result) return { problem: problem ?? t('Your server did not answer.') };
     if (result.result !== 'saved' && result.result !== 'in-force') {
       void this.load(place);
-      return result.text ?? t('Somebody has just changed it. Look at it again first.');
+      const changed = t('Somebody has just changed it. Look at it again first.');
+      return { problem: result.text ?? changed };
     }
     const prefix = `${keyOf(place)}\n`;
     const drafts = [...this.#state.drafts].filter(([key]) => !key.startsWith(prefix));
@@ -921,19 +993,21 @@ export class Panel {
     if (result.result === 'in-force') {
       const title = t('{title}: in force, but not on the disk yet.', { title: this.title(plugin) });
       const waiting = [{ title, text: result.text ?? '' }];
-      this.#set({ outcome: { saved: [], problems: [], waiting } });
+      this.#set({ outcome: { saved: [], problems: [], waiting, proposed: 0 } });
     }
     void this.#start();
-    return undefined;
+    return {};
   }
 
   /** Makes an object at once, with the values that are known. Gives its name, or what is wrong. */
   async create(place: Place, object: string, values: Fields): Promise<Created> {
     const { plugin, page } = place;
-    const results = await this.#send([{ plugin, page, object, make: values }]);
-    const [result] = results ?? [];
+    const ask = this.#proposes(place, 'make') ? 'propose' : 'save';
+    const saved = await this.#send({ ask, changes: [{ plugin, page, object, make: values }] });
+    const [result] = saved?.results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
     this.#set({ outcome: undefined });
+    if (saved?.isProposed) return { isProposed: true };
     if (!result) return { problem: problem ?? t('Your server did not answer.'), at: new Map() };
     const { text = '', at } = result;
     if (result.result !== 'saved' && result.result !== 'in-force') {
@@ -947,23 +1021,25 @@ export class Panel {
     }
     if (result.result === 'in-force') {
       const title = t('{title}: in force, but not on the disk yet.', { title: this.title(plugin) });
-      this.#set({ outcome: { saved: [], problems: [], waiting: [{ title, text }] } });
+      const waiting = [{ title, text }];
+      this.#set({ outcome: { saved: [], problems: [], waiting, proposed: 0 } });
     }
     void this.#start();
     return { object: result.made.get(0) ?? object };
   }
 
-  async #send(changes: Parameters<Connection['save']>[0]) {
+  /** Something that changes values. Nothing else can be sent meanwhile. */
+  async #send(question: Fields) {
     if (this.#state.saving) return undefined;
     this.#set({ saving: { step: 'checking' }, outcome: undefined });
     try {
-      return await this.connection.save(changes, (saving) => this.#set({ saving }));
+      return await this.connection.send(question, (saving) => this.#set({ saving }));
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       // Whether it was saved is not known if the session has ended before the answer.
       const title = this.connection.phase.phase === 'ended' ? t('Not certain.') : t('Not saved.');
       const problems = [{ title, text: error.message }];
-      this.#set({ outcome: { saved: [], waiting: [], problems } });
+      this.#set({ outcome: { saved: [], waiting: [], problems, proposed: 0 } });
       return undefined;
     } finally {
       this.#set({ saving: undefined });
@@ -975,7 +1051,8 @@ export class Panel {
     results: readonly SaveResult[],
     keyFor: ReturnType<typeof orderOf>['keyFor'],
   ): Promise<void> {
-    const outcome = { saved: [], problems: [], waiting: [] } as {
+    const outcome = { saved: [], problems: [], waiting: [], proposed: 0 } as {
+      proposed: number;
       saved: string[];
       problems: { title: string; text: string }[];
       waiting: { title: string; text: string }[];
@@ -1083,8 +1160,16 @@ export class Panel {
   }
 }
 
+const joined = (a: Outcome, b: Outcome): Outcome => ({
+  saved: [...a.saved, ...b.saved],
+  problems: [...a.problems, ...b.problems],
+  waiting: [...a.waiting, ...b.waiting],
+  proposed: a.proposed + b.proposed,
+});
+
 export type Created =
   | { readonly object: string }
+  | { readonly isProposed: true }
   | { readonly problem: string; readonly at: ReadonlyMap<string, string> };
 
 /** Whether a condition is met by the values around it. */

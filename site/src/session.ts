@@ -10,6 +10,7 @@ import type {
   Pressed,
   Query,
   Rows,
+  Saved,
   SaveStep,
   Start,
 } from './protocol.ts';
@@ -23,8 +24,8 @@ import {
   readLog,
   readNames,
   readPlace,
-  readResults,
   readRows,
+  readSaved,
   readStart,
   readStep,
   readValues,
@@ -55,7 +56,14 @@ const REASONS: Readonly<Record<string, string>> = {
 const LOST = later('There is no connection to your server.');
 
 /** What this site can do. Whoever talks to it leaves out what is not named here. */
-export const CAN = ['base-1', 'find-1', 'log-1', 'ordered-table-1', 'map-1'] as const;
+export const CAN = [
+  'base-1',
+  'find-1',
+  'log-1',
+  'ordered-table-1',
+  'map-1',
+  'proposals-1',
+] as const;
 
 type Question = {
   readonly done: (answer: Fields) => void;
@@ -243,6 +251,11 @@ export class Session implements Connection {
         if (step) this.#steps.get(text(news, 'id') ?? '')?.(step);
         break;
       }
+      case 'sessions':
+      case 'guests':
+      case 'proposals':
+        this.#tell({ kind: 'people', of: news.news });
+        break;
       // Others are of a newer version. The next question gets the truth.
     }
   }
@@ -350,7 +363,7 @@ export class Session implements Connection {
     return {
       page,
       values: readValues(map(answer, 'values')),
-      can: readCan(answer),
+      ...readCan(answer),
       rows: readAllRows(map(answer, 'rows')),
       head: given({ title: text(head, 'title'), help: text(head, 'help') }),
       ...given({ version: text(answer, 'version') }),
@@ -414,13 +427,17 @@ export class Session implements Connection {
     return readValues(map(await this.#ask(question), 'values'));
   }
 
-  save(changes: readonly Fields[], tell: (step: SaveStep) => void) {
+  ask(question: Fields, signal?: AbortSignal): Promise<Fields> {
+    return this.#ask(question, given({ signal }));
+  }
+
+  send(question: Fields, tell: (step: SaveStep) => void): Promise<Saved> {
     return this.#once(
-      { ask: 'save', changes },
+      question,
       tell,
       later('It did not reach your server. Nothing was changed. Save again.'),
       later('The session ended before your server said whether this was saved.'),
-    ).then(readResults);
+    ).then(readSaved);
   }
 
   async press(

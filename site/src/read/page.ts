@@ -143,6 +143,7 @@ export function readField(raw: Fields): Field {
       noneTitle: text(raw, 'none-title'),
       missing: text(raw, 'missing'),
     }),
+    proposes: flag(raw, 'proposes'),
     optional: flag(raw, 'optional'),
     was: texts(raw, 'was'),
   };

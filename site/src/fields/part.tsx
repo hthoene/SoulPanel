@@ -17,6 +17,7 @@ export function readPart(path: string, shape: Fields | undefined, raw: Fields = 
     title: text(raw, 'title') ?? path,
     mark: 'normal',
     counts: 'now',
+    proposes: false,
     optional: at(raw, 'optional') === true,
     was: [],
     raw: whole,

@@ -1,6 +1,7 @@
 // The site and a game server through a whole session, with everything sealed between them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { maps } from '../src/read/parts.ts';
 import { talking, until } from './talking.ts';
 
 const settings = { plugin: 'souledit', page: 'settings' };
@@ -130,9 +131,9 @@ test('an_object_is_removed_only_as_it_was_seen', async () => {
   const { panel } = await talking();
   const other = { ...spawn, object: 'world/arena' };
   await panel.load(other);
-  assert.equal(await panel.remove(other), undefined);
+  assert.equal((await panel.remove(other)).problem, undefined);
   // Nobody has looked at this one.
-  assert.equal(await panel.remove({ ...spawn, object: 'world/shops' }), CHANGED);
+  assert.equal((await panel.remove({ ...spawn, object: 'world/shops' })).problem, CHANGED);
 });
 
 test('an_ended_session_keeps_what_was_typed', async () => {
@@ -154,9 +155,37 @@ test('what_is_not_on_the_disk_yet_is_not_called_saved', async () => {
   assert.match(state().outcome?.waiting[0]?.title ?? '', /not on the disk yet/);
   await panel.load(spawn);
   server.setNextSave('disk-full');
-  assert.equal(await panel.remove(spawn), undefined);
+  assert.equal((await panel.remove(spawn)).problem, undefined);
   assert.match(state().outcome?.waiting[0]?.title ?? '', /SoulGuard.*not on the disk yet/);
   await server.host.end('stopping');
   await until('the end', () => panel.connection.phase.phase === 'ended');
   assert.equal(state().outcome?.waiting.length, 1);
+});
+
+test('what_is_only_proposed_waits_and_leaves_the_value_alone', async () => {
+  const { server, panel, state, type } = await talking((made) => made.on.add('propose'));
+  await panel.load(settings);
+  type(settings, 'history.steps', 7);
+  await panel.save('It is enough');
+  assert.equal(state().drafts.size, 0);
+  assert.equal(state().outcome?.proposed, 1);
+  assert.equal(state().outcome?.problems.length, 0);
+  assert.notEqual(panel.valueOf(settings, 'history.steps'), 7);
+
+  // Somebody who may do so agrees.
+  server.set('propose', false);
+  const [mine] = maps(await panel.connection.ask({ ask: 'proposals' }), 'proposals');
+  const decided = await panel.connection.send(
+    { ask: 'decide', proposal: mine?.id ?? null, yes: [{ index: 0, version: 'none' }], no: [] },
+    () => undefined,
+  );
+  assert.equal(decided.results[0]?.result, 'conflict');
+  const shown = await panel.connection.ask({ ask: 'proposal', proposal: mine?.id ?? null });
+  const version = maps(shown, 'changes')[0]?.version ?? null;
+  const again = await panel.connection.send(
+    { ask: 'decide', proposal: mine?.id ?? null, yes: [{ index: 0, version }], no: [] },
+    () => undefined,
+  );
+  assert.equal(again.results[0]?.result, 'saved');
+  await until('the agreed value', () => panel.valueOf(settings, 'history.steps') === 7);
 });

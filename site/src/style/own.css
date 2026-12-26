@@ -1,0 +1,105 @@
+/* ---- The pages of SoulPanel itself: proposals, log, sessions and guests */
+
+.sp-people-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2g-space-4);
+    padding-block: var(--s2g-space-3);
+    border-block-end: var(--s2g-border-width) solid var(--s2g-border);
+    overflow-wrap: anywhere;
+
+    & p {
+      margin: var(--s2g-space-1) 0 0;
+    }
+
+    & a {
+      color: inherit;
+      font-weight: var(--s2g-weight-semibold);
+    }
+
+    & > .s2g-button {
+      flex: none;
+    }
+  }
+
+  & > li:last-child {
+    border-block-end: 0;
+  }
+
+  & + .sp-help {
+    margin-block-start: var(--s2g-space-4);
+  }
+}
+
+.sp-why {
+  margin: 0 0 var(--s2g-space-4);
+  padding-inline-start: var(--s2g-space-4);
+  border-inline-start: 3px solid var(--s2g-border);
+  overflow-wrap: anywhere;
+}
+
+.sp-decisions {
+  margin-block: var(--s2g-space-4);
+
+  & h2 {
+    margin: 0;
+    font-size: inherit;
+  }
+
+  &.sp-changes section > ul > li {
+    grid-template-columns: minmax(0, 1fr) 16rem;
+
+    @media (width < 45rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    & > div:first-child {
+      display: grid;
+      gap: var(--s2g-space-1);
+      min-inline-size: 0;
+    }
+
+    & p {
+      margin: 0;
+    }
+  }
+}
+
+.sp-decisions + form > button {
+  justify-self: start;
+}
+
+.sp-decision-missing {
+  max-inline-size: 18rem;
+}
+
+.sp-made > li {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.sp-line-detail {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.sp-line-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2g-space-2);
+}
+
+.sp-lines,
+.sp-older {
+  margin-block-start: var(--s2g-space-5);
+}
