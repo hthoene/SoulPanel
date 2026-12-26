@@ -5,6 +5,7 @@
 mod agree;
 mod apply;
 mod judge;
+mod press;
 mod proposals;
 mod settle;
 mod undo;
@@ -27,6 +28,7 @@ use crate::record;
 use agree::No;
 pub use judge::Seen;
 use judge::{Manner, touched};
+pub use press::Orders;
 pub use proposals::Head;
 pub use settle::Settled;
 
@@ -297,7 +299,7 @@ fn joined(changes: Vec<(String, Change)>) -> Vec<Part> {
 }
 
 impl Desk {
-    /// Does what changes something: `save`, `propose`, `decide` or `undo`. Or answers what became of the
+    /// Does what changes something: `save`, `propose`, `decide`, `undo` or `do`. Or answers what became of the
     /// same before. Waits for plugins, and for a person in the game if it gives power: on a thread of
     /// its own.
     pub fn save(&self, question: &Data, reply: Reply) {
@@ -342,6 +344,7 @@ impl Desk {
             }),
             "decide" => self.decide(id, question),
             "undo" => self.undo(id, question),
+            "do" => self.press(job, question),
             _ => changes().and_then(|parts| self.save_all(job, &parts)),
         });
         self.saves.end(id, &answer);

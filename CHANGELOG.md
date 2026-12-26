@@ -16,3 +16,4 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Proposals: who may only propose a change leaves it to somebody else, who agrees to all of it or to parts and sees what is there now. `/soulpanel proposals` lists them.
 - `confirm.power` lets somebody else, or the console, agree to what gives power over the server. For guests also those with the right to approve are asked.
 - `/soulpanel undo` takes a change back by its number in the log, unless somebody was there since. The log also has sessions, questions, invitations, proposals and refusals.
+- Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.

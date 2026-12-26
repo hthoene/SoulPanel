@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | guests | later | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | guests | later | buttons | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
 - loses       a right goes, or comes, while a page is open
 - guests      somebody without an account of the game, whoever has invited them, and how that ends
 - later       proposals, a question to somebody else, taking a change back, and the log
+- buttons     what a button does, work that goes on for longer, and who may do and see that
 - restart     both go on after a restart, and a role that is another one meanwhile does not
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
@@ -16,6 +17,7 @@ By starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA
 
 import re
 import sys
+import time
 
 import trial
 from bundle import DIST
@@ -301,6 +303,53 @@ class People(Safety):
         for node in ("propose.shop", "edit.shop", "power.shop", "approve.shop", "see.shop"):
             self.warden("forget", f"Tom soulpanel.{node}")
         self.warden("allow", "Tom soulpanel.role.shop")
+
+    def buttons(self):
+        mia, tom = self.mia, self.tom
+        self.ends()
+        self.warden("allow", "Tom soulpanel.use")
+        self.warden("allow", "Tom soulpanel.see.shop")
+        self.warden("forget", "Tom soulpanel.role.shop")
+        his, hers = self.sits_down(tom), self.sits_down(mia)
+        place = {"plugin": "shop", "page": "settings"}
+        does = lambda page, button, **more: page.sends(save() | {"ask": "do", "button": button} | place | more)
+        press = lambda *all, **more: all[0].answer(does(*all, **more))
+        before = self.file()
+        answer = press(hers, "suggest", values={"costs": 21})
+        self.check("a button brings a value", answer.get("done", {}).get("values") == {"price": 42}, answer)
+        self.check("which nobody has saved", self.file() == before)
+        answer = press(hers, "suggest", values={"costs": 0})
+        self.check("what is typed has to fit", answer.get("at", [{}])[0].get("path") == "costs", answer)
+        answer = press(his, "suggest", values={"costs": 21})
+        self.check("Tom may only look", answer.get("refused") == "not-allowed", answer)
+        self.check("and the page says why", "soulpanel.do.shop.settings.suggest" in str(his.asks("page", **place)))
+        self.warden("allow", "Tom soulpanel.do.shop")
+        answer = press(self.sits_down(tom), "sell")
+        self.check("power is another right", answer.get("refused") == "not-allowed", answer)
+        start = len(mia.lines)
+        waiting = does(hers, "sell")
+        self.hears("the game asks first", mia.hears("Sell an egg", start) or "", "Sell an egg")
+        mia.say("soulpanel allow")
+        answer = hers.answer(waiting)
+        self.check("then it is done", answer.get("done", {}).get("text") == "Sold.", answer)
+        first, second = press(hers, "count"), press(hers, "count")
+        self.check("the work goes on", first.get("order") and second.get("order"), (first, second))
+        orders = hers.asks("orders")["orders"]
+        self.check("and is found again", len(orders) == 2 and all("share" in one for one in orders), orders)
+        self.check("not by Tom", his.asks("orders")["orders"] == [])
+        self.check("nor stopped", his.asks("cancel", order=first["order"]).get("refused") == "not-found")
+        self.check("she stops it", hers.asks("cancel", order=first["order"]) == {})
+        until = time.monotonic() + 20
+        ends = {}
+        while time.monotonic() < until and len(ends) < 2:
+            ends = {one["id"]: one["end"] for one in hers.asks("orders")["orders"] if "end" in one}
+            time.sleep(0.5)
+        self.check("one was stopped, one is done", ends == {first["order"]: "failed", second["order"]: "done"}, ends)
+        some = hers.asks("read", paths=["price", "door.password", "none"], **place)
+        self.check("single values can be read", some["values"]["price"]["value"] == before["price"] and "none" not in some["values"], some)
+        self.check("but no secret", "value" not in some["values"].get("door.password", {}), some)
+        log = [one["text"] for one in hers.asks("log", count=9)["log"]]
+        self.check("the log names it", any("Sell an egg" in one for one in log), log)
 
     def restart(self):
         browser, other, server = self.browser, self.other, self.server

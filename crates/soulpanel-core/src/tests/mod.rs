@@ -3,6 +3,7 @@
 mod log;
 mod pages;
 mod people;
+mod press;
 mod proposals;
 mod saves;
 mod session;

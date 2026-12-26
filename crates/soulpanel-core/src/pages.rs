@@ -7,33 +7,26 @@ use std::time::Instant;
 
 use soulkit_api::panel::{
     self, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk, PageInfo,
-    PageText, Read, Sequence, Sort, Verb as Can, Where,
+    PageText, Read, Sort, Verb as Can, Where,
 };
-use soulkit_api::sdk::calls::Data;
+use soulkit_api::sdk::calls::{Data, FromData};
 use soulkit_api::sdk::{self, data};
 use soulkit_api::{Reason, Refused, Unknown, Value as _};
 
 use crate::data::{Answer, Place, count, fields, hidden, list, map, nothing, sum, text};
 use crate::desk::{Content, Desk, digest_of_values, rows_digest, texts};
+use crate::raw::{
+    Button, OF_BUTTONS, OF_VALUES, buttons_in, drawn, each_button, each_value, mark, nodes_of,
+    proposed_of, tables_of, values_in,
+};
 use crate::rights::{For, Grant, INVITE, Of, Reach, Rights, Verb, page_name};
 use crate::server::{Ask, Offers};
-use crate::settings::{Marks, fits};
 
 /// The right to read what others have changed.
 pub const LOG: &str = "soulpanel.log";
 /// The right to take changes back.
 pub const UNDO: &str = "soulpanel.undo";
 pub const OTHERS: &str = "soulpanel.sessions.others";
-
-/// The verbs that can be allowed for a single value.
-const OF_VALUES: [Verb; 6] = [
-    Verb::See,
-    Verb::Edit,
-    Verb::Power,
-    Verb::Private,
-    Verb::Propose,
-    Verb::Approve,
-];
 
 /// Rows a table has at first.
 const FIRST_ROWS: u32 = 25;
@@ -106,6 +99,16 @@ pub enum Closed {
 }
 
 impl Closed {
+    /// What is missing, for the page.
+    pub fn missing(&self) -> Option<&str> {
+        match self {
+            Self::Right(node) => Some(node),
+            Self::Newer => Some("a newer SoulPanel on the server"),
+            // Its mark says it.
+            Self::Locked => None,
+        }
+    }
+
     /// The sentence for a refusal.
     pub fn text(&self) -> String {
         match self {
@@ -142,13 +145,19 @@ pub struct View {
     pub description: Data,
     /// The values they may see.
     pub fields: BTreeMap<String, Field>,
+    /// The paths of all there are.
+    pub all_paths: BTreeSet<String>,
     /// The columns they may see, and the names of the tables.
     pub columns: Vec<Column>,
     /// What else of each row somebody needs who moves objects, as far as they may see it.
     order: Vec<String>,
     tables: Vec<String>,
+    /// The values whose proposals are names of new objects or what a table can be filtered by.
+    proposed: BTreeSet<String>,
     /// The verbs they may use.
     pub can: Vec<&'static str>,
+    /// What can be done there, by its id.
+    pub buttons: BTreeMap<String, Button>,
     /// Whether making and removing objects gives power.
     pub has_power: bool,
     /// The objects they may see, and those they may change.
@@ -178,140 +187,6 @@ impl View {
     pub fn may(&self, verb: &str) -> bool {
         self.can.contains(&verb)
     }
-}
-
-/// Looks at everything in a description that is about one value, wherever it stands: also in blocks
-/// nobody here knows, and in what they name to be drawn instead.
-fn each_value(from: &Data, see: &mut impl FnMut(&str, &Data)) {
-    match from {
-        Data::List(all) => all.iter().for_each(|one| each_value(one, see)),
-        Data::Fields(all) => {
-            if let Some(path) = path_of(from) {
-                see(path, from);
-            }
-            let inner = all.iter().filter(|(name, _)| !is_plain(name));
-            inner.for_each(|(_, one)| each_value(one, see));
-        }
-        _ => {}
-    }
-}
-
-/// The description of a page with only these values, and what of them is closed.
-fn drawn(raw: &Data, fields: &BTreeMap<String, Field>) -> Option<Data> {
-    reduced(raw, &|path, from| {
-        let field = fields.get(path)?;
-        let Data::Fields(mut all) = from.clone() else {
-            return None;
-        };
-        if field.block.is_some() && all.contains_key("kind") {
-            all.insert("mark".to_owned(), field.mark.clone().into_data());
-            let missing = match &field.closed {
-                Some(Closed::Right(node)) => Some(node.as_str()),
-                Some(Closed::Newer) => Some("a newer SoulPanel on the server"),
-                // Its mark says it.
-                Some(Closed::Locked) | None => None,
-            };
-            if let Some(missing) = missing {
-                all.insert("missing".to_owned(), missing.into());
-            }
-            if field.proposes {
-                all.insert("proposes".to_owned(), true.into());
-            }
-        }
-        Some(Data::Fields(all))
-    })
-}
-
-/// The ids of the tables of a page, their columns, and the values that put rows in order.
-fn tables_of(page: &PageText) -> (Vec<String>, Vec<Column>, Vec<String>) {
-    let mut all = (Vec::new(), Vec::new(), Vec::new());
-    for block in &page.blocks {
-        find_tables(block, 0, &mut |table| {
-            all.0.push(table.id().to_owned());
-            all.1
-                .extend(table.get::<Vec<Column>>("columns").unwrap_or_default());
-            if let Some(Sequence { path, within, .. }) = table.get("order") {
-                all.2.extend(within.into_iter().chain([path]));
-            }
-        });
-    }
-    all
-}
-
-/// Parts of a block that are values or say what values may be, and no blocks.
-fn is_plain(name: &str) -> bool {
-    matches!(name, "shape" | "default" | "none" | "when" | "sort" | "to")
-}
-
-fn path_of(from: &Data) -> Option<&str> {
-    from.field("shape")?;
-    text(from, "path")
-}
-
-/// The same without the values that `keep` does not give back.
-fn reduced(from: &Data, keep: &impl Fn(&str, &Data) -> Option<Data>) -> Option<Data> {
-    match from {
-        Data::List(all) => Some(Data::List(
-            all.iter().filter_map(|one| reduced(one, keep)).collect(),
-        )),
-        Data::Fields(_) => {
-            let kept = match path_of(from) {
-                Some(path) => keep(path, from)?,
-                None => from.clone(),
-            };
-            let Data::Fields(all) = kept else {
-                return Some(kept);
-            };
-            let inner = |(name, one): (String, Data)| {
-                let one = if is_plain(&name) {
-                    Some(one)
-                } else {
-                    reduced(&one, keep)
-                };
-                one.map(|one| (name, one))
-            };
-            Some(Data::Fields(all.into_iter().filter_map(inner).collect()))
-        }
-        other => Some(other.clone()),
-    }
-}
-
-/// How much a value gives power over: as its author says, or stricter by the settings.
-fn mark(marks: &Marks, name: &str, own: Mark) -> Mark {
-    if own == Mark::Locked || fits(&marks.locked, name) {
-        Mark::Locked
-    } else if fits(&marks.power, name) {
-        Mark::Power
-    } else {
-        own
-    }
-}
-
-/// The blocks of a description that stand for a value, by its path. The strictest counts if one is
-/// there twice, such as in something newer and in what is drawn instead.
-fn values_in(marks: &Marks, name: &str, page: &Data) -> BTreeMap<String, (Option<Block>, Mark)> {
-    let mut found = BTreeMap::<String, (Option<Block>, Mark)>::new();
-    let rank = |mark: &Mark| match mark {
-        Mark::Normal => 0,
-        Mark::Careful => 1,
-        Mark::Private => 2,
-        Mark::Locked => 4,
-        _ => 3,
-    };
-    each_value(page, &mut |path, from| {
-        let block = Block::read(from, Unknown::Skipped).ok();
-        // A column has no mark of its own: it is as private as the value itself.
-        let own = block.as_ref().map_or(Mark::Normal, Block::power);
-        let own = mark(marks, &format!("{name}.{path}"), own);
-        let entry = found.entry(path.to_owned()).or_insert((None, Mark::Normal));
-        if rank(&own) > rank(&entry.1) {
-            entry.1 = own;
-        }
-        if entry.0.is_none() || block.as_ref().is_some_and(Block::is_secret) {
-            entry.0 = block.or(entry.0.take());
-        }
-    });
-    found
 }
 
 impl Desk {
@@ -465,8 +340,12 @@ impl Desk {
         for (place, answer) in places.iter().zip(answers) {
             let node = |verb: Verb, path: Option<&str>| verb.node(&place.plugin, &place.page, path);
             nodes.extend(Verb::ALL.map(|verb| node(verb, None)));
-            each_value(&answer.unwrap_or_default(), &mut |path, _| {
+            let page = answer.unwrap_or_default();
+            each_value(&page, &mut |path, _| {
                 nodes.extend(OF_VALUES.map(|verb| node(verb, Some(path))));
+            });
+            each_button(&page, &mut |id, _| {
+                nodes.extend(OF_BUTTONS.map(|verb| node(verb, Some(id))));
             });
         }
         nodes
@@ -584,6 +463,20 @@ impl Desk {
         }
     }
 
+    /// The description of a page, if it keeps to the rules.
+    fn typed(&self, plugin: &str, page: &str, raw: &Data) -> Answer<PageText> {
+        let wrong = |wrong: soulkit_api::Wrong| {
+            self.shared.server.warn(&format!(
+                "{plugin} describes its page {page} wrongly: {wrong}"
+            ));
+            let text = format!("{plugin} describes this page wrongly. The console says more.");
+            Refused::new("failed".into(), text)
+        };
+        let typed = PageText::read(raw, Unknown::Skipped).map_err(wrong)?;
+        panel::verify_page(&typed, &Limits::new()).map_err(wrong)?;
+        Ok(typed)
+    }
+
     /// A page as this person gets it, made from what its plugin says.
     pub(crate) fn view(
         &self,
@@ -598,24 +491,15 @@ impl Desk {
         if !info.needs_to_see.is_empty() {
             return Err(hidden());
         }
-        let wrong = |wrong: soulkit_api::Wrong| {
-            self.shared.server.warn(&format!(
-                "{plugin} describes its page {page} wrongly: {wrong}"
-            ));
-            let text = format!("{plugin} describes this page wrongly. The console says more.");
-            Refused::new("failed".into(), text)
-        };
-        let typed = PageText::read(raw, Unknown::Skipped).map_err(wrong)?;
-        panel::verify_page(&typed, &Limits::new()).map_err(wrong)?;
+        let typed = self.typed(plugin, page, raw)?;
         let settings = self.shared.settings.get();
-        let name = format!("{plugin}.{page}");
+        // Settings name a page as it is called, rights only by the letters a node may have.
+        let (name, at) = (format!("{plugin}.{page}"), page_name(plugin, page));
         let values = values_in(&settings.marks, &name, raw);
-        let mut nodes: BTreeSet<_> = Verb::ALL.map(|verb| verb.node(plugin, page, None)).into();
-        for path in values.keys() {
-            nodes.extend(OF_VALUES.map(|verb| verb.node(plugin, page, Some(path))));
-        }
+        let mut buttons = buttons_in(&settings.marks, &name, raw);
+        let nodes = nodes_of(plugin, page, values.keys(), buttons.keys());
+        let all_paths: BTreeSet<_> = values.keys().cloned().collect();
         let can_propose = self.state().can_propose;
-        let at = page_name(plugin, page);
         self.rights(&nodes, is_for, |rights| {
             let node = |verb: Verb, path: Option<&str>| verb.node(plugin, page, path);
             let has = |verb: Verb, path: Option<&str>| rights.grants(&node(verb, path), &at, of);
@@ -688,7 +572,18 @@ impl Desk {
                 };
                 fields.insert(path, field);
             }
-            let description = drawn(raw, &fields);
+            let is_newer = !info.needs_to_change.is_empty();
+            for (id, button) in &mut buttons {
+                // The rights it needs, by the first of them that is missing.
+                let missing = OF_BUTTONS.into_iter().find_map(|verb| {
+                    let is_needed = verb == Verb::Do || button.mark == Mark::Power;
+                    let node = node(verb, Some(id));
+                    let has = !is_needed || rights.grants(&node, &at, of) == Grant::Yes;
+                    (!has).then(|| rights.missing(&node).to_owned())
+                });
+                button.closed = button.closed_by(is_newer, missing);
+            }
+            let description = drawn(raw, &all_paths, &fields, &buttons);
             let mark = mark(&settings.marks, &name, info.mark.clone().known());
             let has_power = mark == Mark::Power;
             let mut can = Vec::new();
@@ -728,14 +623,17 @@ impl Desk {
             columns.retain(|column| !is_hidden(column));
             order.retain(|path| fields.contains_key(path));
             Ok(View {
+                proposed: proposed_of(&typed, raw, &can),
                 said: typed,
                 description: description.unwrap_or_default(),
                 info,
                 fields,
+                all_paths,
                 columns,
                 order,
                 tables,
                 can,
+                buttons,
                 has_power,
                 reach: reach(Verb::See, None),
                 hides_searched,
@@ -1072,7 +970,7 @@ impl Desk {
             if !is_open(path) {
                 return Err(hidden());
             }
-            wanted.r#where.push(Where::is(path, value.clone()));
+            wanted.r#where.push(sieve(path, value)?);
         }
         for sort in list(question, "sort") {
             let path = text(sort, "path")
@@ -1192,14 +1090,59 @@ impl Desk {
     pub(crate) fn options(&self, place: &Place, question: &Data, until: Instant) -> Answer {
         let (_, view) = self.known_view(place, until)?;
         let path = text(question, "path").ok_or_else(hidden)?;
-        let field = view.fields.get(path).ok_or_else(hidden)?;
-        if field.closed.is_some() {
+        let is_asked_first = |button: &Button| {
+            let has = |block: &Block| block.values().iter().any(|one| one.path() == Some(path));
+            button.closed.is_none() && button.block.blocks().iter().any(has)
+        };
+        let is_closed = view.fields.get(path).map(|field| field.closed.is_some());
+        let is_closed = match is_closed {
+            Some(is_closed) => is_closed,
+            None if view.buttons.values().any(is_asked_first) => false,
+            None => return Err(hidden()),
+        };
+        // Names for a new object and values to filter by are asked for although nobody changes them.
+        let is_new = place.object.is_none() && view.reach.is_all();
+        if is_closed && !(is_new && view.proposed.contains(path)) {
             return Err(hidden());
         }
         let mut options = Options::new(&place.page, path);
         options.object.clone_from(&place.object);
         options.text = text(question, "text").map(str::to_owned);
         self.read(self.ask_of(place, "options", options), until)
+    }
+
+    /// Only these values of a page. What this person may not see is left out, like what there is not.
+    pub(crate) fn read_some(&self, place: &Place, question: &Data, until: Instant) -> Answer {
+        let Some(Data::List(paths)) = question.field("paths") else {
+            return Err(hidden());
+        };
+        if question
+            .field("with")
+            .is_some_and(|with| *with != Data::Null)
+        {
+            // The present ones would look as if they went with what is not saved yet.
+            let text = "This server cannot say it before the changes are saved.";
+            return Err(Refused::new(Reason::NotUnderstood, text));
+        }
+        let (_, view) = self.known_view(place, until)?;
+        let is_known = |path: &Data| match path {
+            Data::Text(path) => view.fields.contains_key(path).then(|| path.clone()),
+            _ => None,
+        };
+        let paths: BTreeSet<_> = paths.iter().filter_map(is_known).collect();
+        let mut read = Read::new(&place.page, place.object.as_deref());
+        read.paths = Some(paths.iter().cloned().collect());
+        let mut content = Data::Null;
+        if !paths.is_empty() {
+            content = self.read(self.ask_of(place, "read", read), until)?;
+        }
+        // A plugin may also send all it has.
+        if let Data::Fields(content) = &mut content
+            && let Some(Data::Fields(values)) = content.get_mut("values")
+        {
+            values.retain(|path, _| paths.contains(path));
+        }
+        Ok(fields([("values", self.shown(place, &view, &content))]))
     }
 
     /// Keeps what a plugin has just said of its pages.
@@ -1311,6 +1254,29 @@ impl Desk {
     }
 }
 
+/// What a table is filtered by: one value, or the numbers between two.
+fn sieve(path: &str, value: &Data) -> Answer<Where> {
+    let Data::Fields(all) = value else {
+        return Ok(Where::is(path, value.clone()));
+    };
+    let end = |name: &str| match all.get(name) {
+        None | Some(Data::Null) => Ok(None),
+        Some(end) => f64::from_data(end).map(Some).map_err(|_| hidden()),
+    };
+    let mut between = Where::new(path);
+    (between.from, between.to) = (end("from")?, end("to")?);
+    let is_known = all
+        .keys()
+        .all(|name| ["from", "to"].contains(&name.as_str()));
+    if is_known && (between.from.is_some() || between.to.is_some()) {
+        Ok(between)
+    } else {
+        // Whoever leaves out what is not understood shows rows nobody has asked for.
+        let text = "This server does not know this filter.";
+        Err(Refused::new(Reason::NotUnderstood, text))
+    }
+}
+
 /// Whether a plugin cannot be let choose the rows alone: somebody may not see all of them, or a search
 /// would find what is in a column they may not see.
 fn is_sifted(view: &View, is_searched: bool) -> bool {
@@ -1340,20 +1306,5 @@ impl NotRefused for sdk::Result<Data> {
         } else {
             Ok(answer)
         }
-    }
-}
-
-fn find_tables(block: &Block, level: usize, found: &mut impl FnMut(&Block)) {
-    let known = ["table", "section"];
-    let Some(drawn) = block.drawn(|kind| known.contains(&kind)) else {
-        return;
-    };
-    if drawn.kind() == "table" {
-        found(&drawn);
-    } else if level < panel::MOST_LEVELS {
-        drawn
-            .blocks()
-            .iter()
-            .for_each(|block| find_tables(block, level + 1, found));
     }
 }

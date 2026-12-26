@@ -13,6 +13,13 @@ pub const PASSWORD: &str = "door.password";
 /// How long it takes until a change is on the disk, to try out what happens meanwhile.
 pub const WRITING: &str = "writing-seconds";
 
+/// Calculates a price.
+pub const SUGGEST: &str = "suggest";
+/// Goes on for longer.
+pub const COUNT: &str = "count";
+/// Gives power, since it runs a command.
+pub const SELL: &str = "sell";
+
 /// Which pages there are.
 pub fn description() -> Description {
     let mut animals = PageInfo::objects(ANIMALS, "Animals");
@@ -54,6 +61,22 @@ fn settings() -> PageText {
         .mark(Mark::Normal)
         .unit("s"),
         Block::section("door", "Door", door),
+        Block::button(SUGGEST, "Suggest a price")
+            .help("Puts a price into the field above. Nothing is changed until it is saved.")
+            .mark(Mark::Normal)
+            .with(
+                "blocks",
+                vec![
+                    Block::field("costs", "What an egg costs you", Shape::whole(1, 500))
+                        .mark(Mark::Normal)
+                        .unit("coins"),
+                ],
+            ),
+        Block::button(COUNT, "Count all eggs")
+            .help("Takes ten seconds, to try out what goes on for longer.")
+            .mark(Mark::Normal),
+        Block::button(SELL, "Sell an egg")
+            .help("Only says so. It would run the command after a sale, so it counts as power."),
     ])
 }
 

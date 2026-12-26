@@ -118,7 +118,7 @@ pub fn in_words(wanted: &Value, has_values: bool) -> String {
             let _ = write!(place, "/{object}");
         }
         let parts = change.as_object().into_iter().flatten();
-        let parts = parts.filter(|(kind, _)| !["page", "object"].contains(&kind.as_str()));
+        let parts = parts.filter(|(kind, _)| !["page", "object", "title"].contains(&kind.as_str()));
         let parts = parts.map(|(kind, what)| match (kind.as_str(), what) {
             ("set" | "make", Value::Object(values)) => {
                 let values = values.iter().map(|(path, value)| {
@@ -136,6 +136,7 @@ pub fn in_words(wanted: &Value, has_values: bool) -> String {
                 }
             }
             ("remove", _) => "removed".to_owned(),
+            ("do", Value::String(button)) => button.clone(),
             (_, Value::Object(lists)) if !has_values => {
                 let paths: Vec<_> = lists.keys().map(String::as_str).collect();
                 format!("{kind} {}", paths.join(", "))
@@ -194,7 +195,10 @@ impl Shared {
             let object = change["object"].as_str();
             let part = |name: &str| change[name].as_object().into_iter().flatten();
             let is_made = change["make"].is_object();
-            if is_made && object.is_none() || change["secrets"].is_array() {
+            if is_made && object.is_none() || change["secrets"].is_array()
+                // What a button does, only its plugin can say.
+                || change["do"].is_string()
+            {
                 return Found::Unclear;
             }
             let values = match self.values_of(plugin, asked, Read::new(page, object), until) {
@@ -336,6 +340,12 @@ impl Shared {
         let (word, says) = match found {
             // The log says so already.
             Found::NotSaved | Found::Works if is_left => return,
+            Found::All if open.wanted[0]["do"].is_string() => ("saved", "It is done."),
+            Found::Nothing if open.wanted[0]["do"].is_string() => ("refused", "It was not done."),
+            Found::Unclear if open.wanted[0]["do"].is_string() => (
+                "unknown",
+                "It has failed or was stopped, or nobody knows. A part may have been done: look at it.",
+            ),
             Found::All if is_left => ("saved", "It is on the disk by now."),
             Found::Nothing if is_left => (
                 "refused",

@@ -14,6 +14,16 @@ use crate::desk::{Desk, Owner};
 use crate::rights::{For, Grant, Verb};
 use crate::settings::Who;
 
+/// What somebody is asked about, and by what it is known who may agree to it.
+pub(super) struct Wish<'a> {
+    /// All of it in words.
+    pub asks: &'a [Message],
+    /// Whether somebody may do it themselves.
+    pub may: &'a dyn Fn(&Desk) -> bool,
+    /// Whether they may decide about it for a guest.
+    pub approves: &'a dyn Fn(&Desk) -> bool,
+}
+
 /// Why nobody has agreed.
 pub(super) enum No {
     /// Somebody has said no, or nobody anything.
@@ -58,12 +68,7 @@ impl Desk {
 
     /// Who may agree to this, each with a desk by which it is checked again once they have. None for
     /// whoever wants it themselves: that is checked in any case.
-    fn asked_ones(
-        &self,
-        job: Job<'_>,
-        parts: &[Part],
-        seen: &[Seen],
-    ) -> Vec<(Sender, Option<Self>)> {
+    fn asked_ones(&self, job: Job<'_>, wish: &Wish<'_>) -> Vec<(Sender, Option<Self>)> {
         let own = self.owner.who;
         let who = self.shared.settings.get().confirm.power;
         // Of what somebody else has proposed they are the second pair of eyes already.
@@ -86,11 +91,7 @@ impl Desk {
                 guest: None,
             };
             let desk = Self::aside(&self.shared, owner);
-            let may = |(part, seen): (&Part, &Seen)| {
-                (who == Who::Other || desk.may_approve(part))
-                    && desk.judge(part, seen, Manner::Saves).is_ok()
-            };
-            let may = parts.iter().zip(seen).all(may);
+            let may = (who == Who::Other || (wish.approves)(&desk)) && (wish.may)(&desk);
             may.then(|| (Sender::Player(player), Some(desk)))
         });
         let others = others.collect::<Vec<_>>();
@@ -114,7 +115,7 @@ impl Desk {
         }
     }
 
-    /// Asks in the game whether exactly this shall be. Waits for minutes.
+    /// Asks whether these changes shall be. Waits for minutes.
     pub(super) fn agree(
         &self,
         job: Job<'_>,
@@ -122,7 +123,21 @@ impl Desk {
         seen: &[Seen],
         asks: &[Message],
     ) -> Result<(), No> {
-        let ones = self.asked_ones(job, parts, seen);
+        let may = |desk: &Self| {
+            let may = |(part, seen)| desk.judge(part, seen, Manner::Saves).is_ok();
+            parts.iter().zip(seen).all(may)
+        };
+        let wish = Wish {
+            asks,
+            may: &may,
+            approves: &|desk| parts.iter().all(|part| desk.may_approve(part)),
+        };
+        self.agree_to(job, &wish)
+    }
+
+    /// Asks in the game whether exactly this shall be. Waits for minutes.
+    pub(super) fn agree_to(&self, job: Job<'_>, wish: &Wish<'_>) -> Result<(), No> {
+        let ones = self.asked_ones(job, wish);
         if ones.is_empty() {
             return Err(No::Nobody);
         }
@@ -134,7 +149,7 @@ impl Desk {
         let show = |number: u32| {
             for whom in &whom {
                 let mut lines = vec![self.title(*whom)];
-                lines.extend(asks.iter().cloned());
+                lines.extend(wish.asks.iter().cloned());
                 let button = |key: &'static str, word: &str| {
                     let command = format!("/soulpanel {word} {number}");
                     Message::new(key)
@@ -203,12 +218,11 @@ impl Desk {
         }
         // It may have taken minutes, and rights can be gone since.
         let desk = ones.into_iter().find(|(whom, _)| Some(*whom) == by);
-        if let Some(desk) = desk.and_then(|(_, desk)| desk) {
-            let may = |(part, seen)| desk.judge(part, seen, Manner::Saves).is_ok();
-            if !parts.iter().zip(seen).all(may) {
-                let text = format!("{name} may not do this any more. Nothing was changed.");
-                return Err(no(text));
-            }
+        if let Some(desk) = desk.and_then(|(_, desk)| desk)
+            && !(wish.may)(&desk)
+        {
+            let text = format!("{name} may not do this any more. Nothing was changed.");
+            return Err(no(text));
         }
         Ok(())
     }

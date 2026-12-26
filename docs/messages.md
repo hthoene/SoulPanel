@@ -20,8 +20,8 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `log` | `count` | `log: [{id, at, text, detail?}]`, newest first. More of it with `log-2` (section 8) |
 | `page` | place, `have?`: hash of a description the browser has kept | section 3. From then on the browser is told about changes there |
 | `leave` | place | none: nobody looks at that page any more |
-| `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
-| `options` | place, `path`, `text` | `options: [choice]`, up to 50 |
+| `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, where a value can also be `{from?, to?}`: the numbers between, with both ends, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
+| `options` | place, `path`, `text` | `options: [choice]`, up to 50. `path` can also be a field of a button. Without `object` also for a value nobody can change, if a table is filtered by it or `making` names it; whoever may see only some of the objects gets none then |
 | `find` | `text` | `hits: [{place, title, group, path?, help?}]`; only with the ability `find-1` |
 | `save` | `id`, `changes` | section 5 |
 | `saved` | `id` | the answer of that `save`, once it is known. `not-found`: it never arrived, so nothing has happened |
@@ -53,7 +53,7 @@ Times (`at`) are seconds since 1970.
 | `object?` | `{title, help?}` of the object |
 | `version?` | of the whole object; its removal names it |
 
-**A description** is `{blocks, object?: [blocks], removal?, gone?: {path: why}}`. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means.
+**A description** is `{blocks, object?: [blocks], removal?, making?: {title?, help?, options?}, gone?: {path: why}}`. `making` says what the name of a new object is called and may be; `options` is the path whose proposals are such names. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means.
 
 **In `blocks`** stand fields and other blocks. What has a `path` is a field.
 
@@ -218,7 +218,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 **While it runs** the news `work {id, step, plugin?}` says `checking`, `asked` (a question waits in the game), `saving` or `in-force`.
 
-**The answer:** `plugins: [{plugin, result, text?, at?: [{change, path?, text?, now?}]}]`.
+**The answer:** `plugins: [{plugin, result, text?, at?: [{change, path?, text?, now?}], made?: [{change, object}]}]`. `made` names new objects that have got another name than the one that was sent.
 
 | `result` | |
 |---|---|
@@ -280,5 +280,17 @@ A change of a proposal is `{index, plugin, page, object?, where, title, verb, pa
 `save` can answer `proposal` as well, to a site that names `proposals-1`: if somebody else has to agree in the game (`confirm.power = "other"`) and nobody who may is there, the change waits as a proposal.
 
 **A field a proposal would be made of** has `proposes: true` in the description. It comes only to a site that names `proposals-1` in its greeting; for any other it is closed and has `missing`. `save` refuses a change of such a field.
+
+**`do-1`: there**, with `do`, `orders` and `cancel` of section 3.
+
+- `values` holds what was typed into the fields inside the block, or the value of the field with `tell`. Any other path is refused, like what does not fit its field, with `at`.
+- With the mark `power`, or if the plugin wants a yes, the question is asked in the game and `do` answers after it: a page alone could say yes by itself. So the answer never is `ask` for now.
+- A `step` is checked by the server against the fields and the rights, not by the plugin: the interface to plugins cannot ask about a single step yet. A good one answers an empty `done`.
+- A field with `tell` that gives power, or would become a proposal, is not sent before it is saved.
+- `done` leaves out values and blocks this person may not see, and secrets.
+- `orders` holds what this person has begun: what goes on, also since before a restart of the game server if its plugin still knows it, and for ten minutes what is over. `answer` is that of `do` once it is over. `cancel` takes `plugin`, too, and answers when the plugin has heard it; whether it stops, `orders` says. What somebody else has begun is not there.
+- The news `work` and the question `saved` are those of a save. If the server was restarted meanwhile, `saved` answers with `plugins`, as for a save. `refused: "unknown"` means that nobody knows whether it was done: a site never presses again by itself.
+
+**`read-1`: there.** What is not there or may not be seen is missing in `values`. With `with` it is refused (`not-understood`) until the interface to plugins can take values that are not saved.
 
 **News without content:** `sessions`, `guests` and `proposals` say that the list is different. Whoever shows it asks again.

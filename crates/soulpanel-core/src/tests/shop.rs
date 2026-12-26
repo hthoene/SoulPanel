@@ -9,8 +9,8 @@ use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel::{
     Apply, Asked, At, Block, Change, Changed, Check, Column, Description, End, List, Mark, Order,
-    Outcome, PageAsk, PageInfo, PageText, Progress, Read, Row, Rows, Sequence, Shape, Stamped,
-    Values, refused,
+    Outcome, PageAsk, PageInfo, PageText, Press, Pressed, Progress, Read, Row, Rows, Sequence,
+    Shape, Stamped, Values, Where, refused,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error, ErrorCode, data};
@@ -56,6 +56,12 @@ pub struct Shop {
     asked_for: BTreeMap<String, u32>,
     /// The numbers of the requests that wanted a change.
     pub applied: Vec<String>,
+    /// What the last list was filtered by.
+    pub listed: Vec<Where>,
+    /// The buttons that were pressed.
+    pub pressed: Vec<Press>,
+    /// What goes on for longer.
+    pub works: BTreeMap<String, Progress>,
     /// More that a later version says of its page.
     pub more: Vec<Block>,
 }
@@ -100,12 +106,12 @@ impl Shop {
 
     pub fn functions(&self) -> Vec<String> {
         let all = [
-            "describe", "page", "read", "list", "check", "apply", "order",
+            "describe", "page", "read", "list", "options", "check", "apply", "order", "do",
         ];
         let is_old = self.way == Way::Older;
         let has = all
             .into_iter()
-            .filter(|name| !is_old || !["check", "order"].contains(name));
+            .filter(|name| !is_old || !["check", "order", "do"].contains(name));
         has.map(str::to_owned).collect()
     }
 
@@ -132,7 +138,9 @@ impl Shop {
                 let mut column = Column::new("weight", "Weight", whole.clone());
                 column.sort = true;
                 let mut page = PageText::new(vec![
-                    Block::table("all", [column]).order(Sequence::by("place")),
+                    Block::table("all", [column])
+                        .order(Sequence::by("place"))
+                        .filters(["weight"]),
                 ]);
                 page.object = Some(vec![
                     Block::field("weight", "Weight", whole.clone()).mark(Mark::Normal),
@@ -165,6 +173,14 @@ impl Shop {
         if self.way == Way::Sleeps {
             return silent();
         }
+        if function == "do" {
+            let read = Asked::read::<Press>(request);
+            let (_, press) = read.map_err(|no| Error::new(ErrorCode::Other, no.text))?;
+            return self.press(press);
+        }
+        if function == "options" {
+            return Ok(data!({ "options": Vec::from([data!({ "value": 190 })]) }));
+        }
         if function != "apply" {
             return Ok(self.told(function, request).unwrap_or_else(refused));
         }
@@ -196,6 +212,34 @@ impl Shop {
         })
     }
 
+    fn press(&mut self, press: Press) -> sdk::Result<Data> {
+        self.applied.push(press.id.clone());
+        if self.way == Way::HearsNothing {
+            return Err(Error::new(ErrorCode::Unclear, "no answer in time"));
+        }
+        if self.way == Way::Asks && !press.asked {
+            return Ok(Outcome::<Data>::Ask("The lion is loose.".into()).into_data());
+        }
+        if press.button == "count" {
+            self.works.insert("counting".into(), Progress::going_on());
+            return Ok(Outcome::<Data>::Order("counting".into()).into_data());
+        }
+        let secret = ("password".to_owned(), Data::from(SECRET));
+        let price = ("price".to_owned(), Data::from(12));
+        let mut done = Pressed::text("The animals are fed.");
+        done.values = Some([secret, price].into());
+        done.blocks = Some(vec![
+            Block::field("price", "Price", Shape::whole(1, 100)),
+            Block::text("note", "All of them."),
+        ]);
+        self.pressed.push(press);
+        let answer = Outcome::done(done, true).into_data();
+        if self.way == Way::LosesAnswer {
+            return Err(Error::new(ErrorCode::Unclear, "no answer in time"));
+        }
+        Ok(answer)
+    }
+
     fn told(&mut self, function: &str, request: &Data) -> Result<Data, Refused> {
         Ok(match function {
             "describe" => {
@@ -223,6 +267,7 @@ impl Shop {
             }
             "list" => {
                 let (_, list) = Asked::read::<List>(request)?;
+                self.listed.clone_from(&list.r#where);
                 let after = list.after.and_then(|after| after.parse().ok()).unwrap_or(0);
                 let all: Vec<_> = self
                     .places
@@ -255,6 +300,12 @@ impl Shop {
             }
             "order" => {
                 let (_, order) = Asked::read::<Order>(request)?;
+                if let Some(work) = self.works.get_mut(&order.id) {
+                    if order.cancel {
+                        *work = Progress::over(End::Failed, None);
+                    }
+                    return Ok(work.clone().into_data());
+                }
                 let answer = self.answers.get(&order.id);
                 let answer = answer.ok_or_else(|| Refused::not_found("order"))?.clone();
                 let asked = self.asked_for.entry(order.id).or_default();
@@ -286,12 +337,11 @@ impl Shop {
     }
 
     fn one(&mut self, index: usize, change: &Change) -> Result<Changed, Refused> {
-        let place = (
-            change.page.clone(),
-            change.object.clone().unwrap_or_default(),
-        );
+        // A name of its own, as an owner may give.
+        let object = change.object.as_ref().map(|object| object.to_lowercase());
+        let place = (change.page.clone(), object.clone().unwrap_or_default());
         let count = self.count;
-        let done = Changed::new(&*change.page, change.object.clone());
+        let done = Changed::new(&*change.page, object);
         if let Some(make) = &change.make {
             let make = make
                 .iter()
