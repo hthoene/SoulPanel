@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | guests | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
 - loses       a right goes, or comes, while a page is open
+- guests      somebody without an account of the game, whoever has invited them, and how that ends
 - restart     both go on after a restart, and a role that is another one meanwhile does not
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
@@ -17,7 +18,7 @@ import sys
 
 import trial
 from bundle import DIST
-from safety import Safety, change
+from safety import Safety, change, results
 from server import build
 from trial import Player
 
@@ -150,11 +151,76 @@ class People(Safety):
         for node in ("edit.shop.settings.price", "power.shop", "see.zoo.settings"):
             self.warden("forget", f"Tom soulpanel.{node}")
 
+    def invites(self, command):
+        """Types a command that makes a link for somebody else. The link."""
+        start = self.mia.say(command)
+        found = self.mia.wait_for(lambda line: re.search(r'https?://localhost[^"\\\\ ]*#[^"\\\\ ]+', line), start)
+        return found.group() if found else sys.exit(f"no link: {self.mia.lines[start:]}")
+
+    def guest_in(self, link):
+        page = self.stranger(link)
+        self.mia.say(f"soulpanel yes {page.code()}")
+        self.check("the inviter types the code", page.hears(lambda one: one.get("body", {}).get("news") == "open"), page.lines)
+        return page
+
+    def guests(self):
+        mia, tom = self.mia, self.tom
+        self.ends()
+        tom.say("soulpanel invite Eva shop")
+        self.server.wait_for("Tom issued server command: /soulpanel invite", 10)
+        self.server.expect("nobody invites without the right", "soulpanel guests", "Nobody is invited")
+        self.warden("allow", "Tom soulpanel.invite")
+        self.hears("nor with a role one has not oneself", tom.types("soulpanel invite Eva look", "You cannot give"), "see.zoo")
+        self.hears("nor for too long", mia.types("soulpanel invite Lena shop 30d", "at most"), "7 days")
+        link = self.invites("soulpanel invite Lena shop 3d")
+        self.hears("the list", mia.types("soulpanel guests", "Lena"), "shop · by Mia · their link waits · for 3 days")
+        page = self.guest_in(link)
+        start = page.asks("start")
+        self.check("she is a guest here", (start["person"], start["role"], start["may"]) == ("Lena", "shop", []), start)
+        self.check("and sees the pages of the role", [one["id"] for one in start["plugins"]] == ["shop"], start["plugins"])
+        self.check("nothing about others", page.asks("sessions").get("refused") == "not-found")
+        price = page.values()["price"]
+        answer = page.saves(change(71, price["version"]))
+        self.check("she saves", results(answer) == {"shop": "saved"} and self.file()["price"] == 71, answer)
+        self.hears("the game says so to the inviter", mia.hears("saved from the browser") or "", "[Pp]rice")
+        answer = page.saves(change("op Lena", page.values()["command"]["version"], "command"))
+        self.check("not what the role leaves out", "saved" not in str(answer), answer)
+        self.warden("deny", "Mia soulpanel.edit.shop.settings.price")
+        answer = page.saves(change(72, page.values()["price"]["version"]))
+        self.check("never more than the inviter has now", "saved" not in str(answer) and self.file()["price"] == 71, answer)
+        self.warden("forget", "Mia soulpanel.edit.shop.settings.price")
+        mia.leave()
+        self.server.wait_for("Mia lost connection", 10)
+        answer = page.saves(change(72, page.values()["price"]["version"], "price"))
+        self.check("nothing while the inviter is away", answer.get("refused") == "offline" and "Mia" in answer["text"], answer)
+        self.mia = mia = self.joins("Mia")
+        self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "Stranger")
+        self.hears("only the inviter opens it again", tom.types("soulpanel guest open Lena", "."), "no guest Lena")
+        link = self.invites("soulpanel guest open Lena")
+        self.check("a new link ends the old session", page.end() == "game", page.lines[-2:])
+        page = self.guest_in(link)
+        self.warden("deny", "Mia soulpanel.invite")
+        self.check("without the right to invite she is out", page.end() == "game", page.lines[-2:])
+        self.warden("forget", "Mia soulpanel.invite")
+        page = self.guest_in(self.invites("soulpanel guest open Lena"))
+        self.hears("removed", mia.types("soulpanel guest remove Lena", "invited any"), "Lena is not invited any more")
+        self.check("she is out", page.end() == "game", page.lines[-2:])
+        self.warden("forget", "Tom soulpanel.invite")
+        # The browser is a guest of the console and stays so over a restart.
+        start = self.server.say("soulpanel invite Max look 2h")
+        found = self.server.wait_for(r"localhost\S*#", 10, start)
+        self.browser.order(open=re.search(r"http\S+", found).group())
+        self.browser.shows("Type this in the game")
+        code = re.search(r"yes (\d{6})", self.browser.text()).group(1)
+        self.server.expect("a guest of the console", f"soulpanel yes {code}", "Max is in|is in")
+        self.check("sees all pages", self.browser.shows("2 plugins of"), self.browser.text())
+
     def restart(self):
         browser, other, server = self.browser, self.other, self.server
         self.ends()
         self.lets_in(self.mia, browser)
         self.lets_in(self.tom, other)
+        link = self.invites("soulpanel invite Lena shop 1d")
         browser.change("zoo", "settings", price=61)
         other.change("shop", "settings", price=62)
         kept = self.plugins / "soulpanel/sessions.json"
@@ -167,6 +233,7 @@ class People(Safety):
         self.check("nothing is changed before the person is back", browser.shows("in the game"), browser.text())
         self.mia, self.tom = self.joins("Mia"), self.joins("Tom")
         self.check("then it is", browser.saves("zoo") and self.file("zoo")["price"] == 61, self.file("zoo"))
+        self.guest_in(link)
         # The permission plugin has forgotten everything, so Tom has no right any more.
         self.check("who has lost everything meanwhile is out", other.shows("type this in the game"), other.text())
         for node in ("use", "role.shop"):
@@ -176,6 +243,7 @@ class People(Safety):
         server.run()
         self.mia = self.joins("Mia")
         self.check("other roles after a restart: a new link", browser.shows("The connection to your server is lost"), browser.text())
+        self.expect("soulpanel guest remove Lena", "Lena|no guest")
         server.expect("no session is open", "soulpanel sessions", "No session is open")
 
 
@@ -183,6 +251,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

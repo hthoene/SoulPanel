@@ -65,6 +65,11 @@ impl Disk {
         }
     }
 
+    /// Where `guests.toml` is.
+    pub(crate) fn guests(&self) -> PathBuf {
+        self.folder.join("guests.toml")
+    }
+
     /// The text of `roles.toml`. The first time it is written with explanations and examples.
     pub fn roles(&self) -> io::Result<String> {
         let path = self.folder.join("roles.toml");

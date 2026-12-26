@@ -11,3 +11,4 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - What a save has become is said and logged only as far as it is on the disk, also after a crash, a full disk or a file changed by hand. `scripts/safety.py` tries this and the ways around the rights.
 - Rights for others than operators: roles in `roles.toml`, also limited to some objects, and single rights of a permission plugin. `/soulpanel roles` lists them and `/soulpanel test` says who decides about a right. A session never gains a right while it is open and loses one at once.
 - Several sessions at the same time, for one person and for several, which go on after a restart of the game server.
+- Guests: `/soulpanel invite` lets somebody without an account of the game in, with a role, for a time, and never with more than the inviter may at that moment.

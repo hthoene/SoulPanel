@@ -16,6 +16,9 @@ use crate::state::State;
 /// How long the service has to take what is said at the end.
 const GOODBYE: Duration = Duration::from_secs(1);
 
+/// The service has closed a room nobody has come into.
+const NOBODY: u16 = 4011;
+
 /// What happens to a session.
 #[derive(Debug)]
 pub enum Event {
@@ -185,6 +188,11 @@ impl Work {
         if let Some(ready) = self.ready.take() {
             let _ = ready.send(Err(why.to_owned()));
             let _ = self.way.send(Event::End(Over::Game));
+            return;
+        }
+        // Nobody has come yet, as is usual for an invitation: the room is opened again at once.
+        if code == Some(NOBODY) {
+            self.line.next = Some(Instant::now());
             return;
         }
         // Only the first one, not each attempt of a night.

@@ -12,6 +12,7 @@ pub mod ask;
 mod data;
 mod desk;
 pub mod disk;
+pub mod guests;
 mod kept;
 mod limit;
 mod pages;
@@ -37,10 +38,11 @@ pub use save::Reply;
 pub use server::{Ask, Away, Offers, Server, Standing};
 pub use session::{Browser, CAN, Do, Over, Session, Ticket};
 
-pub use sessions::{Full, Listed, Sessions};
+pub use sessions::{Full, Listed, Sessions, Where};
 
 use ask::Questions;
 use disk::Disk;
+use guests::Guests;
 use rights::{For, Known};
 use roles::{Mistake, Roles};
 use settings::Settings;
@@ -58,6 +60,8 @@ pub struct Shared {
     pub questions: Questions,
     /// Those that are open.
     pub sessions: Sessions,
+    /// Whoever is invited: `guests.toml`.
+    pub guests: Guests,
     roles: Mutex<Arc<Roles>>,
     settled: save::Settled,
     is_stopping: AtomicBool,
@@ -112,6 +116,7 @@ impl Shared {
         Self {
             settings,
             server,
+            guests: Guests::new(disk.guests()),
             disk,
             questions: Questions::default(),
             sessions: Sessions::default(),

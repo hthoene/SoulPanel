@@ -6,7 +6,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
+use crate::Shared;
 use crate::desk::{Owner, Way};
+use crate::guests::Invited;
 use crate::session::{Browser, Over};
 use crate::settings;
 
@@ -32,6 +34,50 @@ struct Open {
     way: Way,
     /// It ends just now and counts no more.
     is_over: bool,
+}
+
+/// Where a guest is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    /// Their link waits for them.
+    Open,
+    /// Their page is open.
+    Here,
+    /// It is open and not connected.
+    Away,
+    /// They need a new link.
+    Closed,
+}
+
+impl Where {
+    /// Its word in messages.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Here => "here",
+            Self::Away => "away",
+            Self::Closed => "closed",
+        }
+    }
+}
+
+impl Shared {
+    /// Where this guest is.
+    pub fn where_is(&self, guest: &Invited) -> Where {
+        let mut all = self.sessions.list().into_iter();
+        let own = |one: &Listed| {
+            one.owner
+                .guest
+                .as_ref()
+                .is_some_and(|own| own.name == guest.name)
+        };
+        match all.find(own).map(|one| one.browser) {
+            None => Where::Closed,
+            Some(None) => Where::Open,
+            Some(Some(browser)) if browser.is_here => Where::Here,
+            Some(Some(_)) => Where::Away,
+        }
+    }
 }
 
 /// Why nobody can open another one.
@@ -165,6 +211,13 @@ impl Sessions {
 
     fn changed(&self) {
         self.tell("sessions");
+        let has_guests = self
+            .all()
+            .iter()
+            .any(|open| open.listed.owner.guest.is_some());
+        if has_guests {
+            self.tell("guests");
+        }
     }
 
     /// Tells one session something.

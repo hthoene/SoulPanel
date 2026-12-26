@@ -21,7 +21,7 @@ use crate::limit::Bucket;
 use crate::{Shared, digest_name};
 
 /// What this plugin can do beyond the first version of the messages.
-pub const CAN: [&str; 3] = ["find-1", "log-1", "sessions-1"];
+pub const CAN: [&str; 4] = ["find-1", "log-1", "sessions-1", "guests-1"];
 
 /// How long a browser has to greet.
 const GREETING: Duration = Duration::from_secs(10);
@@ -79,6 +79,8 @@ pub enum Over {
     Left,
     /// Its person may do nothing here any more.
     Rights,
+    /// The invitation of this guest has ended or was taken back.
+    Uninvited,
     /// The plugin stops or is loaded anew.
     Stopping,
 }
@@ -91,7 +93,7 @@ impl Over {
             Self::Browser => End::Here,
             Self::Idle => End::Idle,
             Self::Stopping => End::Stopping,
-            Self::Game | Self::Long | Self::Left | Self::Rights => End::Game,
+            Self::Game | Self::Long | Self::Left | Self::Rights | Self::Uninvited => End::Game,
         }
     }
 
@@ -105,9 +107,21 @@ impl Over {
             Self::Long => "over.long",
             Self::Rights => "over.rights",
             Self::Stopping => "over.stopping",
-            Self::Game | Self::Left => return None,
+            Self::Game | Self::Left | Self::Uninvited => return None,
         };
         Some(Message::new(key))
+    }
+
+    /// The same about a guest, for whoever has invited them.
+    fn of_guest(self, name: &str) -> Option<Message> {
+        let key = match self {
+            Self::Game | Self::Stopping | Self::Left => return None,
+            Self::Expired => "guest.expired",
+            Self::WrongCodes => "guest.wrong-codes",
+            Self::Uninvited => "guest.uninvited",
+            Self::Browser | Self::Idle | Self::Long | Self::Rights => "guest.over",
+        };
+        Some(Message::new(key).arg(name))
     }
 }
 
@@ -145,6 +159,8 @@ pub struct Session {
     silent: BTreeMap<At, Instant>,
     /// Since when its person is out of the game.
     left: Option<Instant>,
+    /// When the invitation of a guest ends.
+    until: Option<Instant>,
     questions: Bucket,
     asked: usize,
     /// Of what was written down last.
@@ -152,7 +168,7 @@ pub struct Session {
     is_over: bool,
 }
 
-type Stamp = (u64, bool, Option<bool>);
+type Stamp = (bool, (u64, bool, Option<bool>));
 
 impl fmt::Debug for Session {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -187,8 +203,14 @@ impl Session {
         let settings = shared.settings.get().sessions.clone();
         let longest = u64::from(settings.most_hours) * 3600;
         let roles = shared.roles().digest();
-        let is_good =
-            |kept: &Kept| kept.roles == roles && kept.since.saturating_add(longest) > crate::now();
+        let is_good = |kept: &Kept| {
+            let guest = kept.owner.guest.as_ref();
+            let is_invited = guest.is_none_or(|guest| shared.guests.get(&guest.name).is_some());
+            // One that still waits has a time of its own.
+            let is_new =
+                kept.browser.is_none() || kept.since.saturating_add(longest) > crate::now();
+            kept.roles == roles && is_invited && is_new
+        };
         let all = all.iter().filter_map(Kept::read);
         Ok(all
             .filter(|kept| settings.survive_restart && is_good(kept))
@@ -222,6 +244,12 @@ impl Session {
     }
 
     fn with(shared: Arc<Shared>, host: Host, desk: Desk, now: Instant) -> Self {
+        let guest = desk.owner().guest.as_ref();
+        let invited = guest.map(|guest| shared.guests.get(&guest.name));
+        let until = invited.map(|invited| {
+            let left = invited.map_or(0, |invited| invited.until.saturating_sub(crate::now()));
+            now + Duration::from_secs(left)
+        });
         Self {
             shared,
             host,
@@ -237,6 +265,7 @@ impl Session {
             gone: None,
             silent: BTreeMap::new(),
             left: None,
+            until,
             questions: Bucket::new(QUESTIONS.0, QUESTIONS.1, now),
             asked: 0,
             stamp: None,
@@ -247,11 +276,12 @@ impl Session {
     /// Writes down what it needs to go on after a restart, if that is different by now.
     pub fn keep(&mut self) {
         let inside = self.host.inside();
-        let is_kept = self.shared.settings.get().sessions.survive_restart;
-        let Some(key) = inside.filter(|_| is_kept && !self.is_over) else {
+        let is_kept = self.shared.settings.get().sessions.survive_restart && !self.is_over;
+        // The link of a guest may be on its way to them for a day.
+        if !is_kept || inside.is_none() && self.desk.owner().guest.is_none() {
             return;
-        };
-        let stamp = Some(self.desk.stamp());
+        }
+        let stamp = Some((inside.is_some(), self.desk.stamp()));
         if self.stamp == stamp {
             return;
         }
@@ -265,7 +295,7 @@ impl Session {
             owner: self.desk.owner().clone(),
             scope: self.desk.scope.clone(),
             invitation,
-            browser: Some((key, name.unwrap_or_default())),
+            browser: inside.map(|key| (key, name.unwrap_or_default())),
             since: self.began,
             known: self.desk.known(),
             roles: self.desk.roles_digest(),
@@ -425,8 +455,11 @@ impl Session {
                 }
                 Step::Waits(details) => {
                     self.greeted();
-                    let line = Message::new("open.waits").arg(plain(&details.browser));
-                    self.say(vec![line]);
+                    let line = self.guest().map_or_else(
+                        || Message::new("open.waits"),
+                        |guest| Message::new("guest.waits").arg(guest),
+                    );
+                    self.say(vec![line.arg(plain(&details.browser))]);
                 }
                 Step::Opened(key, details) => {
                     self.greeted();
@@ -459,15 +492,31 @@ impl Session {
             .gone
             .take()
             .is_some_and(|gone| now.duration_since(gone) >= BREAK);
+        if !is_back {
+            // The time before belongs to the link.
+            (self.since, self.began, self.older) = (now, crate::now(), Duration::ZERO);
+        }
         if !is_back || was_long {
-            let key = if is_back { "open.back" } else { "open.in" };
-            self.say(vec![Message::new(key).arg(name.clone()).arg(sign.clone())]);
+            let guest = self.guest().map(str::to_owned);
+            let key = match (guest.is_some(), is_back) {
+                (false, false) => "open.in",
+                (false, true) => "open.back",
+                (true, false) => "guest.in",
+                (true, true) => "guest.back",
+            };
+            let line =
+                guest.map_or_else(|| Message::new(key), |guest| Message::new(key).arg(guest));
+            self.say(vec![line.arg(name.clone()).arg(sign.clone())]);
         }
         self.browser = Some(Browser {
             name,
             sign,
             is_here: true,
         });
+    }
+
+    fn guest(&self) -> Option<&str> {
+        self.desk.owner().guest.as_ref().map(|guest| &*guest.name)
     }
 
     fn say(&self, lines: Vec<Message>) {
@@ -562,7 +611,10 @@ impl Session {
             .collect();
         all.push(Do::Send(FromHost::End.write()));
         all.push(Do::End(over));
-        if let Some(message) = over.message() {
+        let message = self
+            .guest()
+            .map_or_else(|| over.message(), |guest| over.of_guest(guest));
+        if let Some(message) = message {
             let tone = if over == Over::WrongCodes {
                 Tone::Error
             } else {
@@ -578,10 +630,12 @@ impl Session {
         let settings = self.shared.settings.get();
         let minutes = |minutes: u32| Duration::from_secs(u64::from(minutes) * 60);
         let is_in = self.browser.is_some();
-        let expires = (
-            self.since + minutes(settings.links.valid_minutes),
-            Over::Expired,
-        );
+        let valid = if self.guest().is_some() {
+            minutes(settings.guests.wait_hours * 60)
+        } else {
+            minutes(settings.links.valid_minutes)
+        };
+        let expires = (self.since + valid.saturating_sub(self.older), Over::Expired);
         let idle = (
             self.used + minutes(settings.sessions.idle_minutes),
             Over::Idle,
@@ -590,10 +644,14 @@ impl Session {
             self.since + minutes(settings.sessions.most_hours * 60).saturating_sub(self.older),
             Over::Long,
         );
-        let left = minutes(settings.sessions.after_leaving_minutes);
-        let left = self.left.map(|since| (since + left, Over::Left));
+        let left_after = minutes(settings.sessions.after_leaving_minutes);
+        // A guest can come while whoever has invited them is away, and wait for them.
+        let left = self.left.filter(|_| is_in || self.guest().is_none());
+        let left = left.map(|since| (since + left_after, Over::Left));
+        let uninvited = self.until.map(|until| (until, Over::Uninvited));
         let first = if is_in { idle } else { expires };
-        [Some(first), Some(long), left].into_iter().flatten()
+        let long = is_in.then_some(long);
+        [Some(first), long, left, uninvited].into_iter().flatten()
     }
 
     /// When open pages are to be read again, if somebody looks at any.

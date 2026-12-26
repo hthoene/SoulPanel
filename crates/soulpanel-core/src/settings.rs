@@ -85,6 +85,22 @@ impl Rights {
 }
 
 settings! {
+    /// People without an account of the game, whom somebody invites with a role of roles.toml. They
+    /// never may more than whoever has invited them.
+    pub struct Guests {
+        /// Whether anybody can be invited.
+        enabled: bool = true => Switch; mark(locked),
+        /// Invitations at the same time.
+        most: u32 = 20 => Whole(1, 40); mark(locked),
+        /// Days an invitation counts at most, and without a time.
+        valid_days: u32 = 7 => Whole(1, 365); mark(locked),
+        /// Hours the server waits for a guest after an invitation. While it does, it is connected to
+        /// the website. Afterwards /soulpanel guest open makes a new link.
+        wait_hours: u32 = 24 => Whole(1, 168); mark(locked),
+    }
+}
+
+settings! {
     /// The question in the game before something is changed that gives power over the server.
     pub struct Confirm {
         /// Minutes until a question without an answer means no.
@@ -149,6 +165,7 @@ settings! {
         links: Links,
         sessions: Sessions,
         rights: Rights,
+        guests: Guests,
         confirm: Confirm,
         marks: Marks,
         plugins: Plugins,

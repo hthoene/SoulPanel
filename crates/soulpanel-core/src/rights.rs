@@ -374,6 +374,16 @@ impl Reach {
         self.0.iter().all(fits)
     }
 
+    /// The objects of the first limit that keeps somebody from giving all of these to others.
+    /// `None`: nothing does. `wanted` without names: all objects.
+    pub fn lacks(&self, wanted: Option<&[String]>) -> Option<Vec<String>> {
+        let fits_all = |only: &&Vec<String>| {
+            let fits = |name: &String| only.iter().any(|own| own == name || roles::fits(own, name));
+            !wanted.is_some_and(|wanted| wanted.iter().all(fits))
+        };
+        self.0.iter().find(fits_all).cloned()
+    }
+
     /// What both reach.
     #[must_use]
     pub fn and(mut self, other: Self) -> Self {

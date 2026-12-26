@@ -307,3 +307,35 @@ fn everybody_sees_and_ends_their_own_sessions_and_others_only_with_the_right() {
         [(3, Over::Game), (4, Over::Game), (2, Over::Browser)]
     );
 }
+
+#[test]
+fn a_role_is_given_only_by_somebody_who_has_all_of_it() {
+    let scene = carer("gives");
+    let roles = format!(
+        "{CARER}[roles.less]\nrights = ['see.shop.animals']\nonly = {{ 'shop.animals' = ['tom', 'ti*'] }}\n\
+         [roles.all]\nrights = ['see.shop.animals', 'edit.shop']"
+    );
+    scene.only(&["soulpanel.role.carer", "soulpanel.invite"], &roles);
+    let desk = scene.desk_of(owner());
+    let lacks = |role: &str| desk.lacks(scene.shared.roles().get(role).unwrap()).unwrap();
+    assert_eq!((lacks("carer"), lacks("less")), (vec![], vec![]));
+    let edit = "soulpanel.edit.shop.";
+    assert_eq!(
+        lacks("all"),
+        [
+            (format!("{edit}animals"), vec!["t*".to_owned()]),
+            (format!("{edit}prices"), vec![]),
+            (
+                "soulpanel.see.shop.animals".to_owned(),
+                vec!["t*".to_owned()]
+            ),
+        ]
+    );
+    assert_eq!(lacks("admin")[0].0, "soulpanel.approve.shop.animals");
+    // Nobody who is not in the game invites anybody.
+    *scene.town.is_away.lock().unwrap() = true;
+    assert!(
+        desk.lacks(scene.shared.roles().get("less").unwrap())
+            .is_err()
+    );
+}

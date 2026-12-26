@@ -13,6 +13,7 @@ pub const COMMAND: Command = Command::new(&["reload"], "soulpanel.reload", |_, c
         let before = state.shared.settings.get();
         let mut problems = state.shared.settings.reload();
         problems.extend(state.read_roles());
+        problems.extend(state.read_guests());
         state.use_look();
         // Who may do what and where the website is count from the beginning of a session on.
         let now = state.shared.settings.get();

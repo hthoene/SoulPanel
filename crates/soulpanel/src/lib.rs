@@ -99,6 +99,7 @@ impl ConcurrentPlugin for SoulPanelPlugin {
         let _ = own.set(Arc::clone(&state));
         state.use_look();
         kit.log(&state.read_roles());
+        kit.log(&state.read_guests());
         Self::listen(load)?;
         Ok(Self { state })
     }
