@@ -621,15 +621,7 @@ impl Desk {
                 });
                 button.closed = button.closed_by(!info.needs_to_change.is_empty(), missing);
             }
-            let is_open = |(id, button): &(&String, &Button)| {
-                button.closed.is_none() && is_for_chosen(&typed, id)
-            };
-            let pressing = |(id, button): (&String, &Button)| {
-                let all = reach(Verb::See, None);
-                let and = |all: Reach, verb| all.and(reach(verb, Some(id)));
-                button.needs().fold(all, and)
-            };
-            let presses = buttons.iter().filter(is_open).map(pressing).collect();
+            let presses = presses_of(&typed, &buttons, &reach);
             let description = drawn(raw, &all_paths, &fields, &buttons);
             let mark = mark(&settings.marks, &name, info.mark.clone().known());
             let has_power = mark == Mark::Power;
@@ -652,15 +644,10 @@ impl Desk {
                     }
                 }
             }
-            let changing = [Verb::Edit, Verb::Remove].into_iter();
-            let changing = changing.filter(|verb| has(*verb, None) > Grant::No);
-            let changes = common(changing.map(|verb| reach(verb, None)));
-            let (tables, mut columns, mut order) = tables_of(&typed);
-            let is_hidden = |column: &Column| !fields.contains_key(&column.path);
-            let mut searched = columns.iter().filter(|column| column.search);
-            let hides_searched = searched.any(is_hidden);
-            columns.retain(|column| !is_hidden(column));
-            order.retain(|path| fields.contains_key(path));
+            let mut changing = vec![Verb::Edit, Verb::Remove];
+            changing.retain(|verb| has(*verb, None) > Grant::No);
+            let changes = common(changing.into_iter().map(|verb| reach(verb, None)));
+            let (tables, columns, order, hides_searched) = seen_tables(&typed, &fields);
             Ok(View {
                 proposed: proposed_of(&typed, raw, &can),
                 said: typed,
@@ -1348,6 +1335,35 @@ impl Desk {
         }
         data!({ "hits": hits })
     }
+}
+
+/// The objects each button for chosen ones can be pressed for.
+fn presses_of(
+    page: &PageText,
+    buttons: &BTreeMap<String, Button>,
+    reach: &dyn Fn(Verb, Option<&str>) -> Reach,
+) -> Vec<Reach> {
+    let is_open =
+        |(id, button): &(&String, &Button)| button.closed.is_none() && is_for_chosen(page, id);
+    let pressing = |(id, button): (&String, &Button)| {
+        let and = |all: Reach, verb| all.and(reach(verb, Some(id)));
+        button.needs().fold(reach(Verb::See, None), and)
+    };
+    buttons.iter().filter(is_open).map(pressing).collect()
+}
+
+/// The tables of a page with the columns and the order somebody sees, and whether a column that is
+/// searched is hidden from them.
+fn seen_tables(
+    page: &PageText,
+    fields: &BTreeMap<String, Field>,
+) -> (Vec<String>, Vec<Column>, Vec<String>, bool) {
+    let (tables, mut columns, mut order) = tables_of(page);
+    let is_hidden = |column: &Column| !fields.contains_key(&column.path);
+    let hides_searched = columns.iter().any(|one| one.search && is_hidden(one));
+    columns.retain(|column| !is_hidden(column));
+    order.retain(|path| fields.contains_key(path));
+    (tables, columns, order, hides_searched)
 }
 
 /// What they may change. Where they are limited in two ways, the page says no more than one of them.

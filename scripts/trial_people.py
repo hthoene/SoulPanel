@@ -272,7 +272,7 @@ class People(Safety):
         answer = page.saves(change(72, page.values()["price"]["version"], "price"))
         self.check("nothing while the inviter is away", answer.get("refused") == "offline" and "Mia" in answer["text"], answer)
         self.mia = mia = self.joins("Mia")
-        self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "Stranger")
+        self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "A browser on another system")
         self.hears("only the inviter opens it again", tom.types("soulpanel guest open Lena", "."), "no guest Lena")
         link = self.invites("soulpanel guest open Lena")
         self.check("a new link ends the old session", page.end() == "game", page.lines[-2:])
@@ -548,7 +548,7 @@ class People(Safety):
         found = hers.asks("list", block="all", **{"from": 0}, count=5, **place)
         seen = {row[0]: row[3]["version"] for row in found["rows"][:3]}
         names = list(seen)
-        weighs = lambda: [self.file()["animals"][name]["weight"] for name in names]
+        weighs = lambda: [self.animals()[name]["weight"] for name in names]
         before = weighs()
         presses = lambda objects: hers.answer(hers.sends(save() | {"ask": "do", "button": "feed", "objects": objects} | place))
         chosen = [{"object": name, "version": version} for name, version in seen.items()]

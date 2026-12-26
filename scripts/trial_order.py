@@ -230,6 +230,8 @@ class Order(Safety):
         self.fill()
         self.table()
         self.reload()
+        # The groups have their ids as titles until the names of the categories are there.
+        self.browser.order(until="[...document.querySelectorAll('.sp-group-row th')].some((one) => one.firstChild.textContent === 'Ores')")
 
     def moved(self, item, category, place):
         """Another plugin moves something."""
