@@ -1,4 +1,4 @@
-//! A player for tests: `player <port> <name>`. Types each line of stdin as a command and prints
+//! A player for tests: `player <port> <name> [language]`. Types each line of stdin as a command and prints
 //! what the server says, as `chat <JSON>`. The end of stdin lets the player leave.
 
 use std::error::Error;
@@ -8,6 +8,7 @@ use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
 
 use soulshale_protocol::client::{ClientError, TestClient};
+use soulshale_protocol::packets::common::ClientInfo;
 use soulshale_protocol::packets::handshake::Intent;
 use soulshale_protocol::packets::play::serverbound as to;
 use soulshale_protocol::sets::ClientboundPlay as From;
@@ -17,9 +18,9 @@ const PATIENCE: Duration = Duration::from_millis(5);
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
-    let (port, name) = (arguments.next(), arguments.next());
+    let (port, name, language) = (arguments.next(), arguments.next(), arguments.next());
     let (Some(port), Some(name)) = (port, name) else {
-        return Err("usage: player <port> <name>".into());
+        return Err("usage: player <port> <name> [language]".into());
     };
     let port: u16 = port.parse()?;
     let stream = TcpStream::connect(("127.0.0.1", port))?;
@@ -29,6 +30,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     client.login(&name, None)?;
     client.configure()?;
     client.stream_mut().set_read_timeout(Some(PATIENCE))?;
+    if let Some(language) = language {
+        client.send(&to::ClientInformation(ClientInfo {
+            language: language.as_str().into(),
+            ..ClientInfo::default()
+        }))?;
+    }
     let (typed, lines) = channel();
     std::thread::spawn(move || {
         let lines = std::io::stdin().lock().lines();

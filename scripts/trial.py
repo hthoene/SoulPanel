@@ -111,8 +111,8 @@ def plain(component):
 class Player(Program):
     """Somebody in the game."""
 
-    def __init__(self, server, name):
-        super().__init__(PLAYER, str(server.port), name)
+    def __init__(self, server, name, *language):
+        super().__init__(PLAYER, str(server.port), name, *language)
         self.name, self.typed, self.since = name, 0, time.monotonic()
         if not self.wait_for(lambda line: line == "ready"):
             sys.exit(f"{name} does not get into the game: {self.lines}")

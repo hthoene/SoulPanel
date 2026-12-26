@@ -384,10 +384,10 @@ impl Judged {
         if let Some(object) = &change.object {
             whole = format!("{whole} · {}", exactly(object));
         }
-        let ask = |key: &'static str, what: String| {
+        let ask = |key: &'static str, what: Message| {
             Message::new(key)
                 .arg(whole.clone())
-                .arg(Message::text(what).tone(Tone::Value))
+                .arg(what.tone(Tone::Value))
         };
         let verb = [
             ("make", change.make.is_some()),
@@ -405,7 +405,7 @@ impl Judged {
                 } else {
                     "ask.remove"
                 };
-                self.asks.push(ask(key, object));
+                self.asks.push(ask(key, Message::text(object)));
             }
         }
         for (path, new) in touched(change) {
@@ -441,8 +441,21 @@ impl Judged {
             if field.has_power() {
                 // All of it: whoever agrees has to see the end, too.
                 let whole = |new: Option<&Data>| asked(new).unwrap_or_else(|| shown(new));
-                self.asks
-                    .push(ask("ask.value", format!("{title}{}", in_words(&whole))));
+                let what = if field.is_secret() {
+                    Message::new("ask.secret").arg(title.clone())
+                } else if is_part(&change.add) || is_part(&change.take) {
+                    Message::text(format!("{title}{}", in_words(&whole)))
+                } else if change.make.is_some() {
+                    let new = in_language(new.as_ref(), &whole);
+                    Message::new("ask.first").arg(title.clone()).arg(new)
+                } else {
+                    let old = now.get(path).and_then(|now| now.value.as_ref());
+                    Message::new("ask.change")
+                        .arg(title.clone())
+                        .arg(in_language(old, &shown))
+                        .arg(in_language(new.as_ref(), &whole))
+                };
+                self.asks.push(ask("ask.value", what));
             }
             let what = Words {
                 how: in_words(&shown),
@@ -452,5 +465,15 @@ impl Judged {
                 self.lines.push(what);
             }
         }
+    }
+}
+
+/// A value for the question in the game: what is a word of ours is said in the language of the player.
+fn in_language(value: Option<&Data>, words: &dyn Fn(Option<&Data>) -> String) -> Message {
+    match value {
+        None | Some(Data::Null) => Message::new("ask.not-set"),
+        Some(Data::Bool(true)) => Message::new("ask.on"),
+        Some(Data::Bool(false)) => Message::new("ask.off"),
+        _ => Message::text(words(value)),
     }
 }
