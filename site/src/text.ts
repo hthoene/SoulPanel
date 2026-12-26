@@ -50,7 +50,7 @@ export function number(value: number | bigint, options?: Intl.NumberFormatOption
 /** They turn the letters round that follow, also those of the sentence around them. */
 const TURNING = /[\u202a-\u202e\u2066-\u2069]/g;
 
-const said = (part: string | number | undefined) =>
+export const said = (part: string | number | undefined) =>
   typeof part === 'number' ? number(part) : (part ?? '').replace(TURNING, '\ufffd');
 
 const filled = (text: string, parts: Parts): string =>
@@ -99,4 +99,4 @@ export function rich(
 
 /** Things joined as the language does it: "a, b and c". */
 export const listed = (all: readonly string[]): string =>
-  new Intl.ListFormat(language.locale, { type: 'conjunction' }).format(all);
+  new Intl.ListFormat(language.locale, { type: 'conjunction' }).format(all.map(said));

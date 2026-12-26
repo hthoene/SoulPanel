@@ -15,7 +15,7 @@ import { readItem } from '../src/read/page.ts';
 import { moment, onTimeline } from '../src/screens/moment.ts';
 import { Change } from '../src/screens/told-change.tsx';
 import { Session } from '../src/session.ts';
-import { t } from '../src/text.ts';
+import { listed, t } from '../src/text.ts';
 import { transfersOf } from '../src/transfers.ts';
 import { ago } from '../src/values.ts';
 import { makeBrowserKey } from '../src/wire/exchange.ts';
@@ -160,6 +160,7 @@ test('whoever_decides_sees_all_of_a_value', () => {
 
 test('a_foreign_text_does_not_turn_the_sentence_around_it', () => {
   assert.equal(t('Delete {title}?', { title: 'a\u202eb' }), 'Delete a\ufffdb?');
+  assert.equal(listed(['a\u202eb', 'c']), 'a\ufffdb and c');
 });
 
 test('an_address_looks_like_where_it_leads', () => {
