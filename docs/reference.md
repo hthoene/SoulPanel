@@ -316,6 +316,7 @@ Taking changes back with /soulpanel undo, or in the browser. The old values are 
 | Setting | Default | What it does |
 |---|---|---|
 | `prefix` | `"SoulPanel"` | The name in front of messages to players; its colours are in the section "colors". Or a whole beginning with colours of its own, such as "\<gold>Name\</gold> \<gray>:". "": none. |
+| `default-language` | `"en_us"` | What players read whose own language has no texts, as its file is called: "de". |
 | `saves` | `true` | Whether the game says in one line what was saved in the browser. |
 
 ### `[colors]`
