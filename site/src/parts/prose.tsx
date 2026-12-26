@@ -66,7 +66,9 @@ function inline(text: string): ReactNode[] {
         outside === undefined ? (
           <Fragment key={end}>
             {whole}
-            <Unopened address={address ?? ''} />
+            {whyUnopened(address ?? '') && (
+              <span className="sp-help"> ({whyUnopened(address ?? '')})</span>
+            )}
           </Fragment>
         ) : (
           <Outside key={end} address={outside}>
@@ -95,14 +97,9 @@ export function outsideOf(text: string): string | undefined {
 }
 
 /** Why an address that looks like one is only text. Of other kinds nothing has to be said. */
-export function Unopened({ address }: { readonly address: string }) {
-  if (!/^https?:/i.test(address) || !URL.canParse(address)) return null;
-  return (
-    <span className="sp-help">
-      {' '}
-      {t('This address is not opened, because it hides where it leads.')}
-    </span>
-  );
+export function whyUnopened(address: string): string | undefined {
+  if (!/^https?:/i.test(address) || !URL.canParse(address)) return undefined;
+  return t('This address is not opened, because it hides where it leads.');
 }
 
 /** Leads away from the panel, so the whole address is there before anybody presses it. */

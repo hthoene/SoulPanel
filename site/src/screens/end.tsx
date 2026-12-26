@@ -129,6 +129,7 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
         </section>
       ) : (
         wasOpen &&
+        reason !== 'unconfirmed' &&
         !isUnanswered &&
         !open.length && (
           <p className="sp-help">{t('Nothing is left open here. You can close this page.')}</p>
