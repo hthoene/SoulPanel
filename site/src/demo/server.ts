@@ -42,6 +42,7 @@ import {
   fieldsOfWorlds,
   GROUP_COLUMNS,
   type Start as Made,
+  slug,
   startsOf,
   WORLD_COLUMNS,
   Worlds,
@@ -424,7 +425,8 @@ export class MadeUpServer {
   }
 
   #stalls() {
-    return this.on.has('empty') ? [] : stalls.filter(({ id }) => !this.#data.gone.includes(id));
+    const all = [...stalls, ...(this.#data.made.stalls ?? [])];
+    return this.on.has('empty') ? [] : all.filter(({ id }) => !this.#data.gone.includes(id));
   }
 
   /** As people have put them: by street, and there by their number. */
@@ -432,7 +434,12 @@ export class MadeUpServer {
     const rows = this.#stalls().map(({ id, name }) => {
       const own = this.#data.values[keyOf({ ...STALLS, object: id })] ?? {};
       const cells = STALL_COLUMNS.map((path) => [path, own[path]?.value ?? null] as const);
-      return { id, cells: { name, ...Object.fromEntries(cells) } };
+      return {
+        id,
+        cells: { name, ...Object.fromEntries(cells) },
+        versions: Object.fromEntries(cells.map(([path, value]) => [path, versionOf(value)])),
+        version: this.#versionOf({ ...STALLS, object: id }),
+      };
     });
     const places = new Map<Cbor, number>(
       ['food', 'tools', 'blocks', 'rare', 'seasonal'].map((street, index) => [street, index]),
@@ -593,7 +600,9 @@ export class MadeUpServer {
       ...head,
       hash,
       ...(at(question, 'have') !== hash && { description }),
-      can: this.on.has('look') ? [] : ['change', 'make', 'remove'],
+      can: this.on.has('look')
+        ? []
+        : ['change', 'remove', ...(MAKING.has(place.page) ? ['make'] : [])],
     };
     if (region) {
       const around = { value: regionPlace(region, this.#regions()), version: 'place' };
@@ -680,6 +689,9 @@ export class MadeUpServer {
       );
       return {
         id: region.id,
+        lists: { owners: texts(values.owners?.value) },
+        versions: { priority: versionOf(values.priority?.value ?? null) },
+        version: this.#versionOf({ ...REGIONS, object: region.id }),
         cells: {
           name: region.name,
           world: region.world,
@@ -707,10 +719,11 @@ export class MadeUpServer {
     const search = (text(question, 'search') ?? '').trim().toLowerCase();
     const where = Object.entries(map(question, 'where') ?? {});
     const found = all.filter(
-      ({ cells }) =>
+      ({ cells, lists }) =>
         `${textOf(cells.name)} ${textOf(cells.owners ?? cells.owner)}`
           .toLowerCase()
-          .includes(search) && where.every(([path, value]) => cells[path] === value),
+          .includes(search) &&
+        where.every(([path, value]) => fits(lists?.[path] ?? cells[path] ?? null, value)),
     );
     const order = new Intl.Collator('en').compare;
     // The last one first, since what is equal keeps its order.
@@ -726,7 +739,7 @@ export class MadeUpServer {
     const from = Math.max(0, number(question, 'from') ?? 0);
     const count = Math.min(250, Math.max(1, number(question, 'count') ?? 25));
     return {
-      ...tableOf(found.slice(from, from + count), columns, page === 'stalls'),
+      ...tableOf(found.slice(from, from + count), columns),
       total: found.length,
       all: all.length,
       more: from + count < found.length,
@@ -840,7 +853,18 @@ export class MadeUpServer {
     if (next === 'slow') await wait(4000);
 
     const byPlugin = Map.groupBy(
-      changes.map((change, index) => ({ change, index, place: readPlace(change) })),
+      changes.map((change, index) => {
+        const place = readPlace(change);
+        const sent = place.object;
+        // The owner gives a new stall an id made of its name.
+        const isStall = place.page === STALLS.page && map(change, 'make') !== undefined;
+        return {
+          change,
+          index,
+          sent,
+          place: isStall ? { ...place, object: slug(sent ?? '') } : place,
+        };
+      }),
       ({ place }) => place.plugin,
     );
     const checked = [...byPlugin].map(([plugin, own]) => ({ plugin, own, no: this.#check(own) }));
@@ -893,11 +917,14 @@ export class MadeUpServer {
       step('in-force', plugin);
       await wait(this.delay ? 650 : 0);
       const full = 'The disk of your server is full. The plugin goes on trying.';
-      plugins.push(
-        next === 'disk-full'
-          ? { plugin, result: 'in-force', text: full }
-          : { plugin, result: 'saved' },
+      const made = own.flatMap(({ index, place, sent }) =>
+        place.object === sent ? [] : [{ change: index, object: place.object ?? '' }],
       );
+      plugins.push({
+        plugin,
+        ...(next === 'disk-full' ? { result: 'in-force', text: full } : { result: 'saved' }),
+        ...(made.length > 0 && { made }),
+      });
     }
     return { plugins };
   }
@@ -924,6 +951,9 @@ export class MadeUpServer {
         }
         const no = this.#judge(place, path, value);
         if (no) wrong.push({ change: index, path, text: no });
+      }
+      if (map(change, 'make') && this.#stalls().some(({ id }) => id === place.object)) {
+        wrong.push({ change: index, text: 'There is a stall with this name already.' });
       }
       const order = this.#order();
       const moving = map(change, 'move');
@@ -971,7 +1001,7 @@ export class MadeUpServer {
     };
     let count = 0;
     let isListed = false;
-    for (const { change, place } of own) {
+    for (const { change, place, sent } of own) {
       const { object = '' } = place;
       const values = this.#data.values[keyOf(place)] ?? {};
       for (const [path, { value }] of Object.entries(newValues(change))) {
@@ -997,7 +1027,15 @@ export class MadeUpServer {
         count++;
       }
       const making = map(change, 'make');
-      if (making) {
+      if (making && place.page === STALLS.page) {
+        this.#data.gone = this.#data.gone.filter((id) => id !== object);
+        const made = this.#data.made.stalls ?? [];
+        this.#data.made.stalls = [...made, { id: object, name: sent ?? object }];
+        const start = { street: 'food', place: this.#stalls().length * 10, rent: 5, area: null };
+        for (const [path, value] of Object.entries({ ...start, ...making })) {
+          this.#write(place, path, { value, by });
+        }
+      } else if (making) {
         const title = knownItems.find(({ value }) => value === object)?.label ?? object;
         const colour = '#a7a7a7';
         this.#data.items.push({ id: object, title, help: `minecraft:${object}`, colour });
@@ -1045,8 +1083,33 @@ export class MadeUpServer {
   }
 }
 
-type Step = { readonly change: Fields; readonly index: number; readonly place: Place };
-type TableRow = { readonly id: string; readonly cells: Readonly<Record<string, Cbor>> };
+type Step = {
+  readonly change: Fields;
+  readonly index: number;
+  readonly place: Place;
+  /** What the object was called in the message. */
+  readonly sent: string | undefined;
+};
+type TableRow = {
+  readonly id: string;
+  readonly cells: Readonly<Record<string, Cbor>>;
+  /** Only those of what can be edited in the row. */
+  readonly versions?: Readonly<Record<string, string>>;
+  readonly version?: string;
+  /** What is in a value whose cell only shows it as text. */
+  readonly lists?: Readonly<Record<string, readonly string[]>>;
+};
+
+/** The pages on which the site makes new objects by itself. */
+const MAKING: ReadonlySet<string> = new Set([ITEMS.page, STALLS.page]);
+
+/** One of the entries, a number between two, or just the same. */
+function fits(value: Cbor | readonly string[], wanted: Cbor): boolean {
+  if (Array.isArray(value)) return value.includes(wanted);
+  if (!isFields(wanted)) return value === wanted;
+  const [from = -Infinity, to = Infinity] = [number(wanted, 'from'), number(wanted, 'to')];
+  return typeof value === 'number' && value >= from && value <= to;
+}
 
 const REGION_COLUMNS = ['world', 'owners', 'size', 'flags', 'priority'];
 /** With what the order is made of. */
@@ -1058,17 +1121,13 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ...regions.map(({ id, name }) => [id, name] as const),
 ]);
 
-const tableOf = (
-  rows: readonly TableRow[],
-  paths: readonly string[],
-  isEdited = false,
-): Fields => ({
+const tableOf = (rows: readonly TableRow[], paths: readonly string[]): Fields => ({
   paths,
-  rows: rows.map(({ id, cells }) => [
+  rows: rows.map(({ id, cells, versions, version }) => [
     id,
     textOf(cells.name),
     paths.map((path) => cells[path] ?? null),
-    given({ versions: isEdited ? paths.map((path) => versionOf(cells[path] ?? null)) : undefined }),
+    given({ versions: versions && paths.map((path) => versions[path] ?? null), version }),
   ]),
 });
 

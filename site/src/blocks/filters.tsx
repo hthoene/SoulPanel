@@ -4,6 +4,7 @@ import { FormField } from '@slop2gether/react/form-field';
 import { NumberField } from '@slop2gether/react/number-field';
 import { Popover } from '@slop2gether/react/popover';
 import { Select } from '@slop2gether/react/select';
+import { useCallback } from 'react';
 import { useOptions } from '../fields/use-options.ts';
 import { show } from '../fields/register.ts';
 import type { Field, Option, Place, Value } from '../protocol.ts';
@@ -115,7 +116,13 @@ function Asked({
   readonly said: string;
   readonly name: string | undefined;
 }) {
-  const { load, option } = useOptions(place, field, () => undefined);
+  const { load: ask, option } = useOptions(place, field, () => undefined);
+  // Below the box a help text would push it out of its line.
+  const load = useCallback(
+    async (typed: string, signal: AbortSignal) =>
+      (await ask(typed, signal)).map(({ value, label }) => ({ value, label })),
+    [ask],
+  );
   return (
     <Combobox
       className="sp-filter"

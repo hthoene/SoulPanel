@@ -96,7 +96,7 @@ type Order = {
 
 const seconds = () => Date.now() / 1000;
 const HOUR = 3600;
-const slug = (name: string) =>
+export const slug = (name: string) =>
   name
     .trim()
     .toLowerCase()

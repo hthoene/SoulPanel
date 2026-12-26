@@ -95,7 +95,9 @@ function readEdited(
       const field = fields.get(column.path);
       // Those that make up an order are changed by moving.
       const isPlace = column.path === order?.path || column.path === order?.within;
-      return edit && !isPlace && isOpen(field) ? [[column.path, field] as const] : [];
+      if (!edit || isPlace || !isOpen(field)) return [];
+      // The heading has the unit, so that a narrow row has room for the value.
+      return [[column.path, 'unit' in field ? { ...field, unit: undefined } : field] as const];
     }),
   );
 }
@@ -696,6 +698,7 @@ function Head({
       onSortClear={() => onSort(others())}
     >
       {title}
+      {unit && ` (${unit})`}
       {own && sorts.length > 1 && (
         <span className="sp-sort-place">
           <span className="sp-hidden">{t(', number')} </span>

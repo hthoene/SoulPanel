@@ -63,7 +63,7 @@ export function Part({ field, place, value, names, set, tell, fault, bare, id }:
     set,
     now: undefined,
     id: id ?? newId,
-    ...((tell || fault !== undefined) && { 'aria-invalid': true }),
+    ...((error !== undefined || (tell && MADE.has(field.kind))) && { 'aria-invalid': true }),
   };
   if (!Control) {
     return (

@@ -53,7 +53,7 @@ Times (`at`) are seconds since 1970.
 | `object?` | `{title, help?}` of the object |
 | `version?` | of the whole object; its removal names it |
 
-**A description** is `{blocks, object?: [blocks], removal?, making?: {title?, help?, options?}, gone?: {path: why}}`. `making` says what the name of a new object is called and may be; `options` is the path whose proposals are such names. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means.
+**A description** is `{blocks, object?: [blocks], removal?, making?: {title?, help?, options?}, gone?: {path: why}}`. `making` says what the name of a new object is called and may be; `options` is the path whose proposals are such names. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means. The site asks for the name of a new object, for each value that is not `optional` and has no default, and for an `area`; it is made at once, and its page follows.
 
 **In `blocks`** stand fields and other blocks. What has a `path` is a field.
 
@@ -125,7 +125,7 @@ A **choice** is `{value, title?, help?}`. Up to four with a `help` stand below e
 |---|---|
 | `section` | `blocks` |
 | `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
-| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column; only `word` and `yes-no` can be chosen. `narrow`: the column stays on a narrow screen. `edit` is not used yet. For `order` see below |
+| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column: `word` and `yes-no` are chosen, numbers are asked for as `{from?, to?}`, and what has `options` is searched for, of a list one entry. `narrow`: the column stays on a narrow screen. `edit`: the value can be changed in its row, also of several objects at once, if its field in `object` can be changed and the cell comes with its version. For `order` see below |
 | `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
 | `tabs` | `blocks`, each of them behind a tab with its `title`. A tab with unsaved changes has a mark |
 | `columns` | `blocks`, up to three beside each other where there is room; `weights?: [number]` |
