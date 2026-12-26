@@ -189,6 +189,45 @@
   }
 }
 
+/* A few letters look lost in a long box. All begin at the same edge. */
+.sp-field[data-size='short'] .s2g-setting-row-control > * {
+  max-inline-size: 8rem;
+
+  &:is(.s2g-number-field, .sp-number, .sp-inherited) {
+    max-inline-size: 12rem;
+  }
+}
+
+/* Two beside each other, and below each other where there is no room for that. */
+.sp-halves {
+  --_inset: var(--s2g-card-padding, var(--s2g-space-4));
+
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 18rem), 40%), 1fr));
+  margin-inline: calc(-1 * var(--_inset));
+
+  & > .sp-field {
+    margin-inline: 0;
+
+    /* The last one without another one beside it. */
+    &:nth-child(odd):last-child {
+      grid-column: 1 / -1;
+    }
+
+    /* What is said about one of them does not move the control of the other. */
+    & > .s2g-setting-row {
+      align-content: start;
+    }
+  }
+
+  .sp-fields:last-child > &:last-child {
+    margin-block-end: calc(-1 * var(--_inset));
+    overflow: clip;
+    border-end-start-radius: var(--s2g-radius-md);
+    border-end-end-radius: var(--s2g-radius-md);
+  }
+}
+
 /* Too narrow for two columns. */
 @container (inline-size < 32rem) {
   /* There is room for a switch beside its title. */
@@ -218,7 +257,7 @@
     min-block-size: 0;
   }
 
-  .sp-locked {
+  .sp-field .sp-locked {
     justify-content: flex-start;
   }
 }

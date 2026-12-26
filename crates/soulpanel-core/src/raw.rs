@@ -234,6 +234,17 @@ pub fn tables_of(page: &PageText) -> (Vec<String>, Vec<Column>, Vec<String>) {
     all
 }
 
+/// Whether a button is for several objects chosen in a table.
+pub fn is_for_chosen(page: &PageText, id: &str) -> bool {
+    let mut is_so = false;
+    for block in &page.blocks {
+        find_tables(block, 0, &mut |table| {
+            is_so |= table.buttons().iter().any(|button| button.id() == id);
+        });
+    }
+    is_so
+}
+
 /// The values the tables of a page can be filtered by, and the one with the names of new objects.
 pub fn proposed_of(page: &PageText, raw: &Data, can: &[&str]) -> BTreeSet<String> {
     let mut all = BTreeSet::new();

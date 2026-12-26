@@ -1,6 +1,7 @@
 import type { Cbor } from '../wire/cbor.ts';
 import { type Described, field, type Sketch } from './describe.ts';
 import { fileBlocks } from './files.ts';
+import { given } from '../read/parts.ts';
 import { words } from './pages.ts';
 
 /** A market whose stalls stand in an order people give, each with its area. */
@@ -114,6 +115,24 @@ export const stallsPage = (missing?: string): Described => ({
         ],
         filters: ['street', 'rent'],
         order: { path: 'place', within: 'street' },
+        chosen: [
+          given({
+            kind: 'button',
+            id: 'collect',
+            title: 'Collect rent',
+            help: 'Takes the rent of today from whoever has the stall.',
+            mark: 'normal',
+            missing: missing && 'soulpanel.do.shop.stalls.collect',
+          }),
+          given({
+            kind: 'button',
+            id: 'repair',
+            title: 'Repair',
+            help: 'Builds each stall again as it was. This takes a while.',
+            mark: 'careful',
+            missing: missing && 'soulpanel.do.shop.stalls.repair',
+          }),
+        ],
       },
       fileBlocks(missing),
     ],

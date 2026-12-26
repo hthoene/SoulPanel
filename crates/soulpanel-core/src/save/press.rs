@@ -2,20 +2,22 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use soulkit::message::{Message, Tone};
-use soulkit_api::panel::{Block, Change, End, Mark, Order, Outcome, Press, Pressed, Progress};
+use soulkit_api::panel::{
+    Block, CHOSEN, Change, Chosen, Each, End, Mark, Order, Outcome, Press, Pressed, Progress,
+};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
-use soulkit_api::{Fault, Reason, Refused, Value as _};
+use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
 
 use super::agree::Wish;
 use super::apply::{APPLYING, NOT_CERTAIN};
 use super::judge::{Seen, asked_by};
-use super::{CHECKING, Job, Part, at};
+use super::{CHECKING, Job, Part, at, chosen};
 use crate::data::{
     Answer, MOST_ASKED, Place, asked, exactly, field, fields, hidden, map, plain, short, shown,
     text,
@@ -23,8 +25,8 @@ use crate::data::{
 use crate::desk::{Desk, Owner};
 use crate::disk::{Care, Open};
 use crate::files::{Moving, Way};
-use crate::pages::{Closed, View, of_place};
-use crate::raw::{Button, blocks_for, rank};
+use crate::pages::{Closed, Described, View, of_place};
+use crate::raw::{Button, blocks_for, is_for_chosen, rank};
 use crate::rights::{For, Grant, Verb};
 
 /// Work of all people that is remembered. The oldest that is over goes first.
@@ -79,6 +81,8 @@ struct Said {
     names: String,
     /// The file whose preview was agreed to.
     file: Option<Moving>,
+    /// The objects it is done to, of a button for several.
+    chosen: Option<Vec<Chosen>>,
 }
 
 impl Desk {
@@ -87,6 +91,7 @@ impl Desk {
         let place = Place::read(question)?;
         let name = text(question, "button").ok_or_else(hidden)?;
         let typed = map(question, "values").cloned().unwrap_or_default();
+        let wanted = chosen::read(question, &place)?;
         // Whether there is anything at all comes first.
         self.sees(&place, For::Changing)?;
         self.work(job.id, "checking", None);
@@ -117,6 +122,10 @@ impl Desk {
         let file = file.transpose()?;
         let (button, fields) = self.may_press(&view, name, file.as_ref())?;
         verify(&fields, &typed)?;
+        if is_for_chosen(&view.said, name) != wanted.is_some() {
+            let text = "This does not say which objects are meant, or it is not for several.";
+            return Err(Refused::new(Reason::Invalid, text));
+        }
         let step = question.field("step");
         if step.is_some_and(|step| *step != Data::Null) {
             // The interface cannot ask a plugin about one step, and with all of it, it would be done.
@@ -129,10 +138,48 @@ impl Desk {
         if let Some(file) = file {
             said.add(file)?;
         }
-        if rank(&button.mark) == rank(&Mark::Power) {
+        let has_power = rank(&button.mark) == rank(&Mark::Power);
+        let Some(wanted) = wanted else {
+            if has_power {
+                self.agree_to_press(job, &place, &seen, name, &said)?;
+            }
+            return self.send(job, (&place, &part), &seen, name, &typed, &said);
+        };
+        let can = |known: &Arc<Described>| known.said.can.iter().any(|can| can == CHOSEN);
+        if !seen.known().is_some_and(can) {
+            let text = "This plugin cannot do it to several objects at once.";
+            return Err(Refused::new(Reason::NotUnderstood, text));
+        }
+        // What this person may not do to one is no reason to leave the others.
+        let refusals = self.closed_for(&place, &button, &wanted)?;
+        let is_open = |one: &&Chosen| !refusals.contains_key(&one.object);
+        let open: Vec<_> = wanted.iter().filter(is_open).cloned().collect();
+        if open.is_empty() {
+            let ends = chosen::ends(&wanted, &refusals, Vec::new());
+            return Ok(data!({ "done": data!({ "objects": ends.into_data() }) }));
+        }
+        said.name(&open, has_power)?;
+        let part = chosen::part(&place, &open);
+        said.chosen = Some(open);
+        if has_power {
             self.agree_to_press(job, &place, &seen, name, &said)?;
         }
-        self.send(job, &part, &seen, name, &typed, &said)
+        let mut answer = self.send(job, (&place, &part), &seen, name, &typed, &said)?;
+        let Data::Fields(all) = &mut answer else {
+            return Ok(answer);
+        };
+        if let Some(Data::Fields(done)) = all.get_mut("done") {
+            let said = done.get("objects");
+            let said = said.and_then(|all| Vec::<Each>::read(all, Unknown::Skipped).ok());
+            let ends = chosen::ends(&wanted, &refusals, said.unwrap_or_default());
+            done.insert("objects".to_owned(), ends.into_data());
+        } else {
+            // It goes on, and its end tells of the others.
+            let mut ends = chosen::ends(&wanted, &refusals, Vec::new());
+            ends.retain(|one| refusals.contains_key(&one.object));
+            all.insert("objects".to_owned(), ends.into_data());
+        }
+        Ok(answer)
     }
 
     /// The page as this person has it at this moment.
@@ -226,30 +273,40 @@ impl Desk {
         said: &Said,
     ) -> Answer<()> {
         let file = said.file.as_ref();
-        let may = |desk: &Self| {
-            let view = desk.pressed_view(place, seen);
-            let pressed = view.and_then(|view| desk.may_press(&view, name, file));
-            pressed.is_ok()
+        let may = |desk: &Self| -> Answer<()> {
+            let (button, _) = desk.may_press(&desk.pressed_view(place, seen)?, name, file)?;
+            let chosen = said.chosen.as_deref().unwrap_or_default();
+            let closed = desk.closed_for(place, &button, chosen)?;
+            closed.into_values().next().map_or(Ok(()), Err)
         };
-        let approves =
-            |desk: &Self| desk.grants(Verb::Approve, place, None, For::Changing) == Ok(Grant::Yes);
+        let places = said.chosen.as_ref().map_or_else(
+            || vec![place.clone()],
+            |chosen| {
+                let of = |one: &Chosen| Place {
+                    object: Some(one.object.clone()),
+                    ..place.clone()
+                };
+                chosen.iter().map(of).collect()
+            },
+        );
+        let approves = |desk: &Self| {
+            let has = |place| desk.grants(Verb::Approve, place, None, For::Changing);
+            places.iter().all(|place| has(place) == Ok(Grant::Yes))
+        };
         let wish = Wish {
             asks: &said.asks,
-            may: &may,
+            may: &|desk| may(desk).is_ok(),
             approves: &approves,
         };
         let agreed = self.agree_to(job, &wish).map_err(super::No::refused);
         // It may have taken minutes, and rights can be gone since.
-        agreed.and_then(|()| {
-            self.may_press(&self.pressed_view(place, seen)?, name, file)
-                .map(drop)
-        })
+        agreed.and_then(|()| may(self))
     }
 
     fn send(
         &self,
         job: Job<'_>,
-        part: &Part,
+        (place, part): (&Place, &Part),
         seen: &Seen,
         name: &str,
         typed: &BTreeMap<String, Data>,
@@ -262,8 +319,6 @@ impl Desk {
         {
             return Err(hidden());
         }
-        let (_, change) = part.changes.first().ok_or_else(hidden)?;
-        let place = part.place(change);
         let has_values = self.shared.settings.get().log.values;
         let detail = if has_values {
             &said.detail
@@ -309,14 +364,18 @@ impl Desk {
         let mut press = Press::new(&*order, &*place.page, name);
         press.object.clone_from(&place.object);
         press.values.clone_from(typed);
+        press.objects.clone_from(&said.chosen);
         press.file = said.file.as_ref().map(|file| file.file.clone());
         let ended = self.sent(job, part, seen, &mut press, said);
         let (word, says, why, is_over) = match &ended {
-            Ended::Done(..) => ("saved", "done", String::new(), true),
-            Ended::Unsaved(..) => (
+            Ended::Done(done) | Ended::Unsaved(done) if is_nothing(done) => {
+                ("refused", "done to none of them", why_not(done), true)
+            }
+            Ended::Done(done) => ("saved", "done", why_not(done), true),
+            Ended::Unsaved(done) => (
                 "in-force",
                 "done, not on the disk yet",
-                String::new(),
+                why_not(done),
                 false,
             ),
             Ended::Works(_) => ("unknown", "it is at work on it", String::new(), false),
@@ -372,14 +431,14 @@ impl Desk {
         }
         match ended {
             Ended::Done(pressed) | Ended::Unsaved(pressed) => {
-                let view = self.pressed_view(&place, seen);
-                Ok(data!({ "done": self.shown_end(&place, view.ok().as_ref(), *pressed) }))
+                let view = self.pressed_view(place, seen);
+                Ok(data!({ "done": self.shown_end(place, view.ok().as_ref(), *pressed) }))
             }
             Ended::Works(order) => {
                 self.shared.orders.add(Work {
                     order: order.clone(),
                     owner: self.owner.clone(),
-                    place,
+                    place: place.clone(),
                     title: said.title.clone(),
                     since: crate::now(),
                     progress: Progress::going_on(),
@@ -469,7 +528,12 @@ impl Desk {
     fn shown_end(&self, place: &Place, view: Option<&View>, pressed: Pressed) -> Data {
         let mut all = Vec::new();
         all.extend(pressed.text.map(|text| ("text", text.into())));
-        if let Some(values) = pressed.values {
+        let is_for_one = pressed.objects.is_none();
+        if let Some(each) = pressed.objects {
+            all.push(("objects", self.seen_of(place, each).into_data()));
+        }
+        // Of several objects nobody could say whose values these are.
+        if let Some(values) = pressed.values.filter(|_| is_for_one) {
             let sees = |path: &str| {
                 view.map_or_else(
                     || self.sees_part(place, Some(path), true),
@@ -638,6 +702,41 @@ impl Said {
     }
 }
 
+impl Said {
+    /// The same with the objects it is done to: whoever is asked in the game sees all of them.
+    fn name(&mut self, chosen: &[Chosen], has_power: bool) -> Answer<()> {
+        let names = chosen.iter().map(|one| Data::from(one.object.clone()));
+        let names = asked(Some(&names.collect::<Vec<_>>().into()));
+        if let Some(names) = names {
+            let shown = Message::text(names).tone(Tone::Value);
+            self.asks
+                .push(Message::new("ask.value").arg(self.title.clone()).arg(shown));
+        } else if has_power {
+            let text = "This gives power over the server, and the names of these objects are too long \
+                        to be shown in the game, where you would have to agree to it. Choose fewer.";
+            return Err(Refused::new(Reason::Limit, text));
+        }
+        Ok(())
+    }
+}
+
+/// Whether a button for several objects was done to none.
+fn is_nothing(done: &Pressed) -> bool {
+    let mut each = done.objects.iter().flatten().peekable();
+    each.peek().is_some() && each.all(|one| one.refused.is_some())
+}
+
+/// What a plugin has not done to some of several objects, for the log.
+fn why_not(done: &Pressed) -> String {
+    let each = done.objects.iter().flatten();
+    let one = |one: &Each| {
+        let why = one.refused.as_ref()?.word();
+        Some(format!("{}: {}", exactly(&one.object), plain(why)))
+    };
+    let all: Vec<_> = each.filter_map(one).collect();
+    short(&all.join(", "), super::MOST_DETAIL)
+}
+
 /// How pressing a button has ended.
 enum Ended {
     Done(Box<Pressed>),
@@ -742,5 +841,6 @@ fn said(
         detail: line(&|value| shown(Some(value))),
         names: typed.keys().map(name).collect::<Vec<_>>().join(", "),
         file: None,
+        chosen: None,
     }
 }

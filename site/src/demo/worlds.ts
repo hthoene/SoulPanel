@@ -1,5 +1,5 @@
 import type { Place, Value } from '../protocol.ts';
-import { given, number, text } from '../read/parts.ts';
+import { given, text } from '../read/parts.ts';
 import { textOf } from '../values.ts';
 import type { Cbor } from '../wire/cbor.ts';
 import type { Fields } from '../wire/news.ts';
@@ -90,6 +90,8 @@ type Order = {
   readonly seconds: number;
   readonly place: Place;
   readonly after: () => void;
+  /** What there is to say about it afterwards. */
+  readonly answer?: Fields;
   end?: 'done' | 'refused' | 'part';
   share: number;
 };
@@ -155,7 +157,8 @@ export class Worlds {
     if (page === 'today') return this.#today();
     if (object === undefined) return {};
     if (page === GROUPS) {
-      const limit = number(others, 'limit') ?? this.#around.value(GROUPS, object, 'limit');
+      const isTyped = Object.hasOwn(others, 'limit');
+      const limit = isTyped ? others.limit : this.#around.value(GROUPS, object, 'limit');
       const inside = this.#around
         .all(WORLDS)
         .filter(({ id }) => this.#around.value(WORLDS, id, 'group') === object);
@@ -237,6 +240,7 @@ export class Worlds {
           share: order.share,
           text: `${Math.floor(order.share * order.parts).toLocaleString('en')} of ${order.parts.toLocaleString('en')} ${order.unit}`,
           end: order.end,
+          answer: order.end === 'done' ? order.answer : undefined,
           cancel: order.end ? undefined : true,
         }),
       ),
@@ -253,6 +257,19 @@ export class Worlds {
   #begin(id: string, order: Omit<Order, 'id' | 'since' | 'share'>): Fields {
     this.#orders.unshift({ ...order, id, since: seconds(), share: 0 });
     return { order: id };
+  }
+
+  /** Work at several stalls at once. */
+  repair(id: string, place: Place, objects: readonly Fields[]): Fields {
+    return this.#begin(id, {
+      title: 'Repairing stalls',
+      unit: 'blocks',
+      parts: objects.length * 512,
+      seconds: 5,
+      place,
+      after: () => undefined,
+      answer: { done: { text: 'They look like new.', objects } },
+    });
   }
 
   /** Somebody has pressed a button. `id` is that of the question. */

@@ -1,7 +1,7 @@
 import { Button } from '@slop2gether/react/button';
 import { FormField } from '@slop2gether/react/form-field';
 import { TextField } from '@slop2gether/react/text-field';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { NoAnswer } from '../connection.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
@@ -12,7 +12,7 @@ import { addressOf, go, useRoute } from '../route.ts';
 import type { ButtonBlock } from './button.ts';
 import { FormItems, useForm } from './form.tsx';
 import type { BlockProps } from './kind.ts';
-import { Outcome, usePress } from './pressing.tsx';
+import { Outcome, type Pressing, usePress } from './pressing.tsx';
 
 /** Why something cannot be pressed just now. */
 export function useBarred({ missing }: Pick<ButtonBlock, 'missing'>, needs = 'do-1') {
@@ -88,16 +88,21 @@ export function ButtonView({ block, place, home, where }: BlockProps<ButtonBlock
 }
 
 /** What it needs first: values, a yes, or the name of what will be gone. */
-function Ask({
+export function Ask({
   block,
+  heading,
+  children,
   place,
   pressing: { press, busy, result },
   onDone,
   onClose,
 }: {
   readonly block: ButtonBlock;
+  /** Instead of its title, with something to say about it in front of what is asked. */
+  readonly heading?: string;
+  readonly children?: ReactNode;
   readonly place: Place;
-  readonly pressing: ReturnType<typeof usePress>;
+  readonly pressing: Pick<Pressing, 'press' | 'busy' | 'result'>;
   readonly onDone: () => void;
   readonly onClose: () => void;
 }) {
@@ -132,13 +137,14 @@ function Ask({
 
   return (
     <Modal
-      title={items.length > 0 ? title : t('{title}?', { title })}
+      title={heading ?? (items.length > 0 ? title : t('{title}?', { title }))}
       action={title}
       danger={block.isCareful}
       onClose={onClose}
       onSubmit={() => void send()}
     >
       {help && <p>{help}</p>}
+      {children}
       {question !== undefined && <p className="sp-remark">{question}</p>}
       <FormItems items={items} form={form} />
       {word !== undefined && (

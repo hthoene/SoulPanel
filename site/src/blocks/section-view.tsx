@@ -6,6 +6,7 @@ import { isField, type Item } from '../protocol.ts';
 import { sectionId } from '../parts/section-id.ts';
 import { flag } from '../read/parts.ts';
 import { keyOf } from '../values.ts';
+import { FieldRows, inRuns } from './field-rows.tsx';
 import { Items } from './item.tsx';
 import type { BlockProps } from './kind.ts';
 import type { HoldingBlock } from './layout.ts';
@@ -14,17 +15,6 @@ import { InCard, InChapter } from './shown.tsx';
 
 const isApart = (item: Item): boolean =>
   !isField(item) && blockKinds.get(item.kind)?.apart === true;
-
-/** Fields stand in rows, and what is between them in the same order. */
-function runsOf(items: readonly Item[]): readonly (readonly Item[])[] {
-  const runs: Item[][] = [];
-  for (const item of items) {
-    const last = runs.at(-1);
-    if (last?.[0] && isField(last[0]) && isField(item)) last.push(item);
-    else runs.push([item]);
-  }
-  return runs;
-}
 
 /** It has nothing of its own, and is only the heading of others. */
 export const holdsSections = ({ items }: HoldingBlock): boolean =>
@@ -41,11 +31,9 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
   );
   // What is too large for a card has its own look, and stands below.
   const apart = block.items.filter(isApart);
-  const inside = runsOf(block.items.filter((item) => !isApart(item))).map((run, index) =>
+  const inside = inRuns(block.items.filter((item) => !isApart(item))).map((run, index) =>
     run[0] && isField(run[0]) ? (
-      <div key={index} className="sp-fields">
-        <Items items={run} can={can} {...where} />
-      </div>
+      <FieldRows key={index} fields={run.filter(isField)} can={can} {...where} />
     ) : (
       <Items key={index} items={run} can={can} {...where} />
     ),

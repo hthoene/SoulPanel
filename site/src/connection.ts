@@ -79,9 +79,9 @@ export interface Connection {
   /** Where the person stands in the game, or what they have selected there. Needs `here-1`. */
   here(what: 'position' | 'selection'): Promise<Value>;
   find(text: string, signal: AbortSignal): Promise<readonly Hit[]>;
-  /** Asks for single values anew, which may depend on others. Needs `read-1`. */
+  /** Asks for single values anew. Needs `read-1`, and `read-2` with others as they are typed. */
   read(place: Place, paths: readonly string[], others?: Fields): Promise<Values>;
-  /** Presses a button of a plugin once. Needs `do-1`, as the two after it. */
+  /** Presses a button of a plugin once. Needs `do-1`, as the two after it, and `do-2` for several objects. */
   press(
     place: Place,
     button: string,

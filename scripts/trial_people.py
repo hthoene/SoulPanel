@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | guests | later | buttons | files | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | whitelist | guests | later | asked | buttons | files | several | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
 - loses       a right goes, or comes, while a page is open
+- whitelist   who is out of the game and could not come back
 - guests      somebody without an account of the game, whoever has invited them, and how that ends
 - later       proposals, a question to somebody else, taking a change back, and the log
+- asked       what the question shows of letters nobody sees, and the console as the one who agrees
 - buttons     what a button does, work that goes on for longer, and who may do and see that
 - files       a list into a plugin and out of it, a lost connection, hostile files, and all settings as
               a text into another plugin
@@ -159,6 +161,74 @@ class People(Safety):
         for node in ("edit.shop.settings.price", "power.shop", "see.zoo.settings"):
             self.warden("forget", f"Tom soulpanel.{node}")
 
+    def stays(self, what, page):
+        """The server is asked every five seconds."""
+        gone = page.hears(lambda one: one.get("body", {}).get("news") == "end", 8)
+        self.check(what, not gone and "values" in page.asks("page", plugin="shop", page="settings"), page.lines[-2:])
+
+    def goes(self, player):
+        start = len(self.server.lines)
+        player.leave()
+        self.server.wait_for(f"{player.name} lost connection", 10, start)
+
+    def whitelist(self):
+        self.ends()
+        his, hers = self.sits_down(self.tom), self.sits_down(self.mia)
+        self.expect("whitelist add Tom", "Tom")
+        self.expect("whitelist on", "[Ww]hitelist")
+        self.goes(self.mia)
+        self.expect("whitelist remove Tom", "Tom")
+        self.stays("who is in the game keeps the session without the whitelist", his)
+        self.stays("and so does an operator who is out of the game", hers)
+        self.expect("whitelist add Tom", "Tom")
+        self.goes(self.tom)
+        self.stays("somebody on the whitelist keeps it, too", his)
+        self.expect("whitelist remove Tom", "Tom")
+        self.check("taken off the whitelist it ends by itself", his.end() == "game", his.lines[-2:])
+        self.expect("whitelist off", "[Ww]hitelist")
+        self.tom = self.joins("Tom")
+        his = self.sits_down(self.tom)
+        self.goes(self.tom)
+        self.stays("without a whitelist everybody keeps it", his)
+        self.expect("whitelist on", "[Ww]hitelist")
+        self.check("it ends when the whitelist is switched on", his.end() == "game", his.lines[-2:])
+        self.stays("but not that of the operator", hers)
+        self.expect("whitelist off", "[Ww]hitelist")
+        self.mia, self.tom = self.joins("Mia"), self.joins("Tom")
+
+    def asked(self):
+        """In the game, and with `confirm.power = "console"`."""
+        mia, server = self.mia, self.server
+        self.ends()
+        page = self.sits_down(mia)
+        before = self.file()["command"]
+        typed = "say hi\n/op Tom\u200b"
+        version = page.values()["command"]["version"]
+        start = len(mia.lines)
+        waiting = page.sends(save(change(typed, version, "command")))
+        shown = mia.hears("say hi", start) or ""
+        self.check("the question shows what nobody would see", "say hi\\n/op Tom\\u{200b}" in shown, mia.lines[start:])
+        mia.say("soulpanel refuse")
+        answer = page.answer(waiting)
+        self.check("and a no is a no", "saved" not in str(results(answer)) and self.file()["command"] == before, answer)
+
+        self.settings.write_text(self.settings.read_text().replace('power = "self"', 'power = "console"'))
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+        for word, kept in ("refuse", before), ("allow", "say three"):
+            version = page.values()["command"]["version"]
+            start, told = len(server.lines), len(mia.lines)
+            waiting = page.sends(save(change("say three", version, "command")))
+            self.check(f"the console is asked, {word}", server.wait_for("somebody else has to agree", 10, start), None)
+            server.wait_for("say three", 10, start)
+            mia.types(f"soulpanel {word}", ".")
+            self.check("Mia cannot answer that herself", page.answer(waiting, 1) is None and self.file()["command"] == before, mia.lines[told:])
+            server.say(f"soulpanel {word}")
+            answer = page.answer(waiting)
+            is_saved = results(answer) == {"shop": "saved"}
+            self.check(f"the console decides, {word}", is_saved == (word == "allow") and self.file()["command"] == kept, answer)
+        self.settings.write_text(self.settings.read_text().replace('power = "console"', 'power = "self"'))
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+
     def invites(self, command):
         """Types a command that makes a link for somebody else. The link."""
         start = self.mia.say(command)
@@ -202,7 +272,7 @@ class People(Safety):
         answer = page.saves(change(72, page.values()["price"]["version"], "price"))
         self.check("nothing while the inviter is away", answer.get("refused") == "offline" and "Mia" in answer["text"], answer)
         self.mia = mia = self.joins("Mia")
-        self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "Stranger")
+        self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "A browser on another system")
         self.hears("only the inviter opens it again", tom.types("soulpanel guest open Lena", "."), "no guest Lena")
         link = self.invites("soulpanel guest open Lena")
         self.check("a new link ends the old session", page.end() == "game", page.lines[-2:])
@@ -471,6 +541,33 @@ class People(Safety):
             self.warden("forget", f"Tom soulpanel.{node}")
         self.warden("allow", "Tom soulpanel.role.shop")
 
+    def several(self):
+        """A button for several animals, and a price nobody has saved."""
+        hers = self.sits_down(self.mia)
+        place = {"plugin": "shop", "page": "animals"}
+        found = hers.asks("list", block="all", **{"from": 0}, count=5, **place)
+        seen = {row[0]: row[3]["version"] for row in found["rows"][:3]}
+        names = list(seen)
+        weighs = lambda: [self.animals()[name]["weight"] for name in names]
+        before = weighs()
+        presses = lambda objects: hers.answer(hers.sends(save() | {"ask": "do", "button": "feed", "objects": objects} | place))
+        chosen = [{"object": name, "version": version} for name, version in seen.items()]
+        chosen.insert(1, {"object": "nobody", "version": "1"})
+        answer = presses(chosen)
+        ends = [one.get("refused") for one in answer["done"]["objects"]]
+        self.check("all but the one there is not are fed", ends == [None, "not-found", None, None], answer)
+        time.sleep(1)
+        self.check("and the file has it", weighs() == [weight + 1 for weight in before], (before, weighs()))
+        answer = presses(chosen)
+        ends = [one.get("refused") for one in answer["done"]["objects"]]
+        self.check("who has seen something old feeds nobody", ends == ["conflict", "not-found", "conflict", "conflict"], answer)
+        price = self.file()["price"]
+        reads = lambda **typed: hers.asks("read", plugin="shop", page="settings", paths=["dozen", "price"], **{"with": typed})
+        answer = reads(price=price + 5)
+        self.check("a dozen with the typed price", answer["values"]["dozen"]["value"] == 12 * price + 60, answer)
+        self.check("which nobody has saved", answer["values"]["price"]["value"] == price == self.file()["price"], answer)
+        self.check("what gives power stays in the browser", reads(command="op Mia").get("refused") == "not-allowed")
+
     def restart(self):
         browser, other, server = self.browser, self.other, self.server
         self.ends()
@@ -507,6 +604,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "later", "buttons", "files", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "whitelist", "guests", "later", "asked", "buttons", "files", "several", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

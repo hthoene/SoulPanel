@@ -4,6 +4,7 @@
 
 mod agree;
 mod apply;
+mod chosen;
 mod judge;
 mod press;
 mod proposals;
@@ -395,6 +396,8 @@ impl Desk {
         let mut refusals: BTreeMap<usize, Refused> = BTreeMap::new();
         let mut asks = Vec::new();
         let mut lines = Vec::new();
+        // What each plugin wants to be agreed to.
+        let mut wants = vec![None; parts.len()];
         for (at, judged) in judged.into_iter().enumerate() {
             match judged {
                 Ok(judged) => {
@@ -417,7 +420,11 @@ impl Desk {
         if refusals.is_empty() {
             for (at, checked) in self.check(parts, &seen, until).into_iter().enumerate() {
                 match checked {
-                    Ok(ask) => asks.extend(ask),
+                    Ok(ask) => {
+                        let ask_of = |text: &String| judge::asked_by(&parts[at], &seen[at], text);
+                        asks.extend(ask.as_ref().map(ask_of));
+                        wants[at] = ask;
+                    }
                     Err(refused) => {
                         refusals.insert(at, refused);
                     }
@@ -447,7 +454,7 @@ impl Desk {
             }
         }
         let orders = self.want(job, parts, &seen)?;
-        let results = self.apply_all(job, parts, &seen, &orders, &lines);
+        let results = self.apply_all(job, parts, &seen, (&orders, &wants), &lines);
         Ok(data!({ "plugins": results }))
     }
 

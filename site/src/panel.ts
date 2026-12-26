@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useSyncExternalStore } from 'react';
 import { blockKinds } from './blocks/register.ts';
 import { forgetRow, without } from './blocks/seen-rows.ts';
+import { Following, type Followed } from './following.ts';
 import { arranged, type ByHand, changesFor, placeWords } from './by-hand.ts';
 import { type Connection, NoAnswer } from './connection.ts';
 import {
@@ -83,6 +84,8 @@ export type State = {
   readonly values: Readonly<Record<string, Values>>;
   readonly drafts: Drafts;
   readonly forms: Forms;
+  /** What values would be that follow from what is typed, by their place and path. */
+  readonly followed: Readonly<Record<string, Followed>>;
   /** What goes on on the server, or was finished a moment ago. */
   readonly work: readonly Work[];
   /** Whether all of `drafts` survive a reload of the page. */
@@ -120,6 +123,7 @@ const ACTED_MS = 3000;
 
 export class Panel {
   readonly connection: Connection;
+  readonly following = new Following(this, (followed) => this.#set({ followed }));
   #state: State;
   readonly #ears = new Set<() => void>();
   #toasts = 0;
@@ -145,6 +149,7 @@ export class Panel {
       values: {},
       drafts: new Map(),
       forms: {},
+      followed: {},
       work: [],
       toDecide: 0,
       kept: true,
@@ -166,6 +171,7 @@ export class Panel {
     const { drafts, forms } = this.#state;
     this.#state = { ...this.#state, ...part };
     if (this.#state.drafts !== drafts || this.#state.forms !== forms) this.#keep();
+    this.following.look();
     for (const ear of this.#ears) ear();
   }
 
@@ -550,10 +556,19 @@ export class Panel {
     }
   }
 
-  /** Asks for values anew. Gives the reason if there are none. */
-  async read(place: Place, paths: readonly string[], others?: Fields): Promise<string | undefined> {
+  /**
+   * Asks for values anew. Gives the reason if there are none. An answer nobody waits for any more is
+   * older than the next one, and is thrown away.
+   */
+  async read(
+    place: Place,
+    paths: readonly string[],
+    others: Fields | undefined,
+    isWanted: () => boolean,
+  ): Promise<string | undefined> {
     try {
-      this.#take(place, await this.connection.read(place, paths, others));
+      const values = await this.connection.read(place, paths, others);
+      if (isWanted()) this.#take(place, values);
       return undefined;
     } catch (error) {
       if (error instanceof NoAnswer) return error.message;
