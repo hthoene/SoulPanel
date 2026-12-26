@@ -17,7 +17,8 @@ use super::apply::{APPLYING, NOT_CERTAIN};
 use super::judge::{Seen, asked_by};
 use super::{CHECKING, Job, Part, at};
 use crate::data::{
-    Answer, MOST_ASKED, Place, asked, field, fields, hidden, map, plain, short, shown, text,
+    Answer, MOST_ASKED, Place, asked, exactly, field, fields, hidden, map, plain, short, shown,
+    text,
 };
 use crate::desk::{Desk, Owner};
 use crate::disk::{Care, Open};
@@ -120,6 +121,9 @@ impl Desk {
         if step.is_some_and(|step| *step != Data::Null) {
             // The interface cannot ask a plugin about one step, and with all of it, it would be done.
             return Ok(data!({ "done": Data::Fields(BTreeMap::new()) }));
+        }
+        if rank(&button.mark) == rank(&Mark::Power) {
+            hardly_shown(&fields, &typed)?;
         }
         let mut said = said(&seen, &view, &place, &button, &fields, &typed);
         if let Some(file) = file {
@@ -605,6 +609,7 @@ impl Desk {
         self.find_old_works();
         let all = self.own_works();
         let work = all.iter().find(is_it).ok_or_else(hidden)?;
+        self.sees(&work.place, For::Changing)?;
         let mut order = Order::new(&*work.order);
         order.cancel = true;
         let until = Instant::now() + crate::desk::READING;
@@ -668,6 +673,25 @@ fn verify(fields: &BTreeMap<String, Block>, typed: &BTreeMap<String, Data>) -> A
     Err(refused.at_places(wrong))
 }
 
+/// Refuses what was typed for a button that gives power if nobody could read all of it in the game.
+fn hardly_shown(fields: &BTreeMap<String, Block>, typed: &BTreeMap<String, Data>) -> Answer<()> {
+    let is_so = |(path, value): &(&String, &Data)| {
+        let is_open = fields.get(*path).is_some_and(|block| !block.is_secret());
+        is_open && asked(Some(value)).is_none()
+    };
+    let text = "This gives power over the server, and is too long to be shown in the game, where you \
+                would have to agree to it.";
+    let wrong: Vec<_> = typed
+        .iter()
+        .filter(is_so)
+        .map(|(path, _)| at(0, Some(path), text))
+        .collect();
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(Refused::new(Reason::Limit, text).at_places(wrong))
+}
+
 fn said(
     seen: &Seen,
     view: &View,
@@ -679,7 +703,7 @@ fn said(
     let plugin = plain(seen.title().unwrap_or(&place.plugin));
     let mut whole = format!("{plugin} · {}", plain(&view.info.title));
     if let Some(object) = &place.object {
-        whole = format!("{whole} · {}", plain(object));
+        whole = format!("{whole} · {}", exactly(object));
     }
     let title = button.block.get::<String>("title");
     let title = plain(&title.unwrap_or_else(|| button.block.id().to_owned()));

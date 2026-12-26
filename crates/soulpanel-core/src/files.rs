@@ -335,8 +335,11 @@ impl Desk {
             Way::In => self.taken(&moving, &answer, None),
             Way::Out => self.given_file(&moving, &answer, limits),
         });
-        if answer.as_ref().is_err_and(is_final) {
-            self.files.take(way, id);
+        if answer.as_ref().is_err_and(is_final)
+            && let Some(moving) = self.files.take(way, id)
+            && known.is_some()
+        {
+            self.forget(way, &moving);
         }
         answer
     }
@@ -390,6 +393,11 @@ impl Desk {
         let taken = Taken::read(answer, Unknown::Skipped).map_err(|why| wrong(&why))?;
         if taken.at > moving.bytes {
             return Err(wrong(&Wrong::new("it has more of the file than there is")));
+        }
+        // What was seen of it belongs to what came then. What comes now may be something else.
+        if taken.at < moving.at {
+            let text = "Its plugin has lost this file. Begin again.";
+            return Err(Refused::new(Reason::NotFound, text));
         }
         self.files
             .change(Way::In, &moving.id, |moving| moving.at = taken.at);

@@ -7,7 +7,7 @@ use std::fmt;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
-use crate::rights::{Grant, Of, Verb};
+use crate::rights::{Grant, Of, Verb, page_name};
 
 /// The role that may do everything.
 pub const ADMIN: &str = "admin";
@@ -254,7 +254,11 @@ fn limits(value: &Spanned<DeValue<'_>>) -> Result<BTreeMap<String, Vec<String>>,
             return Err((page.span().start, text.to_owned()));
         }
         let names = texts("only", names)?.into_iter().map(|(_, name)| name);
-        Ok((name.to_lowercase(), names.collect()))
+        // As the rights name it: a limit that fits no page would be none.
+        let name = name
+            .split_once('.')
+            .map(|(plugin, page)| page_name(plugin, page));
+        Ok((name.unwrap_or_default(), names.collect()))
     };
     pages.iter().map(one).collect()
 }
@@ -521,6 +525,17 @@ mod tests {
             Of::Nothing,
         );
         assert_eq!(other, Grant::Yes);
+        // A page is named like in the rights, whatever letters its id has.
+        let odd = "[roles.a]\nrights = ['edit']\nonly = { 'shop.My Animals' = ['leo'] }";
+        let page = page_name("shop", "My Animals");
+        let grant = |of| {
+            let node = format!("soulpanel.edit.{page}");
+            self::roles(odd).get("a").unwrap().grants(&node, &page, of)
+        };
+        assert_eq!(
+            (grant(Of::Object("leo")), grant(Of::Object("max"))),
+            (Grant::Yes, Grant::No)
+        );
     }
 
     #[test]

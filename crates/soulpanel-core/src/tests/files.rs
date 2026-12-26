@@ -323,6 +323,26 @@ fn a_file_with_power_is_asked_about_in_the_game() {
 }
 
 #[test]
+fn what_was_seen_of_a_file_is_not_agreed_to_for_another_one() {
+    let scene = scene("files-lost");
+    let seen = bring(&scene.desk, "f", b"harmless");
+    assert_eq!(at(&seen, "preview/mark"), &"normal".into(), "{seen:?}");
+    // The plugin was loaded anew, or nobody has asked for the file in an hour.
+    let forget = || {
+        let mut shops = scene.town.shops();
+        shops.get_mut("shop").unwrap().files = Some(BTreeMap::new());
+    };
+    forget();
+    let again = scene.ask(&begin("f", "list.csv", 8));
+    assert_eq!(at(&again, "refused"), &"not-found".into(), "{again:?}");
+    let done = scene.save(&confirm("a", "f"));
+    assert_eq!(at(&done, "refused"), &"not-found".into(), "{done:?}");
+    assert_eq!(held(&scene), 0);
+    let seen = bring(&scene.desk, "f", b"/op Tom.");
+    assert_eq!(at(&seen, "preview/mark"), &"power".into(), "{seen:?}");
+}
+
+#[test]
 fn a_file_goes_out_in_pieces_to_whoever_may_see_all_of_it() {
     let scene = scene("files-out");
     let place = data!({ "plugin": "shop", "page": "prices", "block": "save" });
