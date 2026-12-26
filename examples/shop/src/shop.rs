@@ -4,19 +4,24 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use soulkit_api::panel::{
     Apply, Asked, At, Change, Changed, Check, Checked, End, List, Mark, Order, Outcome, Owner,
-    PageAsk, Progress, Read, Row, Rows, Stamped, State, Values, Would, not_understood,
+    PageAsk, Press, Pressed, Progress, Read, Row, Rows, Stamped, State, Values, Would,
+    not_understood,
 };
 use soulkit_api::sdk::calls::{Data, FromData};
 use soulkit_api::sdk::{Error, ErrorCode, Result as SdkResult};
 use soulkit_api::{Reason, Refused, Value as _, Version};
 
-use crate::pages::{ANIMALS, PASSWORD, SETTINGS, WRITING, description, page};
+use crate::pages::{ANIMALS, COUNT, PASSWORD, SELL, SETTINGS, SUGGEST, WRITING, description, page};
 
 /// So many answers are kept for whoever asks what became of a request.
 const KEPT: usize = 1000;
+
+/// How long the eggs are counted.
+const COUNTING: Duration = Duration::from_secs(10);
 
 /// Values with the number of the change that made them.
 type Held = BTreeMap<String, (Data, u64)>;
@@ -34,10 +39,25 @@ struct Inner {
     state: Stock,
     /// What was answered to each request, and the number of its change.
     answers: BTreeMap<String, (Data, u64)>,
+    /// When the eggs were begun to be counted, by request; nothing if it was stopped.
+    counts: BTreeMap<String, Option<Instant>>,
     /// The last change that is on the disk.
     written: u64,
     /// Why the later ones are not, if that has a reason.
     why: Option<String>,
+}
+
+impl Inner {
+    /// Keeps an answer for whoever asks again.
+    fn keep(&mut self, id: String, answer: &Data, count: u64) {
+        if self.answers.len() >= KEPT {
+            let oldest = self.answers.iter().min_by_key(|(_, (_, count))| *count);
+            if let Some(oldest) = oldest.map(|(id, _)| id.clone()) {
+                self.answers.remove(&oldest);
+            }
+        }
+        self.answers.insert(id, (answer.clone(), count));
+    }
 }
 
 /// A shop with some animals.
@@ -387,6 +407,7 @@ impl Shop {
             answers: held(part("answers"))?,
             written: count,
             why: None,
+            ..Inner::default()
         }))
     }
 
@@ -429,20 +450,70 @@ impl Shop {
         let count = state.count;
         inner.state = state;
         let answer = Outcome::done(done, false).into_data();
-        if inner.answers.len() >= KEPT {
-            let oldest = inner.answers.iter().min_by_key(|(_, (_, count))| *count);
-            if let Some(oldest) = oldest.map(|(id, _)| id.clone()) {
-                inner.answers.remove(&oldest);
-            }
-        }
-        inner.answers.insert(apply.id, (answer.clone(), count));
+        inner.keep(apply.id, &answer, count);
         drop(inner);
         locked(&self.changed)();
         Ok(answer)
     }
 
+    /// Does what a button says. Only selling would do harm if it were done twice.
+    fn press(&self, press: Press) -> Result<Data, Refused> {
+        let mut inner = locked(&self.inner);
+        if let Some((answer, _)) = inner.answers.get(&press.id) {
+            return Ok(answer.clone());
+        }
+        let done = match (&*press.page, &*press.button) {
+            (SETTINGS, SUGGEST) => {
+                let Some(Data::Int(costs @ 1..=500)) = press.values.get("costs") else {
+                    let at = At::new(0).path("costs").text("Say what it costs you.");
+                    let refused = Refused::new(Reason::Invalid, "Say what it costs you.");
+                    return Err(refused.at_places(vec![at]));
+                };
+                let price = Data::Int(costs * 2);
+                let mut done = Pressed::text("Twice of what it costs you.");
+                done.values = Some([("price".to_owned(), price)].into());
+                done
+            }
+            (SETTINGS, COUNT) => {
+                let id = press.id;
+                inner
+                    .counts
+                    .retain(|_, since| since.is_some_and(|since| since.elapsed() < COUNTING * 60));
+                inner.counts.insert(id.clone(), Some(Instant::now()));
+                return Ok(Outcome::<Data>::Order(id).into_data());
+            }
+            (SETTINGS, SELL) => Pressed::text("Sold."),
+            _ => return Err(Refused::not_found("button")),
+        };
+        let answer = Outcome::done(done, true).into_data();
+        let count = inner.state.count;
+        inner.keep(press.id, &answer, count);
+        Ok(answer)
+    }
+
     fn order(&self, order: &Order) -> Result<Progress, Refused> {
-        let inner = locked(&self.inner);
+        let mut inner = locked(&self.inner);
+        if let Some(since) = inner.counts.get_mut(&order.id) {
+            let share = since.map(|since| since.elapsed().as_secs_f64() / COUNTING.as_secs_f64());
+            return Ok(match share {
+                Some(share) if share >= 1.0 => {
+                    let done = Pressed::text("There are 12 eggs.");
+                    let answer = Outcome::done(done, true).into_data();
+                    Progress::over(End::Done, Some(answer))
+                }
+                Some(share) if !order.cancel => {
+                    let mut progress = Progress::going_on();
+                    (progress.share, progress.text) = (Some(share), Some("Counting.".into()));
+                    progress
+                }
+                _ => {
+                    *since = None;
+                    let mut progress = Progress::over(End::Failed, None);
+                    progress.text = Some("It was stopped.".into());
+                    progress
+                }
+            });
+        }
         let answer = inner.answers.get(&order.id);
         let (answer, count) = answer.ok_or_else(|| Refused::not_found("order"))?;
         Ok(if *count > inner.written {
@@ -499,6 +570,7 @@ impl Shop {
                 Checked::Fine(would.collect()).into_data()
             }
             "apply" => self.apply(Asked::read(request)?.1)?,
+            "do" => self.press(Asked::read(request)?.1)?,
             "order" => self.order(&Asked::read(request)?.1)?.into_data(),
             _ => return Err(Refused::not_found("function")),
         })
@@ -512,7 +584,7 @@ impl Owner for Shop {
     }
 
     fn has(&self, function: &str) -> bool {
-        !["options", "do"].contains(&function)
+        function != "options"
     }
 }
 

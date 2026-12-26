@@ -367,6 +367,11 @@ fn objects_are_made_and_removed() {
     let version = at(&page, "version").clone();
     let remove = data!({ "plugin": "shop", "page": "animals", "object": "ida", "remove": version });
     assert_eq!(results(&scene.save(&save("b", vec![remove]))), ["saved"]);
+    // The plugin may give another name than was wanted, and then the answer says it.
+    let make = data!({ "plugin": "shop", "page": "animals", "object": "Ida", "make": data!({ "weight": 5 }) });
+    let answer = scene.save(&save("c", vec![make]));
+    let made = data!({ "change": 0, "object": "ida" });
+    assert_eq!(at(&answer, "plugins/0/made/0"), &made, "{answer:?}");
     let news = scene.news.lock().unwrap().clone();
     assert!(
         news.iter()

@@ -16,6 +16,7 @@ pub mod guests;
 mod kept;
 mod limit;
 mod pages;
+mod raw;
 pub mod record;
 pub mod rights;
 pub mod roles;
@@ -66,6 +67,7 @@ pub struct Shared {
     pub guests: Guests,
     roles: Mutex<Arc<Roles>>,
     settled: save::Settled,
+    orders: save::Orders,
     is_stopping: AtomicBool,
 }
 
@@ -124,6 +126,7 @@ impl Shared {
             sessions: Sessions::default(),
             roles: Mutex::default(),
             settled: save::Settled::default(),
+            orders: save::Orders::default(),
             is_stopping: AtomicBool::new(false),
         }
     }
