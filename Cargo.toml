@@ -15,10 +15,10 @@ soulpanel-wire = { path = "crates/soulpanel-wire" }
 soulpanel-link = { path = "crates/soulpanel-link" }
 soulpanel-core = { path = "crates/soulpanel-core" }
 # What all plugins share. It brings the SDK of Soulshale along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "7e895f43c1264cc007a8ca4c5c19c415f5534a57", default-features = false }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "7e895f43c1264cc007a8ca4c5c19c415f5534a57" }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "7e895f43c1264cc007a8ca4c5c19c415f5534a57" }
-soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "7e895f43c1264cc007a8ca4c5c19c415f5534a57" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820" }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820" }
+soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # Files people edit by hand that are no settings, such as roles.toml. The version SoulKit uses.
@@ -44,11 +44,6 @@ http-body-util = "0.1.5"
 rustix = { version = "1.1.2", default-features = false, features = ["process", "std"] }
 # A WebSocket client by other people, for the tests of the service.
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
-
-# Only on a branch ahead of Soulshale: the SDK is newer than any WASM layer, so nothing is built or
-# checked for WASM. `scripts/lint.py` asks for this line to go once the guest fits again.
-[workspace.metadata.soulshale]
-wasm-waits = true
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
