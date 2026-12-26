@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The full check: everything of scripts/quick-check.sh for the whole workspace, the package of the
-# plugin, known security holes, and a whole session with a real server, service and browser. Exits non-zero on failure.
+# plugin, the types for Windows, known security holes, and a whole session with a real server, service and browser. Exits non-zero on failure.
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
+. scripts/windows.sh
 # The package is ready much sooner than that of a release, from the same code.
 export PROFILE=checks
 
@@ -69,5 +70,6 @@ trials() {
 pids=()
 CHECK_ALL=1 SITE_BUILT=1 scripts/quick-check.sh & pids+=($!)
 advisories & pids+=($!)
+step "types for Windows" check_windows & pids+=($!)
 trials & pids+=($!)
 all "${pids[@]}"
