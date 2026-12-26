@@ -6,7 +6,7 @@ import { CheckIcon } from '../parts/icons.tsx';
 import { usePanel } from '../panel.ts';
 import type { Fate, Item, Noun, Place, Pressed, Row, Work } from '../protocol.ts';
 import { isField } from '../protocol.ts';
-import { listed, t } from '../text.ts';
+import { listed, said, t } from '../text.ts';
 import { count } from '../values.ts';
 import type { ButtonBlock } from './button.ts';
 import { Ask, useBarred } from './button-views.tsx';
@@ -243,7 +243,7 @@ function Names({ all }: { readonly all: readonly string[] }) {
   if (isWhole || all.length <= FEW) return <strong>{listed(all)}</strong>;
   return (
     <>
-      <strong>{all.slice(0, FEW).join(', ')}</strong>{' '}
+      <strong>{said(all.slice(0, FEW).join(', '))}</strong>{' '}
       <TextButton label={t('Show all {n} names', { n: all.length })} onClick={() => setWhole(true)}>
         {t('and {n} more', { n: all.length - FEW })}
       </TextButton>

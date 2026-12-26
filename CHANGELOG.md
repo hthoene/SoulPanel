@@ -27,3 +27,4 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - The service also limits what a whole /48 of IPv6 gets, by default four times what one address does (`SOULPANEL_NETWORK_TIMES`).
 - Proposals of guests count for whoever has invited them: 20 of one person at most.
 - A session ends when its person is out of the game and could not come back, because of a ban or the whitelist.
+- The website stands up to hostile plugins, players and servers: a value that cannot be drawn stops one block and not the page, whoever decides about a change sees all of the value, addresses are shown as they are, and nothing is called done, saved or ended that the server has not said.

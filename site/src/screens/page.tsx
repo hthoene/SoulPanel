@@ -19,6 +19,7 @@ import { Items } from '../blocks/item.tsx';
 import { anchorOf } from '../fields/use-field.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
+import { sectionId } from '../parts/section-id.ts';
 import { fieldsOf, type Loaded, usePanel, usePart } from '../panel.ts';
 import { blockKinds } from '../blocks/register.ts';
 import { type Block, isField, type Item, type PageAnswer, type Place } from '../protocol.ts';
@@ -289,7 +290,10 @@ function Blocks({ items, ...parts }: ComponentProps<typeof Items>) {
   );
 }
 
-const linkTo = ({ id, title }: Block) => ({ href: `#${id}` as const, label: title });
+const linkTo = (block: Block) => ({
+  href: `#${sectionId(block)}` as const,
+  label: block.title,
+});
 /** Headings that stand above others have these below them. */
 const entryOf = (block: Block) => {
   const inside = blockKinds.get(block.kind)?.items?.(block) ?? [];

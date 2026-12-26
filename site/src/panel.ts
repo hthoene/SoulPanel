@@ -204,14 +204,15 @@ export class Panel {
         if (news.online) void this.#open();
         break;
       case 'changed':
+        if (!this.#isLoaded(news.place)) break;
         this.#take(news.place, news.values);
         this.#seen(news.place, news.version);
         break;
       case 'rows':
-        this.takeRows(news.place, news.rows);
+        if (this.#isLoaded(news.place)) this.takeRows(news.place, news.rows);
         break;
       case 'gone':
-        this.#page(news.place, { state: 'gone' });
+        if (this.#isLoaded(news.place)) this.#page(news.place, { state: 'gone' });
         break;
       case 'people':
         if (news.of === 'proposals') void this.#countProposals();
@@ -220,6 +221,13 @@ export class Panel {
         void this.#refresh();
         break;
     }
+  }
+
+  /** Whether its page or the one it stands in was asked for. Of others nothing is kept. */
+  #isLoaded({ object: _, ...page }: Place): boolean {
+    const { pages } = this.#state;
+    const key = keyOf(page);
+    return Object.keys(pages).some((one) => one.startsWith(key));
   }
 
   async #open(): Promise<void> {

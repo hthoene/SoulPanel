@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { FieldRow } from '../fields/row.tsx';
 import type { Where } from '../fields/use-field.ts';
 import { usePanel, usePart } from '../panel.ts';
+import { Boundary } from '../parts/boundary.tsx';
 import { isField, type Item, type Verb } from '../protocol.ts';
 import { Shape } from './shape.tsx';
 import { blockKinds } from './register.ts';
@@ -45,12 +46,14 @@ function ItemView({
   if (!isShown) return null;
   if (isField(item)) {
     return (
-      <FieldRow
-        {...where}
-        field={item}
-        bare={bare ?? item.default === undefined}
-        fixed={!can.has('change')}
-      />
+      <Boundary>
+        <FieldRow
+          {...where}
+          field={item}
+          bare={bare ?? item.default === undefined}
+          fixed={!can.has('change')}
+        />
+      </Boundary>
     );
   }
   const kind = blockKinds.get(item.kind);
@@ -63,8 +66,10 @@ function ItemView({
     );
   }
   return (
-    <Suspense fallback={<Shape />}>
-      <kind.Draw {...where} block={item} can={can} />
-    </Suspense>
+    <Boundary>
+      <Suspense fallback={<Shape />}>
+        <kind.Draw {...where} block={item} can={can} />
+      </Suspense>
+    </Boundary>
   );
 }

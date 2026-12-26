@@ -1,5 +1,5 @@
 import { ArrowIcon } from '../parts/icons.tsx';
-import { isAddress } from '../parts/prose.tsx';
+import { outsideOf } from '../parts/prose.tsx';
 import { usePart } from '../panel.ts';
 import type { Place } from '../protocol.ts';
 import { given, map, text } from '../read/parts.ts';
@@ -20,7 +20,7 @@ export function targetOf(to: Fields, { plugin }: Place): Place {
 /** A way to another page or out of the panel. To what somebody may not see there is none. */
 export function LinkView({ block: { id, title, help, raw }, place }: BlockProps) {
   const to = map(raw, 'to');
-  const outside = text(raw, 'address');
+  const address = text(raw, 'address');
   const target = to && targetOf(to, place);
   const isThere = usePart(({ start }) =>
     start?.plugins.some(
@@ -28,8 +28,9 @@ export function LinkView({ block: { id, title, help, raw }, place }: BlockProps)
     ),
   );
   const more = help !== undefined && <span className="sp-help">{help}</span>;
-  if (outside !== undefined) {
-    if (!isAddress(outside)) return null;
+  if (address !== undefined) {
+    const outside = outsideOf(address);
+    if (outside === undefined) return null;
     return (
       <a
         id={id}

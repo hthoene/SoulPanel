@@ -3,6 +3,7 @@ import { Disclosure } from '@slop2gether/react/disclosure';
 import { use } from 'react';
 import { usePart } from '../panel.ts';
 import { isField, type Item } from '../protocol.ts';
+import { sectionId } from '../parts/section-id.ts';
 import { flag } from '../read/parts.ts';
 import { keyOf } from '../values.ts';
 import { FieldRows, inRuns } from './field-rows.tsx';
@@ -20,6 +21,7 @@ export const holdsSections = ({ items }: HoldingBlock): boolean =>
   items.length > 0 && items.every((item) => !isField(item) && item.kind === 'section');
 
 export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) {
+  const id = sectionId(block);
   const isInside = use(InCard);
   const isBelow = use(InChapter);
   const isFolded = flag(block.raw, 'folded');
@@ -39,7 +41,7 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
   const help = block.help && <p className="sp-help">{block.help}</p>;
   if (isFolded) {
     return (
-      <Disclosure id={block.id} className="sp-folded" summary={block.title} dirty={isChanged}>
+      <Disclosure id={id} className="sp-folded" summary={block.title} dirty={isChanged}>
         <InCard value={true}>
           {help}
           {inside}
@@ -50,7 +52,7 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
   }
   if (isInside) {
     return (
-      <div id={block.id} className="sp-show sp-group" role="group" aria-label={block.title}>
+      <div id={id} className="sp-show sp-group" role="group" aria-label={block.title}>
         {block.title && <h3>{block.title}</h3>}
         {help}
         {inside}
@@ -60,8 +62,8 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
   }
   if (block.title && holdsSections(block)) {
     return (
-      <section id={block.id} className="sp-chapter" aria-labelledby={`${block.id}-title`}>
-        <h2 id={`${block.id}-title`}>{block.title}</h2>
+      <section id={id} className="sp-chapter" aria-labelledby={`${id}-title`}>
+        <h2 id={`${id}-title`}>{block.title}</h2>
         {help}
         <InChapter value={true}>
           <Items items={block.items} can={can} {...where} />
@@ -79,7 +81,7 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
     <>
       {block.title ? (
         <Card
-          id={block.id}
+          id={id}
           className="sp-section"
           heading={block.title}
           headingAs={isBelow ? 'h3' : 'h2'}
@@ -87,7 +89,7 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
           {card}
         </Card>
       ) : (
-        <div id={block.id} className="s2g-card sp-section sp-untitled">
+        <div id={id} className="s2g-card sp-section sp-untitled">
           {card}
         </div>
       )}

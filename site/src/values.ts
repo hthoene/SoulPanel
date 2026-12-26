@@ -82,6 +82,15 @@ export function textOf(value: Value | undefined): string {
   );
 }
 
+/** What nobody sees, or what turns letters round: as `exactly` of the plugin has it. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800§]|[^\S \n]/gu;
+
+/** A text of which something depends on every letter: hidden ones are written as their number. */
+export const exactly = (text: string): string =>
+  text.replace(HIDDEN, (one) =>
+    one === '\n' ? one : `\\u{${(one.codePointAt(0) ?? 0).toString(16)}}`,
+  );
+
 /** A number as a text, or the text itself if it is none. */
 export function typedNumber(text: string): Value {
   const plain = text.trim().replaceAll(',', '');
@@ -106,8 +115,15 @@ export function readNumber(text: string): Value {
   return value === plain ? text : value;
 }
 
+/** `at` in seconds since 1970. `undefined`: so far away that there is no such day. */
+export function dayOf(at: number): Date | undefined {
+  const day = new Date(at * 1000);
+  return Number.isNaN(day.getTime()) ? undefined : day;
+}
+
 /** How long ago something was, `at` in seconds since 1970. */
 export function ago(at: number, now = Date.now()): string {
+  if (!dayOf(at)) return t('Not known');
   const minutes = Math.round((now / 1000 - at) / 60);
   if (minutes < 1) return t('just now');
   if (minutes < 60) return plural(minutes, '{n} minute ago', '{n} minutes ago');

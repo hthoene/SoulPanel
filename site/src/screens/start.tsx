@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { dress, fetched } from '../fetched.ts';
 import { usePanel, usePart } from '../panel.ts';
 import { addressOf, ownAddress } from '../route.ts';
+import { onTimeline } from './moment.ts';
 import { ownPages } from './own-pages.ts';
 import { ago } from '../values.ts';
 import { number, plural, t } from '../text.ts';
@@ -127,7 +128,7 @@ export function StartScreen() {
             <ActivityTimeline
               items={log.map(({ id, at, person, text, detail }) => ({
                 id,
-                dateTime: new Date(at * 1000).toISOString(),
+                ...onTimeline(at),
                 time: ago(at),
                 event: [person, text].filter(Boolean).join(' · '),
                 details: detail?.replaceAll('\n', '; '),
