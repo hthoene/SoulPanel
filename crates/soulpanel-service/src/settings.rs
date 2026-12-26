@@ -87,7 +87,7 @@ numbers! {
     address_rooms: "ADDRESS_ROOMS" = 50, 1 to 100_000, "Rooms from one address at the same time.";
     address_new_rooms: "ADDRESS_NEW_ROOMS" = 300, 1 to 1_000_000, "New rooms from one address in an hour.";
     address_connections: "ADDRESS_CONNECTIONS" = 128, 1 to 100_000, "Connections from one address at the same time.";
-    address_mistakes: "ADDRESS_MISTAKES" = 60, 5 to 1_000_000, "Mistakes of one address in an hour: a wrong or missing first message, a room that does not exist, reading too slowly. Then it is not let in for a while.";
+    address_mistakes: "ADDRESS_MISTAKES" = 60, 5 to 1_000_000, "Mistakes of one address in an hour: a wrong or missing first message, a room that does not exist, being sent away by a game server, reading too slowly. Then it is not let in for a while.";
     address_day_mb: "ADDRESS_DAY_MB" = 5000, 1 to 100_000_000, "What the rooms of one address pass on in 24 hours, in MB.";
     more_times: "MORE_TIMES" = 10, 1 to 1000, "How many times the limits for one address hold for those in `SOULPANEL_MORE_FOR`.";
     connections: "CONNECTIONS" = 5000, 10 to 1_000_000, "Connections at the same time.";

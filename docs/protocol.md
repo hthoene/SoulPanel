@@ -41,7 +41,7 @@ Everything between browser and game server passes the service, which only looks 
 | **Secret** | random | goes into the keys. Whoever does not know it cannot send a greeting |
 | **Server** | first half of SHA-256(sS) | whom the browser has to meet |
 
-**What a leaked link is worth:** a place in the queue. Its finder can connect and is shown a code of their own, which nobody types in the game. Before the code they learn nothing, not even the name of the server. They cannot read or change what other browsers send. After three wrong codes, a "no", or 10 minutes the link is void; once a browser is in, it is worth nothing to any other. The harm that remains: they can fill the three waiting places, so that the person needs a new link; and they can try to talk the person into typing the wrong code.
+**What a leaked link is worth:** a place in the queue. Its finder can connect and is shown a code of their own, which nobody types in the game. Before the code they learn nothing, not even the name of the server. They cannot read or change what other browsers send. After three wrong codes, a "no", or 10 minutes the link is void; once a browser is in, it is worth nothing to any other. The harm that remains: they can fill the three waiting places, so that the person needs a new link; they can use up a part of what the room and the address of the game server may pass on, within the limits of section 6, also with a link that is used up; and they can try to talk the person into typing the wrong code.
 
 ## 3. Key exchange
 
@@ -150,7 +150,7 @@ In the protocol, on both sides. **Whoever takes more than the least says so:** m
 |---|---|
 | Message passed on by the service | 256 KiB (262,144 bytes), and up to 5 for the envelope. **The least every side takes** |
 | Body, put together and unpacked | 1 MiB; larger things are asked for in parts. **The least every side takes** |
-| Greeting | 4 KiB; before the code nothing else is accepted |
+| Greeting | 4 KiB; before the code nothing else is accepted. Before the first message of an exchange the game server passes over 512 KiB at most, which may belong to the connection before |
 | Messages with one key | 2^32 in each direction, then a new connection |
 | Browsers connected to a room | 8, **the least every side takes**; waiting with a code 3; let in 1 |
 | Time until a browser has greeted | 10 seconds, then the game server dismisses it |
@@ -169,7 +169,7 @@ Every length is checked before anything is reserved. A session holds at most one
 | Waiting to be sent | 512 KB for a connection, 256 MB for all together, a quarter of it for one address. Then the service reads no further from whoever sends |
 | Slow readers | one message has 30 seconds to be taken, and as long to come. Then the connection ends, mostly without a code, because its reader would not get that either |
 | Silence | 90 seconds; 10 until the first message |
-| Mistakes | 60 an hour from one address: a wrong or missing first message, a room that does not exist, reading or sending too slowly. Then it is let in again step by step |
+| Mistakes | 60 an hour from one address: a wrong or missing first message, a room that does not exist, being sent away by a game server, reading or sending too slowly. Then it is let in again step by step |
 | Connections | 5,000; 128 from one address |
 
 One address is an address of IPv4 or a /64 of IPv6. Hosting companies whose servers share one can be given more.

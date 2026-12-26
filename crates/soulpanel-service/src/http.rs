@@ -11,7 +11,7 @@ use ring::digest;
 
 use crate::Service;
 use crate::connection::Kind;
-use crate::service::Presence;
+use crate::service::{Presence, Visitors};
 use crate::settings::Settings;
 use crate::site::File;
 
@@ -28,14 +28,12 @@ pub fn visitor(headers: &HeaderMap, peer: IpAddr, settings: &Settings) -> IpAddr
     if !trusted.iter().any(|network| network.contains(peer)) {
         return peer;
     }
-    let named: Option<Vec<_>> = headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .map(|value| value.to_str().ok())
+    // What a visitor has written before it may be anything, and does not make the rest unreadable.
+    let named = headers.get_all("x-forwarded-for").iter();
+    let named: Vec<_> = named
+        .map(|value| String::from_utf8_lossy(value.as_bytes()))
         .collect();
-    named
-        .and_then(|named| crate::addresses::forwarded(named.into_iter(), trusted))
-        .unwrap_or(peer)
+    crate::addresses::forwarded(named.iter().map(|named| &**named), trusted).unwrap_or(peer)
 }
 
 /// Whether a page of this origin may connect: the service's own one, and those of the settings.
@@ -173,12 +171,19 @@ pub fn handle<B>(
     service: &Arc<Service>,
     request: &mut Request<B>,
     peer: IpAddr,
-    presence: &Arc<Presence>,
+    visitors: &Visitors,
 ) -> Answer {
     let address = visitor(request.headers(), peer, &service.settings);
     if service.rooms().orders.blocks(address) {
         return text(StatusCode::FORBIDDEN, "This address is blocked.\n");
     }
+    let Some(presence) = visitors.present(address) else {
+        service.tally("connections of an address", address);
+        return text(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many connections from this address.\n",
+        );
+    };
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         let mut answer = text(StatusCode::METHOD_NOT_ALLOWED, "Only GET.\n");
         let allow = HeaderValue::from_static("GET, HEAD");
@@ -232,7 +237,7 @@ fn web_socket<B>(
     service: &Arc<Service>,
     request: &mut Request<B>,
     address: IpAddr,
-    presence: &Arc<Presence>,
+    presence: Arc<Presence>,
 ) -> Answer {
     let headers = request.headers();
     let key = headers.get(header::SEC_WEBSOCKET_KEY);
@@ -267,15 +272,8 @@ fn web_socket<B>(
             "Too many mistakes. Try again later.\n",
         );
     }
-    let Some(own) = service.present(address, presence) else {
-        service.tally("connections of an address", address);
-        return text(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many connections from this address.\n",
-        );
-    };
     let upgrade = hyper::upgrade::on(request);
-    service.go_on(upgrade, address, kind, own);
+    service.go_on(upgrade, address, kind, presence);
 
     let mut answer = text(StatusCode::SWITCHING_PROTOCOLS, "");
     let headers = answer.headers_mut();
@@ -318,6 +316,12 @@ mod tests {
         assert_eq!(
             visitor(&headers, ip("192.0.2.9"), &settings),
             ip("192.0.2.9")
+        );
+        let odd = HeaderValue::from_bytes(b"\xff\xfe, 192.0.2.1").unwrap();
+        headers.insert("x-forwarded-for", odd);
+        assert_eq!(
+            visitor(&headers, ip("10.0.0.2"), &settings),
+            ip("192.0.2.1")
         );
         headers.insert("x-forwarded-for", HeaderValue::from_static("nonsense"));
         assert_eq!(visitor(&headers, ip("10.0.0.2"), &settings), ip("10.0.0.2"));

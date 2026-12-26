@@ -83,6 +83,10 @@ pub const PACK_FROM: usize = 512;
 /// A sealed greeting: the only thing read from somebody whose key is not known yet.
 pub const MAX_GREETING: usize = 4 * 1024;
 
+/// Bytes passed over before the first message of an exchange. What was on its way for the connection
+/// before comes first, and nobody else has a reason to send any.
+pub const MAX_LATE: usize = 2 * MAX_SEALED;
+
 /// Messages in one direction with the same key.
 pub const MAX_MESSAGES: u64 = 1 << 32;
 

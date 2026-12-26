@@ -56,6 +56,36 @@ fn messages_go_both_ways_until_the_service_says_why_it_ends() {
 }
 
 #[test]
+fn no_more_is_read_than_somebody_takes() {
+    const COUNT: usize = 100_000;
+    let (link, heard) = service(|mut server| {
+        for _ in 0..COUNT {
+            if server.send(Message::binary(vec![6; 5])).is_err() {
+                return;
+            }
+        }
+        while server.read().is_ok() {}
+    });
+    assert_eq!(next(&heard), Heard::Open);
+    let quiet = Duration::from_millis(500);
+    let waiting = std::iter::from_fn(|| heard.recv_timeout(quiet).ok()).count();
+    assert!(waiting < COUNT / 4, "{waiting}");
+    for _ in 0..waiting {
+        link.took(5);
+    }
+    for _ in waiting..COUNT {
+        assert_eq!(next(&heard), Heard::Message(vec![6; 5]));
+        link.took(5);
+    }
+    // It ends also while it waits for that.
+    let (link, heard) =
+        service(|mut server| while server.send(Message::binary(vec![6; 5])).is_ok() {});
+    assert_eq!(next(&heard), Heard::Open);
+    while heard.recv_timeout(quiet).is_ok() {}
+    drop(link);
+}
+
+#[test]
 fn it_ends_from_outside_while_it_waits() {
     let (link, heard) = service(|mut server| while server.read().is_ok() {});
     assert_eq!(next(&heard), Heard::Open);

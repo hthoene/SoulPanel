@@ -6,7 +6,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use crate::door::{At, Code, Come, Door, Typed};
 use crate::exchange::{BrowserKey, Exchanged, HELLO, answer};
 use crate::frame::Kind;
-use crate::limits::{MAX_BROWSERS, Most};
+use crate::limits::{MAX_BROWSERS, MAX_LATE, Most};
 use crate::news::{Details, End, News, write};
 use crate::{Channel, Invitation, Refused};
 
@@ -27,7 +27,8 @@ pub enum Step {
 }
 
 enum State {
-    New,
+    /// With the bytes passed over so far.
+    New(usize),
     Exchanged(Box<Exchanged>),
     Waiting(Box<Channel>, Details),
     Inside(Box<Channel>),
@@ -102,7 +103,7 @@ impl Host {
         if self.browsers.len() >= MAX_BROWSERS {
             return vec![Step::Dismiss(at, None)];
         }
-        self.browsers.push((at, State::New));
+        self.browsers.push((at, State::New(0)));
         Vec::new()
     }
 
@@ -127,7 +128,7 @@ impl Host {
             .iter()
             .find(|(a, _)| *a == at)
             .map(|(_, state)| state);
-        matches!(state, Some(State::New | State::Exchanged(_)))
+        matches!(state, Some(State::New(_) | State::Exchanged(_)))
     }
 
     /// Ends the connection of a browser.
@@ -215,11 +216,15 @@ impl Host {
         match state {
             // Sealed for the connection before: the service has not noticed at once that we are here
             // again, and neither had the browser.
-            State::New if bytes.len() != HELLO => {
-                self.browsers.push((at, State::New));
+            State::New(late) if bytes.len() != HELLO => {
+                let late = late + bytes.len();
+                if late > MAX_LATE {
+                    return Err(Refused::Order);
+                }
+                self.browsers.push((at, State::New(late)));
                 Ok(Vec::new())
             }
-            State::New => {
+            State::New(_) => {
                 let (answer, exchanged) = answer(&self.invitation, &bytes, &self.random)?;
                 self.browsers
                     .push((at, State::Exchanged(Box::new(exchanged))));

@@ -66,6 +66,40 @@ pub struct Presence {
     before: Option<Arc<Presence>>,
 }
 
+/// Who uses one connection. Behind a proxy that says each request anew: the connection counts for the
+/// last one, until it ends or somebody else uses it.
+#[derive(Debug)]
+pub struct Visitors {
+    connection: Arc<Presence>,
+    last: Mutex<Option<Arc<Presence>>>,
+}
+
+impl Visitors {
+    /// Counts the connection for this address. `None`: that has too many.
+    pub(crate) fn present(&self, address: IpAddr) -> Option<Arc<Presence>> {
+        if self.connection.address.is_some() {
+            return Some(Arc::clone(&self.connection));
+        }
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_it = |last: &&Arc<Presence>| last.address == Some(address);
+        if let Some(same) = last.as_ref().filter(is_it) {
+            return Some(Arc::clone(same));
+        }
+        // The one before has got its answer.
+        *last = None;
+        let service = &self.connection.service;
+        if !service.rooms().addresses.connect(address, now()) {
+            return None;
+        }
+        *last = Some(Arc::new(Presence {
+            service: Arc::clone(service),
+            address: Some(address),
+            before: Some(Arc::clone(&self.connection)),
+        }));
+        last.clone()
+    }
+}
+
 impl Drop for Presence {
     fn drop(&mut self) {
         if let Some(address) = self.address {
@@ -146,25 +180,6 @@ impl Service {
         }))
     }
 
-    /// Counts a connection for its visitor's address, which was not known before behind a proxy.
-    pub(crate) fn present(
-        self: &Arc<Self>,
-        address: IpAddr,
-        presence: &Arc<Presence>,
-    ) -> Option<Arc<Presence>> {
-        if presence.address.is_some() {
-            return Some(Arc::clone(presence));
-        }
-        let is_free = self.rooms().addresses.connect(address, now());
-        is_free.then(|| {
-            Arc::new(Presence {
-                service: Arc::clone(self),
-                address: Some(address),
-                before: Some(Arc::clone(presence)),
-            })
-        })
-    }
-
     /// Goes on with a connection that becomes a WebSocket.
     pub(crate) fn go_on(
         self: &Arc<Self>,
@@ -190,11 +205,15 @@ impl Service {
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let peer = peer.to_canonical();
-        let Some(presence) = self.arrive(peer) else {
+        let Some(connection) = self.arrive(peer) else {
             return;
         };
+        let visitors = Visitors {
+            connection,
+            last: Mutex::default(),
+        };
         let answering = service_fn(|mut request: Request<Incoming>| {
-            let answer = http::handle(&self, &mut request, peer, &presence);
+            let answer = http::handle(&self, &mut request, peer, &visitors);
             async { Ok::<_, Infallible>(answer) }
         });
         let connection = http1::Builder::new()

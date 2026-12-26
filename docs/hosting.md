@@ -52,7 +52,7 @@ Environment variables, all with a default. A wrong value is named and stops the 
 | `SOULPANEL_ADDRESS_ROOMS` | 50 | Rooms from one address at the same time. |
 | `SOULPANEL_ADDRESS_NEW_ROOMS` | 300 | New rooms from one address in an hour. |
 | `SOULPANEL_ADDRESS_CONNECTIONS` | 128 | Connections from one address at the same time. |
-| `SOULPANEL_ADDRESS_MISTAKES` | 60 | Mistakes of one address in an hour: a wrong or missing first message, a room that does not exist, reading too slowly. Then it is not let in for a while. |
+| `SOULPANEL_ADDRESS_MISTAKES` | 60 | Mistakes of one address in an hour: a wrong or missing first message, a room that does not exist, being sent away by a game server, reading too slowly. Then it is not let in for a while. |
 | `SOULPANEL_ADDRESS_DAY_MB` | 5000 | What the rooms of one address pass on in 24 hours, in MB. |
 | `SOULPANEL_MORE_TIMES` | 10 | How many times the limits for one address hold for those in `SOULPANEL_MORE_FOR`. |
 | `SOULPANEL_CONNECTIONS` | 5000 | Connections at the same time. |
@@ -113,7 +113,7 @@ There are no cookies, no accounts, no analytics and nothing from other servers. 
 
 ## What is limited, and what is not
 
-Rooms, connections, amounts and speed are limited for each address, each room and altogether, so that the service is of no use as a tunnel for something else. Of IPv6 the first half (/64) counts as one address; some customers have many of these, and a whole network is blocked by `block 2001:db8::/48`. Downloads of the website are not counted. Whoever has thousands of addresses can use up all rooms; against that helps only what stands in front of the service.
+Rooms, connections, amounts and speed are limited for each address, each room and altogether, so that the service is of no use as a tunnel for something else. Of IPv6 the first half (/64) counts as one address; some customers have many of these, and a whole network is blocked by `block 2001:db8::/48`. Downloads of the website are not counted. Whoever has ten addresses of IPv4, or ten times a /64 of IPv6, can use up all rooms or the amount of a day with the usual settings; against that helps `block` and only what stands in front of the service.
 
 ## Measured
 

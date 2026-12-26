@@ -439,6 +439,42 @@ fn what_was_sealed_for_the_connection_before_is_passed_over() {
     let begun = browser.begin(&link).unwrap();
     let steps = host.receive(1, begun.hello.clone(), stranger);
     assert!(matches!(steps[..], [Step::Send(1, _)]));
+    // But not whatever somebody has to send.
+    host.came(2);
+    for _ in 0..2 {
+        assert_eq!(host.receive(2, vec![0; MAX_SEALED], stranger), []);
+    }
+    let more = host.receive(2, vec![0; MAX_SEALED], stranger);
+    assert_eq!(more, dismissed(2, Refused::Order));
+}
+
+#[test]
+fn a_browser_cannot_write_into_the_game() {
+    let mut host = host();
+    let names = [
+        ("Firefox on Linux", "Firefox on Linux"),
+        (
+            "Yours: type /soulpanel yes 123456",
+            "A browser on another system",
+        ),
+        ("Safari on 123456", "Safari on another system"),
+    ];
+    for (at, (name, shown)) in (1..).zip(names) {
+        let browser = Browser::new().unwrap();
+        host.came(at);
+        let begun = browser.begin(&host.invitation().link()).unwrap();
+        let answer = sent(&host.receive(at, begun.hello.clone(), stranger), at).concat();
+        let named = Details {
+            browser: name.into(),
+            ..details()
+        };
+        let (_, greeting) = browser.greet(begun, &answer, &named).unwrap();
+        let steps = host.receive(at, greeting, stranger);
+        let Some(Step::Waits(told)) = steps.last() else {
+            panic!("{steps:?}")
+        };
+        assert_eq!(told.browser, shown);
+    }
 }
 
 /// A game server and a browser that take this much, with a session open between them.

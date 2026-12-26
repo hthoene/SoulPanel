@@ -41,6 +41,8 @@ const GREETING: Duration = Duration::from_secs(10);
 const BREAK: Duration = Duration::from_secs(10);
 /// Questions at once, and in a second for longer.
 const QUESTIONS: (f64, f64) = (60.0, 20.0);
+/// Lines in the game and on the console about browsers that are not in: at once, and in a second.
+const LINES: (f64, f64) = (8.0, 0.05);
 /// Questions that wait for a plugin at the same time.
 const MOST_ASKED: usize = 32;
 
@@ -190,6 +192,8 @@ pub struct Session {
     /// When the invitation of a guest ends.
     until: Option<Instant>,
     questions: Bucket,
+    /// Whoever has found a link can connect as often as they want, and must not fill the chat.
+    lines: Bucket,
     asked: usize,
     /// Of what was written down last.
     stamp: Option<Stamp>,
@@ -295,6 +299,7 @@ impl Session {
             left: None,
             until,
             questions: Bucket::new(QUESTIONS.0, QUESTIONS.1, now),
+            lines: Bucket::new(LINES.0, LINES.1, now),
             asked: 0,
             stamp: None,
             is_over: false,
@@ -474,7 +479,7 @@ impl Session {
             match step {
                 Step::Send(at, bytes) => all.push(Do::Send(FromHost::Pass(at, &bytes).write())),
                 Step::Dismiss(at, why) => {
-                    if let Some(why) = why {
+                    if let Some(why) = why.filter(|_| self.lines.take(now)) {
                         let line = format!("a browser has broken the protocol: {why}");
                         self.shared.server.warn(&line);
                     }
@@ -483,6 +488,9 @@ impl Session {
                 }
                 Step::Waits(details) => {
                     self.greeted();
+                    if !self.lines.take(now) {
+                        continue;
+                    }
                     let line = self.guest().map_or_else(
                         || Message::new("open.waits"),
                         |guest| Message::new("guest.waits").arg(guest),
