@@ -336,8 +336,9 @@ export class Panel {
         drafts.set(key, draft);
         continue;
       }
-      // What was moved in a table is described where one of its objects is.
-      const all = draft.move ? fieldsOf(answer, draft.place) : fields;
+      // What was moved or changed in a table is described where one of its objects is.
+      const isRow = draft.place.object !== home.object;
+      const all = isRow ? new Map([...fields, ...fieldsOf(answer, draft.place)]) : fields;
       const field = all.get(path) ?? [...all.values()].find(({ was }) => was.includes(path));
       const { lost: _, ...rest } = draft;
       if (field === draft.field && draft.lost === undefined) drafts.set(key, draft);
@@ -926,6 +927,32 @@ export class Panel {
     return undefined;
   }
 
+  /** Makes an object at once, with the values that are known. Gives its name, or what is wrong. */
+  async create(place: Place, object: string, values: Fields): Promise<Created> {
+    const { plugin, page } = place;
+    const results = await this.#send([{ plugin, page, object, make: values }]);
+    const [result] = results ?? [];
+    const problem = this.#state.outcome?.problems[0]?.text;
+    this.#set({ outcome: undefined });
+    if (!result) return { problem: problem ?? t('Your server did not answer.'), at: new Map() };
+    const { text = '', at } = result;
+    if (result.result !== 'saved' && result.result !== 'in-force') {
+      const wrong = at.flatMap(({ path, text: why }) =>
+        path === undefined || why === undefined ? [] : [[path, why] as const],
+      );
+      return {
+        problem: [text, at[0]?.text].find(Boolean) ?? t('The plugin did not take it.'),
+        at: new Map(wrong),
+      };
+    }
+    if (result.result === 'in-force') {
+      const title = t('{title}: in force, but not on the disk yet.', { title: this.title(plugin) });
+      this.#set({ outcome: { saved: [], problems: [], waiting: [{ title, text }] } });
+    }
+    void this.#start();
+    return { object: result.made.get(0) ?? object };
+  }
+
   async #send(changes: Parameters<Connection['save']>[0]) {
     if (this.#state.saving) return undefined;
     this.#set({ saving: { step: 'checking' }, outcome: undefined });
@@ -1025,7 +1052,8 @@ export class Panel {
         values[keyOf(place)] = new Map([...known, [field.path, saved]]);
       }
       const shown = values[keyOf(place)]?.get(field.path);
-      if (draft.move && loaded.has(keyOf(draft.home)) && !same(shown?.value ?? null, draft.value)) {
+      const isRow = keyOf(place) !== keyOf(draft.home) && !field.path.startsWith('@');
+      if (isRow && loaded.has(keyOf(draft.home)) && !same(shown?.value ?? null, draft.value)) {
         // Only the first rows came with the page. The table asks for the others.
         const saved = { value: draft.value, version: shown?.version ?? UNKNOWN };
         values[keyOf(place)] = new Map([...(values[keyOf(place)] ?? []), [field.path, saved]]);
@@ -1045,10 +1073,19 @@ export class Panel {
     }
   }
 
+  titleOf({ plugin, page }: Place): string {
+    const pages = this.#state.start?.plugins.find(({ id }) => id === plugin)?.pages;
+    return pages?.find(({ id }) => id === page)?.title ?? page;
+  }
+
   title(plugin: string): string {
     return this.#state.start?.plugins.find(({ id }) => id === plugin)?.title ?? plugin;
   }
 }
+
+export type Created =
+  | { readonly object: string }
+  | { readonly problem: string; readonly at: ReadonlyMap<string, string> };
 
 /** Whether a condition is met by the values around it. */
 export function holds(one: Condition, valueOf: (path: string) => Value): boolean {

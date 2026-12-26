@@ -166,6 +166,7 @@ export class StillServer implements Connection {
         plugin: 'catalog',
         result: 'refused' as const,
         text: refusal,
+        made: new Map(),
         at: [{ change: 0, path: 'example', text: refusal }],
       },
     ]);

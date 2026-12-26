@@ -266,6 +266,12 @@ export const readResults = (from: Fields): readonly SaveResult[] =>
       // Whatever a newer server means by another word, it did not say "saved".
       result: RESULTS.find((known) => known === word) ?? 'unknown',
       ...given({ text: text(one, 'text') }),
+      made: new Map(
+        maps(one, 'made').flatMap((made) => {
+          const [change, object] = [number(made, 'change'), text(made, 'object')];
+          return change === undefined || object === undefined ? [] : [[change, object]];
+        }),
+      ),
       at: maps(one, 'at').map((part) => {
         const now = map(part, 'now');
         return {

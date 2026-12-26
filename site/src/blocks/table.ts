@@ -11,6 +11,8 @@ export type Column = {
   readonly field: Field;
   readonly unit?: string;
   readonly numeric: boolean;
+  /** Can be changed in the row. */
+  readonly edit: boolean;
   readonly sort: boolean;
   /** Stays on a narrow screen. */
   readonly narrow: boolean;
@@ -60,6 +62,7 @@ const tableAs = (look: Look) =>
             field,
             numeric: ['whole', 'decimal'].includes(shapeOf(column).kind),
             sort: flag(column, 'sort'),
+            edit: flag(column, 'edit'),
             narrow: flag(column, 'narrow'),
             ...given({ unit: text(column, 'unit') }),
           },

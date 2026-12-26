@@ -55,7 +55,9 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
         {t(
           field.counts === 'reload'
             ? 'Waits until the plugin is reloaded. Until then: {value}'
-            : 'Waits for a restart. Until then: {value}',
+            : field.counts === 'now'
+              ? 'Changed in the file, not read yet. In force: {value}'
+              : 'Waits for a restart. Until then: {value}',
           { value: show(field, now.until, names) },
         )}
       </span>

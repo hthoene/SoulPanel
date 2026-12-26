@@ -24,6 +24,9 @@ import type { BlockProps } from './kind.ts';
 /** Whoever draws a card says so to what is in it. */
 export const InCard = createContext(false);
 
+/** A heading above several cards says so to them. */
+export const InChapter = createContext(false);
+
 /** Not faster, whatever the plugin says. */
 const LEAST_SECONDS = 2;
 
@@ -152,10 +155,17 @@ export function Frame({
   readonly children: ReactNode;
 }) {
   const isInside = use(InCard);
+  const isBelow = use(InChapter);
   const about = help !== undefined && <p className="sp-help">{help}</p>;
   if (!isInside && title && !named) {
     return (
-      <Card ref={element} id={id} className="sp-section" heading={title} headingAs="h2">
+      <Card
+        ref={element}
+        id={id}
+        className="sp-section"
+        heading={title}
+        headingAs={isBelow ? 'h3' : 'h2'}
+      >
         <InCard value={true}>
           {about}
           <div className="sp-show">{children}</div>

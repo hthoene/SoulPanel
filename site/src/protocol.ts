@@ -119,6 +119,8 @@ export type Page = {
     /** What it means to delete one. */
     readonly removal?: string;
   };
+  /** What the name of a new object is called and may be. `options`: only names of that path. */
+  readonly making: { readonly title?: string; readonly help?: string; readonly options?: string };
   /** Fields that are no more, with the reason. */
   readonly gone: ReadonlyMap<string, string>;
 };
@@ -265,6 +267,8 @@ export type SaveResult = {
    */
   readonly result: 'saved' | 'in-force' | 'refused' | 'conflict' | 'unknown';
   readonly text?: string;
+  /** New objects that got another name than was asked for. */
+  readonly made: ReadonlyMap<number, string>;
   /** What belongs to single changes: which one, a path in it, a reason, the present value. */
   readonly at: readonly {
     readonly change: number;

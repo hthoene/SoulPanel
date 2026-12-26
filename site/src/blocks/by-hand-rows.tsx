@@ -16,7 +16,7 @@ import { move as moveIn, placeOf } from '../order.ts';
 import { GripIcon } from '../parts/icons.tsx';
 import { useDrag } from '../parts/use-drag.ts';
 import { usePanel, usePart } from '../panel.ts';
-import type { Arrangement, Row, Value } from '../protocol.ts';
+import type { Arrangement, Field, Row, Value } from '../protocol.ts';
 import { count, keyOf } from '../values.ts';
 import { Line } from './table-row.tsx';
 import type { Column } from './table.ts';
@@ -45,6 +45,7 @@ export function ByHandRows({
   now,
   rows,
   columns,
+  edited,
   only,
   ready,
 }: {
@@ -52,6 +53,7 @@ export function ByHandRows({
   readonly now: Arranged;
   readonly rows: readonly Row[];
   readonly columns: readonly Column[];
+  readonly edited: ReadonlyMap<string, Field>;
   /** The only group that is shown. */
   readonly only: string | undefined;
   /** Whether all objects are here, so that they can be moved. */
@@ -206,6 +208,7 @@ export function ByHandRows({
                   list={list}
                   row={row}
                   columns={columns}
+                  edited={edited}
                   place={index + 1}
                   size={ids.length}
                   group={key}
@@ -276,6 +279,7 @@ const HandLine = memo(function HandLine({
   list,
   row,
   columns,
+  edited,
   place,
   size,
   group,
@@ -289,6 +293,7 @@ const HandLine = memo(function HandLine({
   readonly list: ByHand;
   readonly row: Row;
   readonly columns: readonly Column[];
+  readonly edited: ReadonlyMap<string, Field>;
   readonly place: number;
   readonly size: number;
   readonly group: string;
@@ -342,6 +347,7 @@ const HandLine = memo(function HandLine({
     <Line
       row={cells ? { ...row, cells } : row}
       columns={columns}
+      edited={edited}
       told={within?.path}
       place={list.place}
       note={

@@ -31,10 +31,16 @@ export type ReadItems = (from: Fields, name: string) => readonly Item[];
 
 export function readPage(raw: Fields): Page {
   const read = reader();
+  const making = map(raw, 'making') ?? {};
   return {
     ...columns(read(raw, 'blocks')),
     ...(isList(at(raw, 'object')) && {
       object: { ...columns(read(raw, 'object')), ...given({ removal: text(raw, 'removal') }) },
+    }),
+    making: given({
+      title: text(making, 'title'),
+      help: text(making, 'help'),
+      options: text(making, 'options'),
     }),
     gone: new Map(
       Object.entries(map(raw, 'gone') ?? {}).map(([path, why]) => [

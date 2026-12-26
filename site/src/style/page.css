@@ -87,6 +87,28 @@
   scroll-margin-block-start: var(--s2g-space-4);
 }
 
+.sp-chapter {
+  display: grid;
+  gap: var(--s2g-space-4);
+  scroll-margin-block-start: var(--s2g-space-4);
+
+  & > h2 {
+    margin: 0;
+    font-size: var(--s2g-font-size-xl);
+    font-weight: var(--s2g-weight-semibold);
+    letter-spacing: -0.02em;
+  }
+
+  & > .sp-help {
+    margin: 0;
+  }
+
+  & + *,
+  * + & {
+    margin-block-start: var(--s2g-space-4);
+  }
+}
+
 .sp-section .sp-help + .sp-fields {
   margin-block-start: var(--s2g-space-4);
 }

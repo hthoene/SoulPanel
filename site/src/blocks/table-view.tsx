@@ -5,42 +5,36 @@ import { EmptyState } from '@slop2gether/react/empty-state';
 import { Notice } from '@slop2gether/react/notice';
 import { Pagination } from '@slop2gether/react/pagination';
 import { SearchField } from '@slop2gether/react/search-field';
-import { Select } from '@slop2gether/react/select';
+import { Checkbox } from '@slop2gether/react/checkbox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NoAnswer } from '../connection.ts';
 import type { ByHand } from '../by-hand.ts';
 import { groupKey } from '../by-hand.ts';
 import type { NumberField } from '../fields/number.ts';
-import { kindOf, show } from '../fields/register.ts';
+import { kindOf } from '../fields/register.ts';
 import { TextButton } from '../fields/row.tsx';
 import { at, readOptions, shapeOf } from '../read/parts.ts';
 import { fieldsOf, usePanel, usePart } from '../panel.ts';
-import type {
-  Field,
-  Noun,
-  Option,
-  Place,
-  Query,
-  Row,
-  Rows,
-  Sort,
-  Value,
-  Verb,
-} from '../protocol.ts';
+import type { Field, Noun, Option, Place, Query, Row, Rows, Sort, Verb } from '../protocol.ts';
 import { UNKNOWN } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
 import { count, keyOf } from '../values.ts';
 import { ByHandRows, sizeOf, useArranged } from './by-hand-rows.tsx';
 import { Shape } from './shape.tsx';
 import type { BlockProps } from './kind.ts';
+import { type Filter, FilterControl, nameIn, readFilters, wanted } from './filters.tsx';
+import { Making } from './making.tsx';
+import { Several } from './several.tsx';
 import { focusVisited, Line, ObjectCard, ObjectLink } from './table-row.tsx';
 import type { Column, TableBlock } from './table.ts';
 import { rich, t } from '../text.ts';
 
-const SIZE = 25;
+const SIZES = [25, 100, 250] as const;
 /** So many objects are fetched at once, and at most, for an order people give. */
 const ALL_AT_ONCE = 100;
 const MOST_BY_HAND = 500;
+/** So many can be selected at once. */
+const MOST_CHOSEN = 500;
 const NO_FIELDS: ReadonlyMap<string, Field> = new Map();
 
 /** What was there last, so that Back shows the list at once and where it was left. */
@@ -62,32 +56,6 @@ function remember(key: string, rows: Rows): void {
   if (seen.size > MOST_SEEN && oldest !== undefined) seen.delete(oldest);
 }
 
-/** One value of the objects to narrow the list by, with what it can be. */
-type Filter = {
-  readonly path: string;
-  readonly title: string;
-  readonly options: readonly (Option & { readonly is: Value })[];
-};
-
-/**
- * The object of the page says what such a value can be, or its column. Only words, and yes or no, can
- * be chosen here.
- */
-function readFilters({ filters, columns }: TableBlock, fields: ReadonlyMap<string, Field>) {
-  return filters.flatMap((path): Filter[] => {
-    const field = fields.get(path) ?? columns.find((one) => one.field.path === path)?.field;
-    if (!field) return [];
-    const { kind, shape } = shapeOf(field.raw);
-    const options =
-      kind === 'yes-no'
-        ? [true, false].map((is) => ({ value: String(is), label: show(field, is), is }))
-        : kind === 'word'
-          ? readOptions(shape, 'words').map((one) => ({ ...one, is: one.value }))
-          : [];
-    return options.length ? [{ path, title: field.title, options }] : [];
-  });
-}
-
 /** The columns in the address, the first one counts most. `down` names those from the end. */
 function sortsOf(query: URLSearchParams): readonly Sort[] {
   const down = query.getAll('down');
@@ -98,15 +66,38 @@ function readQuery(query: URLSearchParams, filters: readonly Filter[]): Query {
   return {
     search: query.get('search') ?? '',
     where: Object.fromEntries(
-      filters.flatMap(({ path, options }) => {
-        const chosen = options.find(({ value }) => value === query.get(path));
-        return chosen ? [[path, chosen.is]] : [];
+      filters.flatMap((filter) => {
+        const is = wanted(filter, query);
+        return is === undefined ? [] : [[filter.path, is]];
       }),
     ),
     sort: sortsOf(query),
     page: Math.max(1, Number(query.get('page')) || 1),
-    size: SIZE,
+    size: SIZES.find((size) => String(size) === query.get('size')) ?? SIZES[0],
   };
+}
+
+const isOpen = (field: Field | undefined): field is Field =>
+  field !== undefined &&
+  field.missing === undefined &&
+  field.mark !== 'locked' &&
+  kindOf(field)?.Control !== undefined;
+
+/** What this person can change in a row. The object says more about it than the column. */
+function readEdited(
+  { columns, look, order }: TableBlock,
+  fields: ReadonlyMap<string, Field>,
+  can: ReadonlySet<Verb>,
+): ReadonlyMap<string, Field> {
+  if (look !== 'table' || !can.has('change')) return NO_FIELDS;
+  return new Map(
+    columns.flatMap(({ field: column, edit }) => {
+      const field = fields.get(column.path);
+      // Those that make up an order are changed by moving.
+      const isPlace = column.path === order?.path || column.path === order?.within;
+      return edit && !isPlace && isOpen(field) ? [[column.path, field] as const] : [];
+    }),
+  );
 }
 
 type Movable = Pick<ByHand, 'number' | 'within' | 'groups'>;
@@ -120,11 +111,6 @@ function readMovable(
   if (!order || !can.has('change')) return undefined;
   const number = fields.get(order.path);
   const within = order.within === undefined ? undefined : fields.get(order.within);
-  const isOpen = (field: Field | undefined): field is Field =>
-    field !== undefined &&
-    field.missing === undefined &&
-    field.mark !== 'locked' &&
-    kindOf(field)?.Control !== undefined;
   if (!isOpen(number) || number.kind !== 'number') return undefined;
   if (order.within === undefined) return { number: number as NumberField, groups: [] };
   if (!isOpen(within)) return undefined;
@@ -177,6 +163,9 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
     return page?.state === 'ready' ? page.answer.rows.get(block.id) : undefined;
   });
   const movable = useMemo(() => readMovable(block, fields, can), [block, fields, can]);
+  const edited = useMemo(() => readEdited(block, fields, can), [block, fields, can]);
+  /** `undefined`: nothing is being selected. */
+  const [chosen, setChosen] = useState<ReadonlyMap<string, Row>>();
   const [isLong, setLong] = useState(false);
   const { order } = block;
   const group = order?.within === undefined ? undefined : asked.where[order.within];
@@ -187,7 +176,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
   const isTooLong = isLong || (first?.total ?? 0) > MOST_BY_HAND;
   // Then all objects are here at once, and a group is chosen among them.
   const { look } = block;
-  const byHand = look === 'table' && movable !== undefined && isOwnOrder && !isTooLong;
+  const byHand = look === 'table' && movable !== undefined && isOwnOrder && !isTooLong && !chosen;
   const key = `${keyOf(place)}\n${block.id}?${byHand ? '*' : address.toString()}`;
   const known = byHand || isFirst(asked) ? first : undefined;
   // An answer from before the page was loaded again is an old one.
@@ -237,30 +226,37 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
     [connection, place, base, byHand],
   );
 
+  /** All that fit. `null`: they are more than that. */
+  async function fetchAll(
+    query: Pick<Query, 'search' | 'where' | 'sort'>,
+    most: number,
+    signal = new AbortController().signal,
+  ): Promise<Rows | null> {
+    const rows: Row[] = [];
+    for (let page = 1; rows.length < most; page++) {
+      const wanted = { ...query, page, size: ALL_AT_ONCE };
+      const next = await connection.list(place, block.id, wanted, signal);
+      rows.push(...next.rows);
+      if (!next.more || !next.rows.length) return { ...next, rows, more: false };
+    }
+    return null;
+  }
+
   useEffect(() => {
     // `attempt` is somebody who wants it anew.
     if (first && !attempt && (byHand ? !first.more : isFirst(asked))) return;
     const abort = new AbortController();
-    const list = (query: Query) => connection.list(place, block.id, query, abort.signal);
-    const all = async (): Promise<Rows | null> => {
-      const rows: Row[] = [];
-      for (let page = 1; rows.length < MOST_BY_HAND; page++) {
-        const next = await list({ search: '', where: {}, sort: [], page, size: ALL_AT_ONCE });
-        rows.push(...next.rows);
-        if (!next.more || !next.rows.length) return { ...next, rows, more: false };
-      }
-      return null;
-    };
+    const all = () => fetchAll({ search: '', where: {}, sort: [] }, MOST_BY_HAND, abort.signal);
     const timer = setTimeout(
       () => {
-        (byHand ? all() : list(asked)).then(
+        (byHand ? all() : connection.list(place, block.id, asked, abort.signal)).then(
           (next) => {
             if (abort.signal.aborted) return;
             if (!next) {
               setLong(true);
               return;
             }
-            if (byHand) panel.takeRows(place, next.rows);
+            if (byHand || edited.size) panel.takeRows(place, next.rows);
             remember(key, next);
             setAnswer({ key, first, rows: next });
           },
@@ -327,6 +323,21 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
   const only = group === undefined ? undefined : groupKey(group);
   const shown = arranged ? sizeOf(arranged.after, only) : (rows?.rows.length ?? 0);
 
+  const canSelect =
+    look === 'table' &&
+    (edited.size > 0 || (can.has('remove') && rows?.rows.some((row) => row.version) === true));
+  const canMake = look !== 'list' && can.has('make');
+  const isWhole = chosen && rows?.rows.every(({ id }) => chosen.has(id));
+
+  function choose(some: readonly Row[], isOn: boolean) {
+    const next = new Map(chosen);
+    for (const row of some) {
+      if (isOn) next.set(row.id, row);
+      else next.delete(row.id);
+    }
+    setChosen(next);
+  }
+
   const narrowed = Boolean(asked.search) || Object.keys(asked.where).length > 0;
   const { noun } = block;
   return (
@@ -339,20 +350,14 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           value={asked.search}
           onChange={(event) => ask({ search: event.currentTarget.value })}
         />
-        {(look === 'list' ? [] : filters).map(({ path, title, options }) => (
-          <Select
-            key={path}
-            aria-label={title}
-            value={options.find(({ is }) => is === asked.where[path])?.value ?? ''}
-            onChange={(event) => ask({ [path]: event.currentTarget.value })}
-          >
-            <option value="">{t('{title}: all', { title })}</option>
-            {options.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
+        {(look === 'list' ? [] : filters).map((filter) => (
+          <FilterControl
+            key={filter.path}
+            filter={filter}
+            place={place}
+            query={address}
+            onChange={(said) => ask({ [nameIn(filter.path)]: said })}
+          />
         ))}
         <p role="status">
           {rows &&
@@ -360,8 +365,30 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
               ? howMany({ ...rows, total: shown, all: rows.rows.length }, asked, noun, true)
               : howMany(rows, asked, noun, narrowed))}
         </p>
+        {canSelect && !chosen && shown > 1 && (
+          <Button onClick={() => setChosen(new Map())}>{t('Select')}</Button>
+        )}
+        {canMake && (shown > 0 || narrowed) && <Making place={place} noun={noun} />}
       </div>
-      {movable && look === 'table' && shown > 0 && isVersioned && (
+      {chosen && (
+        <Several
+          chosen={chosen}
+          total={rows?.total}
+          most={MOST_CHOSEN}
+          fields={[...edited.values()]}
+          place={place}
+          noun={noun}
+          canRemove={can.has('remove')}
+          onAll={async () => {
+            const all = await fetchAll(asked, MOST_CHOSEN);
+            if (!all) return;
+            panel.takeRows(place, all.rows);
+            setChosen(new Map(all.rows.map((row) => [row.id, row])));
+          }}
+          onDone={() => setChosen(undefined)}
+        />
+      )}
+      {movable && !chosen && look === 'table' && shown > 0 && isVersioned && (
         <Moving
           noun={noun}
           number={movable.number}
@@ -372,7 +399,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           onBack={() =>
             ask({
               ...Object.fromEntries(
-                filters.flatMap(({ path }) => (path === order?.within ? [] : [[path, '']])),
+                filters.flatMap(({ path }) => (path === order?.within ? [] : [[nameIn(path), '']])),
               ),
               search: '',
               sort: '',
@@ -406,7 +433,13 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
               ? t('Try another word, or show everything again.')
               : (block.empty ?? t('What is made in the game appears here.'))
           }
-          action={narrowed && <Button onClick={clear}>{t('Clear search and filters')}</Button>}
+          action={
+            narrowed ? (
+              <Button onClick={clear}>{t('Clear search and filters')}</Button>
+            ) : (
+              canMake && <Making place={place} noun={noun} main />
+            )
+          }
         />
       )}
       {rows && (shown > 0 || asked.page > 1) && (
@@ -437,6 +470,16 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
               <DataTable caption={noun.many} compact className={arranged && 'sp-by-hand'}>
                 <thead>
                   <tr>
+                    {chosen && (
+                      <th scope="col" className="sp-choose-cell">
+                        <Checkbox
+                          aria-label={t('Select all on this page')}
+                          checked={isWhole === true}
+                          indeterminate={!isWhole && rows.rows.some(({ id }) => chosen.has(id))}
+                          onChange={(event) => choose(rows.rows, event.currentTarget.checked)}
+                        />
+                      </th>
+                    )}
                     {arranged && (
                       <th scope="col" className="sp-grip-cell">
                         <span className="sp-hidden">{t('Move')}</span>
@@ -469,24 +512,47 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
                     now={arranged}
                     rows={rows.rows}
                     columns={block.columns}
+                    edited={edited}
                     only={only}
                     ready={isReady}
                   />
                 ) : (
                   <tbody>
                     {rows.rows.map((row) => (
-                      <Line key={row.id} row={row} columns={block.columns} place={place} />
+                      <Line
+                        key={row.id}
+                        row={row}
+                        columns={block.columns}
+                        place={place}
+                        edited={edited}
+                        choose={
+                          chosen && (
+                            <td className="sp-choose-cell">
+                              <Checkbox
+                                aria-label={t('Select {title}', { title: row.title })}
+                                checked={chosen.has(row.id)}
+                                onChange={(event) => choose([row], event.currentTarget.checked)}
+                              />
+                            </td>
+                          )
+                        }
+                      />
                     ))}
                   </tbody>
                 )}
               </DataTable>
             )}
           </div>
-          {!byHand && pageCount(rows, asked) > 1 && (
+          {!byHand && (pageCount(rows, asked) > 1 || asked.size !== SIZES[0]) && (
             <Pagination
               aria-label={t('Pages of {many}', { many: noun.many })}
               page={asked.page}
               pageCount={pageCount(rows, asked)}
+              pageSize={{
+                value: asked.size,
+                options: SIZES,
+                onChange: (size) => ask({ size: size === SIZES[0] ? '' : String(size) }),
+              }}
               onPageChange={(page) => ask({ page: page === 1 ? '' : String(page) })}
             />
           )}
@@ -497,8 +563,8 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
 }
 
 /** The question whose answer comes with the page. */
-const isFirst = ({ search, where, sort, page }: Query): boolean =>
-  !search && !sort.length && page === 1 && !Object.keys(where).length;
+const isFirst = ({ search, where, sort, page, size }: Query): boolean =>
+  !search && !sort.length && page === 1 && size === SIZES[0] && !Object.keys(where).length;
 
 /** What keeps the objects from being moved. */
 function whyNot(

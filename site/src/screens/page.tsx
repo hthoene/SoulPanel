@@ -247,12 +247,12 @@ function Content({
             <Items items={aside} {...parts} />
           </aside>
         </div>
-      ) : sections.length > 2 ? (
+      ) : sections.length > 2 || sections.some((one) => entryOf(one).items) ? (
         <TableOfContents
           className="sp-contents"
           // The address holds the page.
           onNavigate={(_, event) => event.preventDefault()}
-          items={sections.map(({ id, title: text }) => ({ href: `#${id}` as const, label: text }))}
+          items={sections.map(entryOf)}
         >
           {main}
         </TableOfContents>
@@ -262,6 +262,16 @@ function Content({
     </>
   );
 }
+
+const linkTo = ({ id, title }: Block) => ({ href: `#${id}` as const, label: title });
+/** Headings that stand above others have these below them. */
+const entryOf = (block: Block) => {
+  const inside = blockKinds.get(block.kind)?.items?.(block) ?? [];
+  const below = inside.flatMap((item) => (isField(item) ? [] : [item]));
+  const isChapter = inside.length > 0 && below.length === inside.length && below.every(isSection);
+  return { ...linkTo(block), ...(isChapter && { items: below.map(linkTo) }) };
+};
+const isSection = ({ kind }: Block) => kind === 'section';
 
 /** Also those in others. */
 const blocksIn = (items: readonly Item[]): readonly Block[] =>

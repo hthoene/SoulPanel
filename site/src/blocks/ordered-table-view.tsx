@@ -7,7 +7,7 @@ import { SelectionActions } from '@slop2gether/react/selection-actions';
 import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Conflict, TextButton } from '../fields/row.tsx';
+import { TextButton } from '../fields/row.tsx';
 import type { NumberField } from '../fields/number.ts';
 import { make, NEW, removal, REMOVED } from '../fields/objects.ts';
 import { mistake, show } from '../fields/register.ts';
@@ -15,12 +15,13 @@ import { useField, type Where } from '../fields/use-field.ts';
 import { move, placeOf } from '../order.ts';
 import { GripIcon } from '../parts/icons.tsx';
 import { useDrag } from '../parts/use-drag.ts';
-import { type Entry, useEntries, usePanel, usePart } from '../panel.ts';
+import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Arrangement, Place, Row, Value } from '../protocol.ts';
 import { addressOf, useRoute } from '../route.ts';
 import { arrangement, count, keyOf, record, same, textOf, typable, readNumber } from '../values.ts';
 import { AddRow, ChangeNumbers } from './ordered-table-dialogs.tsx';
 import type { BlockProps } from './kind.ts';
+import { Problem } from './row-problem.tsx';
 import type { OrderedTableBlock } from './ordered-table.ts';
 import { t } from '../text.ts';
 
@@ -607,31 +608,6 @@ function Body({
         <Problem key={entry.key} entry={entry} />
       ))}
     </>
-  );
-}
-
-function Problem({ entry }: { readonly entry: Entry }) {
-  const panel = usePanel();
-  return (
-    <tr role="row" className="sp-row-problem">
-      <td role="cell" colSpan={9}>
-        {entry.issue === 'conflict' ? (
-          <Conflict
-            entry={entry}
-            keep={() => panel.keepMine(entry.key)}
-            take={() => panel.undo(entry.key)}
-            after={() => {
-              const row = `tr[data-id="${CSS.escape(entry.draft.place.object ?? '')}"]`;
-              document.querySelector<HTMLElement>(`${row} input:not([type=checkbox])`)?.focus();
-            }}
-          />
-        ) : (
-          <p className="sp-problem">
-            {entry.title}: {entry.text}
-          </p>
-        )}
-      </td>
-    </tr>
   );
 }
 
