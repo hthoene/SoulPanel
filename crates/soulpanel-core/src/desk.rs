@@ -15,13 +15,17 @@ use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Reason, Refused, Value as _};
 
 use crate::Shared;
-use crate::data::{Answer, Place, count, digest_of, hidden, no_answer, nothing, sent, sum, text};
+use crate::data::{
+    Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sent, sum, text,
+};
 use crate::limit::Bucket;
-use crate::pages::Described;
-use crate::rights::{For, Known, Rights, Verb};
+use crate::pages::{Described, OTHERS};
+use crate::rights::{For, Grant, Known, Of, Rights, Verb, page_name};
+use crate::roles::{ADMIN, Roles};
 use crate::save::Saves;
-use crate::server::Ask;
-use crate::settings::{Operators, fits};
+use crate::server::{Ask, Away};
+use crate::session::Over;
+use crate::settings::fits;
 
 /// How long the plugins have to say which pages they have, all together.
 const DESCRIBING: Duration = Duration::from_secs(1);
@@ -37,6 +41,37 @@ pub struct Owner {
     pub who: Sender,
     /// Their name.
     pub name: String,
+    /// Somebody they have invited, whose session it is. The rights still come from them.
+    pub guest: Option<Guest>,
+}
+
+/// Somebody without an account of the game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guest {
+    /// What the invitation calls them.
+    pub name: String,
+    /// Their role.
+    pub role: String,
+}
+
+impl Owner {
+    /// The name of whoever sits at the browser.
+    pub fn shown(&self) -> &str {
+        self.guest.as_ref().map_or(&self.name, |guest| &guest.name)
+    }
+
+    /// Who has invited them.
+    pub fn inviter(&self) -> Option<&str> {
+        self.guest.as_ref().map(|_| &*self.name)
+    }
+
+    /// The player whose rights count. `None`: the console.
+    pub const fn player(&self) -> Option<u128> {
+        match self.who {
+            Sender::Player(player) => Some(player),
+            _ => None,
+        }
+    }
 }
 
 /// What a session reaches at most.
@@ -69,6 +104,8 @@ pub struct Desk {
     pub(crate) owner: Owner,
     pub(crate) scope: Scope,
     way: Way,
+    /// The roles as they were when the session began.
+    roles: Arc<Roles>,
     state: Mutex<State>,
     pub(crate) saves: Saves,
     is_closed: AtomicBool,
@@ -82,6 +119,8 @@ pub(crate) struct State {
     /// The public key of the browser and how it calls itself.
     browser: (Vec<u8>, String),
     language: Option<String>,
+    /// Whether the page knows proposals.
+    pub can_propose: bool,
     /// What somebody looks at, and a digest of what they see there.
     pub open: BTreeMap<Place, String>,
     /// What the plugins have said last of their pages.
@@ -104,15 +143,16 @@ impl Desk {
     pub fn new(shared: Arc<Shared>, number: u32, owner: Owner, scope: Scope, way: Way) -> Self {
         let saves = f64::from(shared.settings.get().limits.saves_a_minute);
         Self {
-            shared,
             number,
             owner,
             scope,
             way,
+            roles: shared.roles(),
             state: Mutex::new(State {
                 known: Known::default(),
                 browser: Default::default(),
                 language: None,
+                can_propose: false,
                 open: BTreeMap::new(),
                 plugins: BTreeMap::new(),
                 pages: BTreeMap::new(),
@@ -122,7 +162,13 @@ impl Desk {
             saves: Saves::default(),
             is_closed: AtomicBool::new(false),
             is_looking: AtomicBool::new(false),
+            shared,
         }
+    }
+
+    /// The number of its session.
+    pub const fn number(&self) -> u32 {
+        self.number
     }
 
     /// Who it belongs to.
@@ -135,8 +181,10 @@ impl Desk {
     }
 
     /// A browser sits down at it. Nothing is open there yet.
-    pub fn opened(&self, key: &[u8], browser: &str, language: &str) {
+    /// `can`: what its page can do.
+    pub fn opened(&self, key: &[u8], browser: &str, language: &str, can: &[String]) {
         let mut state = self.state();
+        state.can_propose = can.iter().any(|can| can == "proposals-1");
         state.browser = (key.to_vec(), browser.to_owned());
         state.language = Some(language.to_owned()).filter(|language| !language.is_empty());
         state.open.clear();
@@ -171,10 +219,124 @@ impl Desk {
 
     /// Whether its person may do nothing any more, so that it has to end. Asks the server.
     pub fn has_lost(&self) -> bool {
-        let see = ["soulpanel.see".to_owned()].into();
-        let lost = self.rights(&see, For::Showing, |rights| !rights.may("soulpanel.see"));
+        let state = self.state();
+        let plugins: Vec<_> = state.plugins.values().cloned().collect();
+        drop(state);
+        let pages = plugins.iter().flat_map(|described| {
+            let pages = described.said.pages.iter();
+            pages.map(|page| (described.offers.plugin.as_str(), page.id.as_str()))
+        });
+        let pages: Vec<_> = pages
+            .filter(|(plugin, page)| self.scope.has(plugin, page))
+            .collect();
+        let node = |(plugin, page): &(&str, &str)| Verb::See.node(plugin, page, None);
+        let nodes = pages.iter().map(node).collect();
+        let lost = self.rights(&nodes, For::Showing, |rights| {
+            let sees = |page: &(&str, &str)| {
+                rights.grants(&node(page), &page_name(page.0, page.1), Of::Any) == Grant::Yes
+            };
+            !pages.is_empty() && !pages.iter().any(sees)
+        });
         // Of whoever is not in the game nothing new is known.
-        lost.unwrap_or(false) || self.state().known.has_lost()
+        lost.unwrap_or(false) || self.is_known_to_have_lost()
+    }
+
+    /// Asks for the rights to everything there is, each page and each value: so that is what this
+    /// session has at most, however rights change later. Waits for the plugins, so not on a tick.
+    /// Whether there is anything to open.
+    pub fn learn(&self) -> bool {
+        self.describe(None, Instant::now() + DESCRIBING);
+        let nodes = self.everything(Instant::now() + DESCRIBING);
+        // Whether they are lost already is what `has_lost` finds out.
+        let _ = self.rights(&nodes, For::Showing, |_| ());
+        !self.has_lost()
+    }
+
+    /// Rights of its person have changed: what comes new does not count here.
+    pub fn freeze(&self) {
+        self.state().known.freeze();
+    }
+
+    /// What is known of their rights, to go on after a restart.
+    pub(crate) fn known(&self) -> Known {
+        self.state().known.clone()
+    }
+
+    /// Whether that is different, by another stamp.
+    pub(crate) fn stamp(&self) -> (u64, bool, Option<bool>) {
+        self.state().known.stamp()
+    }
+
+    /// Goes on with it.
+    pub(crate) fn go_on(&self, known: Known) {
+        self.state().known = known;
+    }
+
+    /// Stands for the roles its session began with.
+    pub(crate) fn roles_digest(&self) -> String {
+        self.roles.digest()
+    }
+
+    /// The sessions this person may see: their own with those of their guests, or all.
+    fn sessions(&self) -> Answer {
+        if self.owner.guest.is_some() {
+            return Err(hidden());
+        }
+        let sees_all = self.holds(OTHERS, For::Showing).unwrap_or(false);
+        let mut all = self.shared.sessions.list();
+        all.retain(|one| sees_all || one.owner.who == self.owner.who);
+        let one = |one: crate::Listed| {
+            let kind = match (&one.owner.guest, one.owner.player()) {
+                (Some(_), _) => "guest",
+                (None, Some(_)) => "player",
+                (None, None) => "console",
+            };
+            let mut all = vec![
+                ("id", one.number.into_data()),
+                ("person", one.owner.shown().into()),
+                ("kind", kind.into()),
+                ("since", one.since.into_data()),
+                (
+                    "here",
+                    one.browser
+                        .as_ref()
+                        .is_some_and(|browser| browser.is_here)
+                        .into(),
+                ),
+                ("can-end", true.into()),
+            ];
+            all.extend(one.owner.inviter().map(|by| ("by", by.into())));
+            if let Some(browser) = one.browser {
+                all.push(("browser", browser.name.into()));
+                all.push(("sign", browser.sign.into()));
+            }
+            if one.number == self.number {
+                all.push(("this", true.into()));
+            }
+            fields(all)
+        };
+        Ok(data!({ "sessions": all.into_iter().map(one).collect::<Vec<_>>() }))
+    }
+
+    /// Ends one of them. That takes something away, so their own ones end also while they are not in
+    /// the game.
+    fn end_session(&self, question: &Data) -> Answer {
+        let number = count(question, "session").and_then(|number| u32::try_from(number).ok());
+        let all = self.shared.sessions.list();
+        let one = all.iter().find(|one| Some(one.number) == number);
+        let one = one
+            .filter(|_| self.owner.guest.is_none())
+            .ok_or_else(hidden)?;
+        if one.owner.who != self.owner.who && !self.holds(OTHERS, For::Changing)? {
+            return Err(hidden());
+        }
+        let over = if one.number == self.number {
+            Over::Browser
+        } else {
+            Over::Game
+        };
+        self.shared.sessions.end(one.number, over);
+        Ok(Data::Fields(BTreeMap::new()))
     }
 
     /// The same as far as it is known already, without asking.
@@ -190,32 +352,67 @@ impl Desk {
         then: impl FnOnce(&Rights<'_>) -> T,
     ) -> Answer<T> {
         self.is_open()?;
-        let Sender::Player(player) = self.owner.who else {
-            return Ok(then(&Rights::all()));
+        let now = self.shared.roles();
+        let roles = [&*self.roles, &*now];
+        let guest = self.owner.guest.as_ref().map(|guest| &*guest.role);
+        let Some(player) = self.owner.player() else {
+            return Ok(then(&Rights::new(None, roles, guest)));
         };
-        let settings = self.shared.settings.get();
-        let level = match settings.rights.operators {
-            Operators::Admin => settings.rights.operator_level,
-            // Nobody has this one.
-            Operators::None => u8::MAX,
-        };
-        let asked = Known::asked(nodes);
+        let level = self.shared.settings.get().rights.level();
+        let asked = Known::asked(nodes, &self.roles);
         let server = &self.shared.server;
-        let standing = server.standing(player, &asked);
-        let is_operator = standing.is_some() || server.is_operator(player);
+        let names: Vec<_> = asked.iter().map(String::as_str).collect();
+        let standing = server.standing(player, &names);
+        let away = standing.is_none().then(|| server.away(player));
         let mut state = self.state();
-        let rights = state
+        let away = || {
+            away.unwrap_or(Away {
+                is_operator: true,
+                may_join: true,
+            })
+        };
+        let inviter = self.owner.inviter();
+        state
             .known
-            .take(&asked, standing, level, is_for, || is_operator)?;
-        Ok(then(&rights))
+            .take(&asked, standing, level, is_for, inviter, away)?;
+        Ok(then(&Rights::new(Some(&state.known), roles, guest)))
+    }
+
+    /// Whether they have a right that is no place in the panel, such as that for the log.
+    pub(crate) fn holds(&self, node: &str, is_for: For) -> Answer<bool> {
+        self.rights(&[node.to_owned()].into(), is_for, |rights| {
+            rights.holds(node)
+        })
+    }
+
+    /// By what they are here, in a word or two.
+    pub(crate) fn role(&self) -> String {
+        if let Some(guest) = &self.owner.guest {
+            return guest.role.clone();
+        }
+        if self.owner.player().is_none() {
+            return "Console".to_owned();
+        }
+        let state = self.state();
+        let held = state.known.roles(&self.roles);
+        match &held[..] {
+            [] => "Player".to_owned(),
+            all if all.contains(&ADMIN) => "Operator".to_owned(),
+            all => all.join(", "),
+        }
     }
 
     /// Who asks, as the plugins are told.
     pub(crate) fn asked(&self) -> Asked {
-        let by = match self.owner.who {
-            Sender::Player(player) => Person::player(Uuid::from_u128(player), &self.owner.name),
-            _ => Person::new(Asks::Console),
+        let mut by = match self.owner.player() {
+            Some(player) => Person::player(Uuid::from_u128(player), &self.owner.name),
+            None => Person::new(Asks::Console),
         };
+        if let Some(guest) = &self.owner.guest {
+            by = Person::new(Asks::Guest);
+            by.name = Some(guest.name.clone());
+            by.r#for = Some(self.owner.name.clone());
+        }
         let mut asked = Asked::by(by);
         asked.language.clone_from(&self.state().language);
         asked
@@ -272,6 +469,8 @@ impl Desk {
                 Place::read(question).and_then(|place| self.options(&place, question, until))
             }
             "find" => Ok(self.find(text(question, "text").unwrap_or_default(), until)),
+            "sessions" => self.sessions(),
+            "end-session" => self.end_session(question),
             "log" => Ok(self.log(count(question, "count").unwrap_or(8))),
             // A newer site has asked although we have not named the ability.
             _ => Err(Refused::new(
@@ -297,10 +496,13 @@ impl Desk {
                 .warn(&format!("secret.key cannot be used: {error}"));
             Refused::new("failed".into(), "The console says more.")
         })?;
-        let who = match self.owner.who {
-            Sender::Player(player) => player.to_be_bytes().to_vec(),
-            _ => Vec::new(),
-        };
+        let mut who = self
+            .owner
+            .player()
+            .map_or(Vec::new(), |player| player.to_be_bytes().to_vec());
+        if let Some(guest) = &self.owner.guest {
+            who.extend([b"guest", guest.name.as_bytes()].concat());
+        }
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
         let said = [&digest_of(&self.state().browser.0)[..], &who].concat();
         Ok(Data::bytes(ring::hmac::sign(&key, &said).as_ref()))
@@ -320,7 +522,11 @@ impl Desk {
             }
             let node = Verb::See.node(plugin, page, None);
             let nodes = [node.clone()].into();
-            let rights = || self.rights(&nodes, For::Showing, |rights| rights.may(&node));
+            let name = page_name(plugin, page);
+            let rights = || {
+                let sees = |rights: &Rights<'_>| rights.grants(&node, &name, Of::Any) == Grant::Yes;
+                self.rights(&nodes, For::Showing, sees)
+            };
             let may = self.within(&place).is_ok() && rights().unwrap_or(false);
             known.borrow_mut().insert(place, may);
             may

@@ -21,6 +21,8 @@ soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "48a69e7bfa969
 soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "48a69e7bfa969f135f118380df8c04dc2e19a30b" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Files people edit by hand that are no settings, such as roles.toml. The version SoulKit uses.
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 # The bodies of messages. The same encoding, by the same crate, as between plugins.
 ciborium = "0.2.2"
 # All cryptography. The TLS of the outgoing connection uses it as well, so there is only one.

@@ -24,6 +24,7 @@ use crate::data::{Answer, Place, fields, list, plain, random_name, sent, text};
 use crate::desk::Desk;
 use crate::disk::{Care, Open};
 
+use judge::Manner;
 pub use settle::Settled;
 
 /// How long all plugins have to say whether it would work.
@@ -308,7 +309,7 @@ impl Desk {
         let judged: Vec<_> = parts
             .iter()
             .zip(&seen)
-            .map(|(part, seen)| self.judge(part, seen))
+            .map(|(part, seen)| self.judge(part, seen, Manner::Saves))
             .collect();
         // Rights nobody can check are a no to all of it.
         let absent = judged.iter().find_map(|one| match one {
@@ -360,7 +361,7 @@ impl Desk {
             }
             // It may have taken minutes, and rights can be gone since.
             for (part, seen) in parts.iter().zip(&seen) {
-                self.judge(part, seen)?;
+                self.judge(part, seen, Manner::Saves)?;
             }
         }
         let orders = self.want(id, &parts, &seen)?;

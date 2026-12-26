@@ -88,6 +88,17 @@ pub fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// What [`hex`] gave.
+pub fn unhex(text: &str) -> Option<Vec<u8>> {
+    let digits = text.chars().map(|digit| digit.to_digit(16));
+    let digits: Vec<_> = digits.collect::<Option<_>>()?;
+    let two = |two: &[u32]| match two {
+        [high, low] => u8::try_from(high * 16 + low).ok(),
+        _ => None,
+    };
+    digits.chunks(2).map(two).collect()
+}
+
 /// 12 random bytes as text.
 pub fn random_name() -> Result<String, Refused> {
     use ring::rand::{SecureRandom as _, SystemRandom};

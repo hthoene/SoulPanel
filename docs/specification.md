@@ -116,7 +116,7 @@ sequenceDiagram
 ```
 
 - **The link** works for 10 minutes and for one browser: the one that is confirmed. Its secret stands behind the `#`, which browsers do not send to any server. The page removes it from the address bar at once.
-- **The code** ties the browser to the person: only the page they have in front of them shows it. A browser confirmed once is recognised for 30 days (`links.remember-browser`) and opens without a code; it is still told in the game with a button that ends it.
+- **The code** ties the browser to the person: only the page they have in front of them shows it. A browser is recognised for the session it was let into, also after a restart. A new link always needs a new code: a browser that needs none for new links was planned (`links.remember-browser`), but Soulshale wants it only within one session that can be seen and ended in the game.
 - **Before the code nothing is sent,** not even the name of the server or the list of plugins.
 - **Reloading the page** goes on without a new link. So does a restart of the game server, if the person is back in the game (`sessions.survive-restart`): some settings need one.
 - **From the console** the same works; the code is then typed on the console. A link in the console stands in the server's log, which does no harm because of the code.
@@ -246,7 +246,8 @@ as = "propose"
 - `only` names objects a role is limited to, for each page, by their id with `*`. What it names must fit both before and after a change: nobody moves an object out of their limit or into it. It exists in roles only; a permission plugin cannot be asked for "which names".
 - **Own things (P3):** `only = ["own"]` lets players edit what belongs to them, such as their plot. The owner of the values says what is whose. The contract has the place for it from the start (`own` in 8.3).
 - A `*` can stand for the plugin, so a rule holds for plugins installed later. `settings` is the usual name of a settings page.
-- A mistake in `roles.toml` keeps the roles from before and is named with its line. At the start of the server a wrong role allows nothing.
+- A mistake in `roles.toml` keeps the roles from before and is named with its line. At the start of the server only the three that are always there count then.
+- **To see a page one needs the right for the page itself,** not only for one of its fields. A page reached by a role that is limited to some objects shows only those, in the table, its numbers and the search.
 
 ### 6.5 What gives power
 
@@ -330,7 +331,7 @@ An operator types `/soulpanel`, clicks, types the code, and changes what they li
 | What happens | What stops it |
 |---|---|
 | A shared computer, the tab stays open | 30 minutes without use; `/soulpanel end` from the game |
-| A remembered browser is stolen | it needs a fresh link from its person as well; every opening is told in the game |
+| A browser is stolen with its open session | it is recognised only for this one session, which `/soulpanel sessions` shows and `/soulpanel end` ends; its coming back after a break is told in the game |
 | The service repeats, swaps or leaves out messages | every message is numbered and sealed; a gap ends the connection, a repeated order runs once (8.6) |
 | Another plugin calls the functions of a panel | changing functions are restricted: sandboxed plugins need the owner's grant. Native and Java plugins can do everything anyway [R] |
 
@@ -815,13 +816,11 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 | `site.enabled` • | `true` | off: no connection outwards, the plugin rests |
 | `site.certificates` • | none | a file with certificates of one's own |
 | `links.valid-minutes` • | 10 | |
-| `links.confirm` | `"new-browser"` | or `"always"`; there is no "never" |
-| `links.remember-browser` | 30 days | 0: never |
-| `sessions.most`, `.per-person` | 8, 2 | |
+| `sessions.most`, `.per-person` • | 8, 2 | a new link replaces one the same person has not used yet, and at their limit a session whose page is closed |
 | `sessions.idle-minutes`, `.most-hours` • | 30, 8 | |
 | `sessions.after-leaving-minutes` • | 30 | pages can be read, nothing changed (6.9). 0: ends with leaving |
 | `sessions.look-seconds` • | 10 | open pages are read again, for plugins that do not tell of changes |
-| `sessions.survive-restart` | `true` | |
+| `sessions.survive-restart` • | `true` | not if the roles are others by then |
 | `rights.operators` • | `"admin"` | role of operators; `"none"` |
 | `rights.operator-level` • | 4 | from which level on operators have it, 1 to 4 |
 | `confirm.power` | `"self"` | `"other"`, `"console"` |

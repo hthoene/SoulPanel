@@ -10,7 +10,7 @@ use soulkit_api::sdk;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::{Fault, Reason, Refused, Value as _};
 
-use super::judge::{Seen, asked_by};
+use super::judge::{Manner, Seen, asked_by};
 use super::settle::{Found, wanted};
 use super::{Part, refused, result};
 use crate::data::{fields, nothing, plain};
@@ -56,7 +56,9 @@ impl Desk {
         let mut stands = Vec::new();
         for ((part, seen), order) in parts.iter().zip(seen).zip(orders) {
             // The plugins before may have taken their time, and rights can be gone since.
-            let may = self.is_open().and_then(|()| self.judge(part, seen));
+            let may = self
+                .is_open()
+                .and_then(|()| self.judge(part, seen, Manner::Saves));
             let stand = match may {
                 Ok(_) => self.apply(id, part, seen, order),
                 Err(no) => Stand::Refused(no),
@@ -127,7 +129,7 @@ impl Desk {
             if let Err(no) = self.agree(id, &[asked_by(part, seen, &text)]) {
                 return Stand::Refused(no);
             }
-            if let Err(no) = self.judge(part, seen) {
+            if let Err(no) = self.judge(part, seen, Manner::Saves) {
                 return Stand::Refused(no);
             }
             apply.id = format!("{order}-asked");

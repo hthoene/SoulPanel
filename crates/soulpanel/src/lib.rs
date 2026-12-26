@@ -47,17 +47,17 @@ impl SoulPanelPlugin {
     fn listen(load: &mut Load<Self, sdk::Concurrent>) -> Result<()> {
         // An empty node means that any may have changed, also by /op.
         load.on::<PermissionsChanged>().handle(|this, _, event| {
-            this.state.tell_of(event.player().to_u128(), Event::Rights);
+            this.state.rights_changed(Some(event.player().to_u128()));
             Ok(())
         })?;
         load.on::<PlayerLeave>().handle(|this, _, event| {
             this.state
-                .tell_of(event.player().to_u128(), Event::Person(false));
+                .tell_of(event.player().to_u128(), || Event::Person(false));
             Ok(())
         })?;
         load.on::<PlayerJoin>().handle(|this, _, event| {
             this.state
-                .tell_of(event.player().to_u128(), Event::Person(true));
+                .tell_of(event.player().to_u128(), || Event::Person(true));
             Ok(())
         })?;
         load.on::<PluginApiAdded>().handle(|this, _, api| {
@@ -98,6 +98,7 @@ impl ConcurrentPlugin for SoulPanelPlugin {
         let state = Arc::new(State::new(&folder, settings, Arc::clone(kit.texts())));
         let _ = own.set(Arc::clone(&state));
         state.use_look();
+        kit.log(&state.read_roles());
         Self::listen(load)?;
         Ok(Self { state })
     }
@@ -117,6 +118,7 @@ impl ConcurrentPlugin for SoulPanelPlugin {
             );
         }
         self.state.settle();
+        self.state.restore();
         Ok(())
     }
 

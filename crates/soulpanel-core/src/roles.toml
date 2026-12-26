@@ -1,0 +1,51 @@
+# Roles of SoulPanel: named sets of rights. /soulpanel reload reads this file again.
+#
+# Somebody has a role through the right soulpanel.role.<name> in the permission plugin, so groups work
+# as usual. With LuckPerms: /lp group moderator permission set soulpanel.role.moderator
+# They also need the right soulpanel.use to open the panel.
+#
+# Three are ready:
+#   admin     everything, with a question in the game for what gives power over the server.
+#             Operators of level 4 have it (config.toml, [rights])
+#   look      sees everything but what tells something about people
+#   propose   sees the same and can propose changes, which wait for somebody else's yes
+#
+# A right is <verb>.<plugin>.<page>.<value>. Each step can be left out from the end, and then it holds
+# for everything below; * stands for any plugin. The verbs:
+#   see, edit, make, remove, do (buttons), import, export (files), propose, approve (deciding about
+#   proposals), power (what gives power over the server, besides edit), private (seeing what tells
+#   something about people)
+# Whoever is to change something needs see as well. A - in front denies. The more exact entry wins, and
+# of two that are equally exact the one that denies. That limits this role only: several roles add up.
+#
+#   base = "moderator"   takes over another role
+#   as = "propose"       every change this role allows becomes a proposal
+#   only                 the objects of a page the role is limited to, by their names, with * for any
+#                        letters
+#
+# Take the # away to use one of these examples.
+
+# Watches over regions and plots. No settings, nothing that makes the console run commands.
+#[roles.moderator]
+#rights = [
+#  "see.soulguard.regions", "edit.soulguard.regions.flags", "edit.soulguard.regions.members",
+#  "see.soulplots.plots", "edit.soulplots.plots", "do.soulplots.plots", "-do.soulplots.plots.delete",
+#]
+
+# Builds the event worlds: only regions whose name begins with event_, in the world creative.
+#[roles.event-team]
+#rights = ["see.soulguard.regions", "edit.soulguard.regions", "make.soulguard.regions"]
+#only = { "soulguard.regions" = ["creative/event_*"] }
+
+# Prices and texts of the shop, nothing else on the server.
+#[roles.shop]
+#rights = ["see.shop", "edit.shop", "import.shop.items", "-edit.shop.settings"]
+
+# Keeps the server running: settings of all plugins, but no regions, plots or people.
+#[roles.technician]
+#rights = ["see.*.settings", "edit.*.settings", "power.*.settings"]
+
+# Tries things out: everything they do waits for somebody else's yes.
+#[roles.trainee]
+#base = "moderator"
+#as = "propose"

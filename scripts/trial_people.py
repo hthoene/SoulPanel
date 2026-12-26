@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Several people with different rights at the same time, on a real server with a permission plugin.
+
+usage: trial_people.py [roles | two | loses | restart] ...     all of them without a name
+
+- roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
+- two         two people at once, the list of sessions, and one ends that of the other
+- loses       a right goes, or comes, while a page is open
+- restart     both go on after a restart, and a role that is another one meanwhile does not
+
+Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
+By starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA).
+"""
+
+import re
+import sys
+
+import trial
+from bundle import DIST
+from safety import Safety, change
+from server import build
+from trial import Player
+
+ROLES = """
+[roles.shop]
+rights = ["see.shop", "edit.shop"]
+
+[roles.carer]
+rights = ["see.zoo.animals", "edit.zoo.animals", "remove.zoo.animals"]
+only = { "zoo.animals" = ["l*"] }
+"""
+
+
+class People(Safety):
+    def __init__(self):
+        super().__init__("people", DIST / "warden.soul")
+        self.file_of_roles = self.plugins / "soulpanel/roles.toml"
+        self.file_of_roles.write_text(ROLES)
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+        self.tom = self.joins("Tom")
+        for node in ("use", "role.shop", "role.carer"):
+            self.warden("allow", f"Tom soulpanel.{node}")
+        self.other = self.another()
+
+    def joins(self, name):
+        player = Player(self.server, name)
+        self.programs.append(player)
+        return player
+
+    def warden(self, word, node):
+        self.expect(f"warden {word} {node}", f"warden: {word} {node}")
+
+    def lets_in(self, player, browser, command="soulpanel"):
+        """Opens the page of somebody in this browser."""
+        browser.order(open=player.opens(command))
+        browser.shows("Type this in the game")
+        code = re.search(r"yes (\d{6})", browser.text()).group(1)
+        player.say(f"soulpanel yes {code}")
+        browser.shows("Overview")
+
+    def ends(self):
+        self.server.expect("all sessions end", "soulpanel end all", "Sessions ended|no session")
+
+    def roles(self):
+        server, tom, other = self.server, self.tom, self.other
+        server.expect("the roles", "soulpanel roles", "carer · see.zoo.animals")
+        server.expect("one of them", "soulpanel roles carer", "on zoo.animals only: l")
+        for right, pattern in [
+            ("edit.shop.settings.price", "The role shop allows it by edit.shop"),
+            ("edit.zoo.animals.weight", "The role carer allows it .* for l. only"),
+            ("power.shop.settings.command", "Nobody allows it. Roles they have: carer, shop"),
+        ]:
+            server.expect(f"who decides about {right}", f"soulpanel test Tom {right}", pattern)
+        server.expect("an operator", "soulpanel test Mia power.shop", "Mia may: soulpanel.power.shop")
+        self.lets_in(tom, other)
+        self.check("the page names the role", other.shows("Tom · carer, shop"))
+        other.change("shop", "settings", price=33)
+        self.check("what the role allows is saved", other.saves("shop") and self.file()["price"] == 33, self.file())
+        other.go("zoo", "animals")
+        self.check("the limited table", other.shows("leo") and "max" not in other.text() and "zoe" not in other.text(), other.text())
+        other.go("zoo", "settings")
+        self.check("a page that is hidden", other.shows("does not exist, or you may not see it"), other.text())
+        self.file_of_roles.write_text("[roles.shop]\nrights = [\n  'fly.shop']\n")
+        server.expect("a mistake is named with its line", "soulpanel reload", r"roles.toml.*3.*does not begin")
+        other.go("shop", "settings")
+        self.check("and the roles from before count", other.value("shop", "settings", "price") == "33", other.text())
+        self.file_of_roles.write_text(ROLES)
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+
+    def two(self):
+        browser, other, mia, tom = self.browser, self.other, self.mia, self.tom
+        self.ends()
+        self.lets_in(mia, browser)
+        self.lets_in(tom, other)
+        browser.go("shop", "settings")
+        other.change("shop", "settings", price=44)
+        self.check("one saves", other.saves("shop"))
+        self.check("the other sees it", browser.order(until="[...document.querySelectorAll('input')].some((i) => i.value === '44')"))
+        browser.change("shop", "settings", price=45)
+        other.change("shop", "settings", price=46)
+        self.check("both change the same: the first counts", browser.saves("shop"))
+        other.save()
+        self.check("and the other decides", other.shows("needs your decision") or other.shows("conflict"), other.text())
+        other.press("Discard")
+        self.hears("everybody sees their own session", tom.types("soulpanel sessions", "Tom"), "Tom")
+        self.hears("and operators all", mia.types("soulpanel sessions", "Tom"), "Tom")
+        self.hears("nobody ends that of others", tom.types("soulpanel end Mia", "."), "no session")
+        self.hears("except with the right for it", mia.types("soulpanel end Tom", "ended"), "ended: 1")
+        self.check("it is over there", other.shows("type this in the game"), other.text())
+        browser.change("shop", "settings", price=47)
+        self.check("and goes on here", browser.saves("shop"))
+        # A code belongs to one of two links, whichever that is.
+        links = [tom.opens(), mia.opens()]
+        first, second = (self.stranger(link) for link in links)
+        code, _ = first.code(), second.code()
+        self.hears("a code of somebody else", mia.types(f"soulpanel yes {code}", "Attempts left"), "left: 2")
+        tom.say(f"soulpanel yes {code}")
+        self.check("their own", first.hears(lambda one: one.get("body", {}).get("news") == "open"), first.lines)
+        self.check("nobody else is in", second.answer(second.sends({"ask": "start"}), 1) is None, second.lines)
+
+    def loses(self):
+        tom, other = self.tom, self.other
+        self.ends()
+        self.lets_in(tom, other)
+        other.change("shop", "settings", price=50)
+        self.warden("deny", "Tom soulpanel.edit.shop.settings.price")
+        self.check("the field is closed at once", other.shows("1 cannot be saved"), other.text())
+        before = self.file()["price"]
+        page = self.stranger(tom.opens())
+        tom.say(f"soulpanel yes {page.code()}")
+        page.hears(lambda one: one.get("body", {}).get("news") == "open")
+        values = page.values()
+        answer = page.saves(change(51, values["price"]["version"]))
+        self.check("a page that sends it all the same", "saved" not in str(answer) and self.file()["price"] == before, answer)
+        self.warden("allow", "Tom soulpanel.power.shop")
+        self.warden("allow", "Tom soulpanel.see.zoo.settings")
+        answer = page.saves(change("say hi", values["command"]["version"], "command"))
+        self.check("a new right does not count in an open session", "saved" not in str(answer), answer)
+        answer = page.asks("page", plugin="zoo", page="settings")
+        self.check("nor for a page", answer.get("refused") == "not-found", answer)
+        self.hears("two sessions are the most", tom.types("soulpanel", "sessions already"), "You have 2")
+        tom.types("soulpanel end", "ended")
+        page = self.stranger(tom.opens())
+        tom.say(f"soulpanel yes {page.code()}")
+        page.hears(lambda one: one.get("body", {}).get("news") == "open")
+        self.check("it does with the next link", "values" in page.asks("page", plugin="zoo", page="settings"))
+        self.warden("deny", "Tom soulpanel.use")
+        self.check("without the last right the session ends", page.end() == "game", page.lines[-2:])
+        self.warden("allow", "Tom soulpanel.use")
+        for node in ("edit.shop.settings.price", "power.shop", "see.zoo.settings"):
+            self.warden("forget", f"Tom soulpanel.{node}")
+
+    def restart(self):
+        browser, other, server = self.browser, self.other, self.server
+        self.ends()
+        self.lets_in(self.mia, browser)
+        self.lets_in(self.tom, other)
+        browser.change("zoo", "settings", price=61)
+        other.change("shop", "settings", price=62)
+        kept = self.plugins / "soulpanel/sessions.json"
+        self.check("only the server can read the file", kept.stat().st_mode & 0o777 == 0o600, oct(kept.stat().st_mode))
+        server.stop()
+        browser.shows("The connection to your server is lost")
+        server.run()
+        browser.until_gone("The connection to your server is lost")
+        browser.save()
+        self.check("nothing is changed before the person is back", browser.shows("in the game"), browser.text())
+        self.mia, self.tom = self.joins("Mia"), self.joins("Tom")
+        self.check("then it is", browser.saves("zoo") and self.file("zoo")["price"] == 61, self.file("zoo"))
+        # The permission plugin has forgotten everything, so Tom has no right any more.
+        self.check("who has lost everything meanwhile is out", other.shows("type this in the game"), other.text())
+        for node in ("use", "role.shop"):
+            self.warden("allow", f"Tom soulpanel.{node}")
+        server.stop()
+        self.file_of_roles.write_text(ROLES.replace("edit.shop", "power.shop"))
+        server.run()
+        self.mia = self.joins("Mia")
+        self.check("other roles after a restart: a new link", browser.shows("The connection to your server is lost"), browser.text())
+        server.expect("no session is open", "soulpanel sessions", "No session is open")
+
+
+if __name__ == "__main__":
+    trial.prepare()
+    if "SKIP_BUILD" not in trial.os.environ:
+        build("scripts/warden", "native")
+    parts = sys.argv[1:] or ["roles", "two", "loses", "restart"]
+    people = People()
+    people.run(*(getattr(people, part) for part in parts))

@@ -254,3 +254,66 @@ fn a_silent_browser_and_too_many_questions_are_turned_away() {
         (8, &"busy".into())
     );
 }
+
+#[test]
+fn a_session_goes_on_after_a_restart_and_nothing_else_does() {
+    let mut game = Game::new("restart");
+    let shared = Arc::clone(&game.scene.shared);
+    let mia = Browser::new().unwrap();
+    // A link nobody has used is worth nothing afterwards.
+    assert_eq!(over(&game.session.stops()), Some(Over::Stopping));
+    assert_eq!(Session::kept(&shared).unwrap().len(), 0);
+
+    let mut game = Game::new("restart");
+    game.enter(&mia, 1);
+    assert!(game.session.desk().learn());
+    let link = game.session.link();
+    let shared = Arc::clone(&game.scene.shared);
+    assert_eq!(game.session.stops(), [Do::Rest]);
+    let now = game.now;
+    let start = |shared: &Arc<crate::Shared>| {
+        let mut all = Session::kept(shared).unwrap();
+        let kept = all.pop()?;
+        Some(Session::with_kept(
+            Arc::clone(shared),
+            kept,
+            Box::new(|_| {}),
+            now,
+        ))
+    };
+    let again = start(&shared).unwrap();
+    assert_eq!(again.link(), link);
+    // It is the same person, but so far nobody can say what they may do now.
+    game.session = again;
+    *game.scene.town.is_away.lock().unwrap() = true;
+    let page = data!({ "ask": "page", "plugin": "shop", "page": "prices" });
+    let desk = Arc::clone(game.session.desk());
+    assert_eq!(at(&desk.answer(&page), "title"), &Data::from("Prices"));
+    let answer = |id: &str| {
+        let (send, take) = std::sync::mpsc::channel();
+        let wanted = super::save(id, vec![super::set("shop", "price", 20, "1")]);
+        desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
+        take.recv().unwrap()
+    };
+    assert_eq!(at(&answer("a"), "refused"), &Data::from("offline"));
+    *game.scene.town.is_away.lock().unwrap() = false;
+    game.session.person_is_here(true, game.now);
+    assert_eq!(super::results(&answer("b")), ["saved"]);
+    // The same browser needs no code, and no other gets in.
+    let (_, told) = game.join(&mia, 1);
+    assert_eq!(at(&told[0], "news"), &Data::from("open"));
+    let (_, told) = game.join(&Browser::new().unwrap(), 2);
+    assert_eq!(at(&told[0], "reason"), &Data::from("used"));
+
+    // What is over does not come back, and neither does one that began with other roles.
+    game.session.keep();
+    game.session.end(Over::Game);
+    assert!(start(&shared).is_none());
+    let mut game = Game::new("restart");
+    game.enter(&mia, 1);
+    game.session.keep();
+    let folder = &game.scene.folder;
+    std::fs::write(folder.join("roles.toml"), "[roles.new]\nrights = ['see']").unwrap();
+    game.scene.shared.read_roles().unwrap();
+    assert!(Session::kept(&game.scene.shared).unwrap().is_empty());
+}

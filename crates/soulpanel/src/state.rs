@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender as Way, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender as Way, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -15,14 +15,14 @@ use soulkit_server::sdk::warn;
 use soulkit_server::texts::Texts;
 use soulpanel_core::disk::Disk;
 use soulpanel_core::settings::Settings;
-use soulpanel_core::{Browser, Over, Owner, Scope, Session, Shared};
+use soulpanel_core::{Desk, Full, Listed, Over, Owner, Scope, Session, Shared, WrongRoles};
 use soulpanel_link::Address;
 use soulpanel_wire::door::Typed;
 use soulpanel_wire::limits::VERSION;
 
 use crate::helpers::Helpers;
 use crate::live::{Live, plugin_of};
-use crate::work::{Event, Line, Seen, Work, events};
+use crate::work::{Event, Line, Work, events};
 
 /// How long somebody waits for the website before they hear that it cannot be reached.
 const REACHING: Duration = Duration::from_secs(10);
@@ -35,35 +35,31 @@ pub struct State {
     /// Threads for whatever waits for plugins.
     pub helpers: Helpers,
     live: Arc<Live>,
-    running: Mutex<Option<Running>>,
+    running: Mutex<Vec<Running>>,
     /// Threads of saves.
     saves: Mutex<Vec<JoinHandle<()>>>,
     count: AtomicU32,
     is_stopped: AtomicBool,
 }
 
-/// The session that is open. For the trial there is one at a time.
+/// The thread of a session.
 #[derive(Debug)]
 struct Running {
     number: u32,
     owner: Owner,
-    since: Instant,
+    desk: Arc<Desk>,
     way: Way<Event>,
-    seen: Arc<Seen>,
     thread: JoinHandle<()>,
 }
 
-/// A session, for lists.
-#[derive(Clone, Debug)]
-pub struct Listed {
-    /// Its number.
-    pub number: u32,
-    /// Whose it is.
-    pub owner: Owner,
-    /// Minutes since it began.
-    pub minutes: u64,
-    /// Its browser, once one is in.
-    pub browser: Option<Browser>,
+/// What a session needs to begin.
+struct Begins {
+    session: Session,
+    address: Address,
+    way: Way<Event>,
+    events: Receiver<Event>,
+    /// Hears whether the service has taken it. `None`: it goes on after a restart, and nobody waits.
+    ready: Option<Way<Result<(), String>>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -104,6 +100,25 @@ impl State {
         texts.use_palette(settings.colors.palette());
     }
 
+    /// Reads `roles.toml`. After a mistake the roles from before count; at the start those are the ones
+    /// that are always there.
+    pub fn read_roles(&self) -> Vec<Problem> {
+        const FILE: &str = "roles.toml";
+        let before = self.shared.roles();
+        let read = self.shared.read_roles();
+        if *before != *self.shared.roles() {
+            self.rights_changed(None);
+        }
+        match read {
+            Ok(()) => Vec::new(),
+            Err(WrongRoles::Unread(error)) => vec![Problem::failed(FILE, &error)],
+            Err(WrongRoles::Mistake(mistake)) => vec![Problem {
+                line: Some(mistake.line),
+                ..Problem::of(FILE, Message::text(mistake.what))
+            }],
+        }
+    }
+
     /// Looks up what became of saves the last stop has cut off. Beside everything, since plugins are
     /// asked.
     pub fn settle(&self) {
@@ -121,7 +136,7 @@ impl State {
         // Stopped at once, and also if the file cannot be written.
         if is_stopped {
             self.is_stopped.store(true, Ordering::Release);
-            self.end(None, Over::Game);
+            self.end_all(Over::Game);
         }
         self.shared.disk.keep_stop(is_stopped)?;
         self.is_stopped.store(is_stopped, Ordering::Release);
@@ -144,152 +159,225 @@ impl State {
         Address::parse(address).map_err(|_| error("open.bad-address").arg(address))
     }
 
-    /// Opens a session and answers its link. Waits for the website, so never on a tick.
+    /// Opens a session and answers its link. Waits for the plugins and the website, so never on a
+    /// tick.
     pub fn open(self: &Arc<Self>, owner: Owner, scope: Scope) -> Result<String, Message> {
         let address = self.address()?;
+        let (way, events) = events();
+        let news = Self::news(&way);
+        let number = self.count.fetch_add(1, Ordering::Relaxed) + 1;
+        let shared = Arc::clone(&self.shared);
+        let session = Session::new(shared, number, owner, scope, news, Instant::now());
+        let session = session.map_err(|why| {
+            warn!("no session can begin: {why}");
+            error("open.failed")
+        })?;
+        if !session.desk().learn() {
+            return Err(self.no_rights(session.desk().owner()));
+        }
+        let link = address.page(VERSION, &session.link());
         let (ready, taken) = channel();
-        let link = {
-            let mut running = locked(&self.running);
-            if let Some(before) = running.take() {
-                if before.owner.who != owner.who && !before.thread.is_finished() {
-                    let name = before.owner.name.clone();
-                    *running = Some(before);
-                    return Err(error("open.taken").arg(name));
-                }
-                // A new link of the same person takes the place of the one before.
-                let _ = before.way.send(Event::End(Over::Game));
-                let _ = before.thread.join();
-            }
-            // It may have been stopped while we waited.
-            self.address()?;
-            self.begin(owner, scope, &address, ready, &mut running)?
-        };
+        let at = address.to_string();
+        self.begin(Begins {
+            session,
+            address,
+            way,
+            events,
+            ready: Some(ready),
+        })?;
         match taken.recv_timeout(REACHING) {
-            Ok(Ok(())) => Ok(address.page(VERSION, &link)),
-            Ok(Err(why)) => Err(error("open.unreachable").arg(address.to_string()).arg(why)),
+            Ok(Ok(())) => Ok(link),
+            Ok(Err(why)) => Err(error("open.unreachable").arg(at).arg(why)),
             Err(RecvTimeoutError::Timeout) => {
-                self.end(None, Over::Game);
+                self.shared.sessions.end(number, Over::Game);
                 let why = "it does not answer";
-                Err(error("open.unreachable").arg(address.to_string()).arg(why))
+                Err(error("open.unreachable").arg(at).arg(why))
             }
             // Somebody has ended it meanwhile.
             Err(RecvTimeoutError::Disconnected) => Err(error("open.ended")),
         }
     }
 
-    fn begin(
-        self: &Arc<Self>,
-        owner: Owner,
-        scope: Scope,
-        address: &Address,
-        ready: Way<Result<(), String>>,
-        running: &mut Option<Running>,
-    ) -> Result<String, Message> {
-        let (way, events) = events();
-        let news = way.clone();
-        let number = self.count.fetch_add(1, Ordering::Relaxed) + 1;
-        let since = Instant::now();
-        let session = Session::new(
-            Arc::clone(&self.shared),
-            number,
-            owner.clone(),
-            scope,
-            Box::new(move |one| {
-                let _ = news.send(Event::News(one));
-            }),
-            since,
-        );
-        let session = session.map_err(|why| {
-            warn!("no session can begin: {why}");
-            error("open.failed")
-        })?;
-        if session.desk().has_lost() {
-            return Err(error("open.no-rights"));
+    fn news(way: &Way<Event>) -> soulpanel_core::Way {
+        let way = way.clone();
+        Box::new(move |one| {
+            let _ = way.send(Event::News(one));
+        })
+    }
+
+    /// Why somebody has nothing to open here.
+    fn no_rights(&self, owner: &Owner) -> Message {
+        let wanted = self.shared.settings.get().rights.level();
+        let standing = owner
+            .player()
+            .and_then(|player| self.shared.server.standing(player, &[]));
+        match (standing.map(|standing| standing.level), wanted) {
+            (Some(level @ 1..), Some(wanted)) if level < wanted => {
+                error("open.low-level").arg(level).arg(wanted)
+            }
+            _ => error("open.no-rights"),
         }
-        let link = session.link();
-        let seen = Arc::<Seen>::default();
+    }
+
+    fn begin(self: &Arc<Self>, begins: Begins) -> Result<(), Message> {
+        let Begins {
+            session,
+            address,
+            way,
+            events,
+            ready,
+        } = begins;
+        let desk = Arc::clone(session.desk());
+        let listed = Listed {
+            number: desk.number(),
+            owner: desk.owner().clone(),
+            since: session.began(),
+            browser: session.browser(),
+        };
+        let (number, owner) = (listed.number, listed.owner.clone());
+        let mut running = locked(&self.running);
+        // Whoever stops everything sets this first and then waits for the lock.
+        if self.is_stopped() {
+            return Err(error("open.stopped"));
+        }
+        running.retain(|running| !running.thread.is_finished());
+        let settings = self.shared.settings.get();
+        let most = ready.as_ref().map(|_| &settings.sessions);
+        let ends = way.clone();
+        let end = Box::new(move |over| {
+            let _ = ends.send(Event::End(over));
+        });
+        let entered = self
+            .shared
+            .sessions
+            .enter(listed, most, end, Self::news(&way));
+        entered.map_err(|full| match full {
+            Full::Own(most) => error("open.full-own").arg(most),
+            Full::All(most) => error("open.full").arg(most),
+        })?;
         let work = Work {
             state: Arc::clone(self),
             session,
-            address: address.clone(),
+            address,
             events,
             way: way.clone(),
-            seen: Arc::clone(&seen),
-            ready: Some(ready),
+            ready,
             line: Line::default(),
         };
         let thread = thread::Builder::new().name("soulpanel-session".to_owned());
         let thread = thread.spawn(move || work.run()).map_err(|why| {
+            self.shared.sessions.leave(number);
             warn!("no session can begin: {why}");
             error("open.failed")
         })?;
-        *running = Some(Running {
+        running.push(Running {
             number,
             owner,
-            since,
+            desk,
             way,
-            seen,
             thread,
         });
-        Ok(link)
+        Ok(())
     }
 
-    /// The sessions that are open.
-    pub fn sessions(&self) -> Vec<Listed> {
-        let running = locked(&self.running);
-        let running = running
-            .iter()
-            .filter(|running| !running.thread.is_finished());
-        let list = |running: &Running| Listed {
-            number: running.number,
-            owner: running.owner.clone(),
-            minutes: running.since.elapsed().as_secs() / 60,
-            browser: running.seen.browser(),
+    /// The sessions from before the start go on.
+    pub fn restore(self: &Arc<Self>) {
+        let all = Session::kept(&self.shared).unwrap_or_else(|error| {
+            warn!("the sessions from before cannot be read, so they are over: {error}");
+            Vec::new()
+        });
+        let Ok(address) = self.address() else {
+            return;
         };
-        running.map(list).collect()
-    }
-
-    /// Ends a session, or whichever there is. Does not wait for it.
-    pub fn end(&self, number: Option<u32>, over: Over) {
-        let running = locked(&self.running);
-        let is_it = |running: &&Running| number.is_none_or(|number| running.number == number);
-        if let Some(running) = running.as_ref().filter(is_it) {
-            let _ = running.way.send(Event::End(over));
+        for kept in all {
+            self.count.fetch_max(kept.number, Ordering::Relaxed);
+            let (way, events) = events();
+            let news = Self::news(&way);
+            let session = Session::with_kept(Arc::clone(&self.shared), kept, news, Instant::now());
+            // It says itself why not.
+            let _ = self.begin(Begins {
+                session,
+                address: address.clone(),
+                way,
+                events,
+                ready: None,
+            });
         }
     }
 
-    /// Somebody types a code. `None`: they have no session.
+    /// Ends all sessions. Does not wait for it.
+    pub fn end_all(&self, over: Over) {
+        // Whoever begins one holds it until the session is in the list.
+        let _running = locked(&self.running);
+        self.shared.sessions.end_all(over);
+    }
+
+    /// Somebody types a code: that of one of their sessions, or of a guest they have invited.
+    /// `None`: they have none. Waits for the sessions.
     pub fn typed(&self, who: Sender, code: &str) -> Option<Typed> {
-        let (reply, typed) = channel();
-        {
+        let open = self.shared.sessions.list();
+        let own = |running: &&Running| {
+            let is_open = open.iter().any(|open| open.number == running.number);
+            running.owner.who == who && is_open
+        };
+        let ways: Vec<_> = {
             let running = locked(&self.running);
-            let running = running
-                .as_ref()
-                .filter(|running| running.owner.who == who)?;
             running
-                .way
-                .send(Event::Typed(code.to_owned(), reply))
-                .ok()?;
+                .iter()
+                .filter(own)
+                .map(|one| one.way.clone())
+                .collect()
+        };
+        let shows = |way: &&Way<Event>| {
+            let (reply, shows) = channel();
+            let is_sent = way.send(Event::Shows(code.to_owned(), reply)).is_ok();
+            is_sent && shows.recv().unwrap_or(false)
+        };
+        let its = ways.iter().find(shows);
+        // Shown nowhere it is a wrong one for each link that waits.
+        let ways = its.map_or(&ways[..], std::slice::from_ref);
+        let mut said = None;
+        for way in ways {
+            let (reply, typed) = channel();
+            let _ = way.send(Event::Typed(code.to_owned(), reply));
+            said = match (typed.recv().ok(), said) {
+                (Some(Typed::Wrong { left }), Some(Typed::Wrong { left: least })) => {
+                    Some(Typed::Wrong {
+                        left: left.min(least),
+                    })
+                }
+                (None | Some(Typed::Nobody), Some(said)) => Some(said),
+                (new, _) => new,
+            };
         }
-        typed.recv().ok()
+        said
     }
 
-    /// Lets the session know something, if there is one.
-    pub fn tell(&self, event: impl FnOnce() -> Event) {
-        if let Some(running) = locked(&self.running).as_ref() {
+    /// Lets all sessions know something.
+    pub fn tell(&self, event: impl Fn() -> Event) {
+        for running in locked(&self.running).iter() {
             // It may have ended just now.
             let _ = running.way.send(event());
         }
     }
 
-    /// The same if it is one of this player.
-    pub fn tell_of(&self, player: u128, event: Event) {
-        let running = locked(&self.running);
-        if let Some(running) = running
-            .as_ref()
-            .filter(|running| running.owner.who == Sender::Player(player))
-        {
-            let _ = running.way.send(event);
+    /// The same for those of this player and their guests.
+    pub fn tell_of(&self, player: u128, event: impl Fn() -> Event) {
+        for running in locked(&self.running).iter() {
+            if running.owner.player() == Some(player) {
+                let _ = running.way.send(event());
+            }
+        }
+    }
+
+    /// Rights of a player are different, or of everybody with `None`. What is new does not count in
+    /// a session that is open, from this moment on.
+    pub fn rights_changed(&self, player: Option<u128>) {
+        for running in locked(&self.running).iter() {
+            if player.is_none() || running.owner.player() == player {
+                running.desk.freeze();
+                let _ = running.way.send(Event::Rights);
+            }
         }
     }
 
@@ -317,12 +405,12 @@ impl State {
     pub fn close(&self) {
         self.is_stopped.store(true, Ordering::Release);
         self.shared.stop();
-        let running = locked(&self.running).take();
-        if let Some(running) = &running {
-            let _ = running.way.send(Event::End(Over::Stopping));
+        let running = std::mem::take(&mut *locked(&self.running));
+        for running in &running {
+            let _ = running.way.send(Event::Stops);
         }
         self.live.close();
-        if let Some(running) = running {
+        for running in running {
             let _ = running.thread.join();
         }
         for save in std::mem::take(&mut *locked(&self.saves)) {
