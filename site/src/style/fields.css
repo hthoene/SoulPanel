@@ -1,0 +1,231 @@
+/* Kinds of fields few pages have. */
+
+/* Something below something, at the width of the control. */
+.sp-slider,
+.sp-range,
+.sp-date,
+.sp-color,
+.sp-mc,
+.sp-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-3);
+}
+
+.sp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2g-space-3);
+}
+
+/* ---- Colours */
+
+.sp-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 2rem));
+  gap: var(--s2g-space-1);
+
+  & > button {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    border-radius: var(--s2g-radius-sm);
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--s2g-surface-sunken);
+    }
+
+    &:focus-visible {
+      outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+    }
+
+    &[aria-pressed='true'] {
+      box-shadow: inset 0 0 0 2px var(--s2g-accent-text);
+    }
+  }
+
+  & span {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    border: var(--s2g-border-width) solid var(--s2g-border-control);
+    border-radius: var(--s2g-radius-xs);
+  }
+
+  @media (pointer: coarse) {
+    grid-template-columns: repeat(auto-fill, 2.75rem);
+  }
+}
+
+/* ---- Texts of the game */
+
+.sp-mc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2g-space-1);
+}
+
+.sp-mc [data-look~='bold'] {
+  font-weight: 700;
+}
+
+.sp-mc [data-look~='italic'] {
+  font-style: italic;
+}
+
+.sp-mc [data-look~='underlined'] {
+  text-decoration: underline;
+}
+
+.sp-mc [data-look~='strikethrough'] {
+  text-decoration: line-through;
+}
+
+.sp-mc [data-look~='underlined'][data-look~='strikethrough'] {
+  text-decoration: underline line-through;
+}
+
+.sp-mc [data-look~='obfuscated'] {
+  filter: blur(2px);
+}
+
+.sp-mc-preview {
+  display: grid;
+  gap: var(--s2g-space-1);
+  margin: 0;
+
+  & figcaption {
+    color: var(--s2g-text-secondary);
+  }
+
+  /* The ground of the game is dark, whatever this page is. */
+  & > p {
+    margin: 0;
+    padding: var(--s2g-space-2) var(--s2g-space-3);
+    border-radius: var(--s2g-radius-sm);
+    background: #1e1e1e;
+    color: #fff;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  &[data-look='title'] > p {
+    padding-block: var(--s2g-space-5);
+    font-size: 1.75rem;
+    text-align: center;
+  }
+
+  &[data-look='sign'] > p {
+    justify-self: start;
+    min-inline-size: 12rem;
+    text-align: center;
+  }
+
+  &[data-look='item'] > p {
+    justify-self: start;
+    border: 2px solid #5000ff;
+  }
+}
+
+/* ---- Values made of others */
+
+.sp-record {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--s2g-space-3) var(--s2g-space-4);
+  align-items: start;
+}
+
+.sp-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2g-space-2);
+  align-items: start;
+  inline-size: 100%;
+}
+
+.sp-list > button {
+  justify-self: start;
+}
+
+.sp-map-rows {
+  display: grid;
+  gap: var(--s2g-space-3);
+
+  &:empty {
+    display: none;
+  }
+
+  & > .sp-entry {
+    align-items: end;
+    max-inline-size: 28rem;
+  }
+}
+
+.sp-add {
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) auto;
+  justify-content: start;
+  gap: var(--s2g-space-1) var(--s2g-space-2);
+
+  & > p {
+    grid-column: 1 / -1;
+
+    &:empty {
+      display: none;
+    }
+  }
+}
+
+.sp-shown {
+  display: grid;
+  gap: var(--s2g-space-1);
+  color: var(--s2g-text-secondary);
+}
+
+/* The row says the title and the number beside it already. */
+.sp-slider .s2g-slider > span:not([data-bounds], [data-marks]),
+.sp-range .s2g-range-slider > legend,
+.sp-range .s2g-slider > span:not([data-bounds], [data-marks]) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sp-date > button {
+  justify-self: start;
+}
+
+.sp-code-field > label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A short name beside its choice. */
+.sp-part[data-row] {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+}
+
+/* An entry holds something to type into, which needs the room: what moves it goes below. */
+.sp-list .s2g-reorderable-list > li {
+  font-weight: var(--s2g-weight-normal);
+
+  @container (inline-size < 30rem) {
+    grid-template-columns: auto minmax(0, 1fr);
+
+    & > div {
+      grid-column: 1 / -1;
+      align-items: center;
+    }
+  }
+}

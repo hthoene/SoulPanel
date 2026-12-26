@@ -92,9 +92,34 @@ Times (`at`) are seconds since 1970.
 | `player` | with `options` a choice | id; its name stands in `names` |
 | `list {of: word}`, or of one of the texts above with `options` | several choices | texts |
 | `list {of: player}` | people | ids; names stand in `names` |
+| `position` | X, Y, Z and the world; with `turned: true` on the field also `yaw` and `pitch`; with `one-world: true` without the world | `{x, y, z, world?, yaw?, pitch?}` |
+| `list {of, most?}` | rows that can be moved; short texts side by side | list |
+| `record {fields}` | each of its fields. What is in it besides stays | map |
+| `map {of, most?}` | names somebody chooses, each with a value. `name-title` of the field says what the names are | map |
 | any other | nothing: it is shown as text | |
 
-A **choice** is `{value, title?, help?}`. Other kinds of a field are only hints: `long-text` and `code` (several lines) and `three-way` (a `word` with `allow` and `deny`, or not set). A hint that is unknown or does not fit the shape, such as `slider`, is drawn as `field`.
+`id`, `world` and a single `player` are searched for if the plugin can answer [`names`](#names-of-the-game), and typed otherwise. `color` is one of the 16 colours of the chat or `#rrggbb`. A `text` with `markup` gets buttons for its colours and shows what players will see; `look` (`chat`, `title`, `sign`, `item`) says where, and `placeholders: [choice]` what can be put in.
+
+A **choice** is `{value, title?, help?}`. Up to four with a `help` stand below each other with it. `properties` of one says what else can be chosen about a block.
+
+**Other kinds of a field are only hints.** One that is unknown or does not fit the shape is drawn as `field`:
+
+| Kind | Shape |  |
+|---|---|---|
+| `long-text` | text | several lines |
+| `code` | text | several lines for a program, with `language?`: `json`, `yaml`, `html`, `markdown`. A reason such as `line 3: …` stands at its line |
+| `three-way` | word | `allow`, `deny`, or not set |
+| `slider` | whole, decimal | needs `from` and `to`; `marks?: [number]` |
+| `range` | record with `from` and `to`, both numbers | `least?` between both |
+| `duration` | whole, decimal | `per?`: what the number counts: `seconds` (if missing), `milliseconds`, `ticks`, `minutes` |
+| `date`, `time`, `date-time` | text, checked | `2027-06-01`, `18:30`, `2027-06-01T18:30`; `from?`, `to?`, and `zone?` in words |
+| `block` | text, checked, id | a block with its properties, or a pattern that is typed |
+| `item`, `entity`, `biome`, `sound`, `enchantment`, `group`, `permission` | text, checked, id | a name that is searched for |
+| `rules` | record with `match` (`all`, `any`) and `rules`: a list of `{field, is, value}` | `subjects: [{value, title?, type?: number, comparisons: [choice], words?: [choice]}]` |
+
+**A value from above:** what is not set can count as in something above it, such as a group. Its value then has `from: above`, or `above` beside its own value, and is changed by `set` and given back by `unset`. `above-title` of the field says what is above.
+
+**Choices that depend on others:** `with: [path]` of the field names the values that are sent with the question for them (ability `with-1`).
 
 | Kind of block | Holds |
 |---|---|
@@ -118,7 +143,16 @@ A **choice** is `{value, title?, help?}`. Other kinds of a field are only hints:
 | `set?` | instead of `value` for a secret: whether there is one |
 | `names?` | `{id: name}` for ids in the value |
 | `by?` | `{name, how, at?}`: who changed it last |
+| `from?` | `above`: `value` is that of what stands above |
+| `above?` | beside an own value: what would count without it |
 | `text?` | something to be said about it, for instance that it could not be written |
+
+### Names of the game
+
+| Question | Answer | Ability |
+|---|---|---|
+| `names {of, text}` | `{names: [{value, title?, help?, properties?: {name: [value]}}]}`, at most 50 that fit the text. `of`: `item`, `block`, `entity`, `biome`, `sound`, `enchantment` or another registry, and `player`, `group`, `permission`, `world` | `names-1` |
+| `here {what}` | `{value}`: for `position` where the person stands, as a value of that shape; for `selection` what they have marked, as an `area`. Refused with a reason if they are not in the game or have marked nothing | `here-1` |
 
 ## 4. Rows
 
@@ -165,7 +199,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 ## 7. How it grows
 
-- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1` and `map-1`.
+- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1` and `map-1`.
 - **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.

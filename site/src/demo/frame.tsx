@@ -34,7 +34,7 @@ export function DemoFrame({
         <div className="demo-row">
           <p>
             <strong>Demo</strong>
-            <span> with made-up data</span>
+            <span> with made-up data</span> <a href="./catalog.html">All building blocks</a>
           </p>
           {phase === 'open' && (
             <Button aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>

@@ -32,6 +32,7 @@ export const LockIcon = icon(
   </>,
 );
 export const UndoIcon = icon(<path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7" />);
+export const RemoveIcon = icon(<path d="m4 4 8 8M12 4l-8 8" />);
 export const CheckIcon = icon(<path d="m3 8.5 3.5 3.5L13 4.5" />);
 export const ArrowIcon = icon(<path d="M3 8h10M9.5 4.5 13 8l-3.5 3.5" />);
 export const GripIcon = icon(

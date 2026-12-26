@@ -1,19 +1,29 @@
 import { useCallback, useRef } from 'react';
 import { usePanel } from '../panel.ts';
-import type { Names, Option, Place, Value } from '../protocol.ts';
+import type { Fields } from '../wire/news.ts';
+import { texts } from '../read/parts.ts';
+import type { Field, Names, Option, Place, Value } from '../protocol.ts';
 
 /** Asks the owner for choices, and remembers their names for the ones that are taken. */
 export function useOptions(
   { plugin, page, object }: Place,
-  path: string,
+  { path, raw }: Pick<Field, 'path'> & Partial<Pick<Field, 'raw'>>,
   set: (value: Value, names?: Names) => void,
 ) {
-  const { connection } = usePanel();
+  const panel = usePanel();
   const found = useRef(new Map<string, Option>());
   const load = useCallback(
     async (text: string, signal: AbortSignal) => {
       const place = { plugin, page, ...(object !== undefined && { object }) };
-      const options = await connection.options(place, path, text, signal);
+      // Choices can depend on what other fields hold, saved or not.
+      const others = texts(raw ?? {}, 'with').map((other) => [other, panel.valueOf(place, other)]);
+      const options = await panel.connection.options(
+        place,
+        path,
+        text,
+        signal,
+        others.length ? (Object.fromEntries(others) as Fields) : undefined,
+      );
       for (const option of options) found.current.set(option.value, option);
       return options.map(({ help, ...option }) => ({
         ...option,
@@ -21,7 +31,7 @@ export function useOptions(
       }));
     },
     // The parts of the place, since it is made anew each time.
-    [connection, plugin, page, object, path],
+    [panel, plugin, page, object, path, raw],
   );
   return {
     load,

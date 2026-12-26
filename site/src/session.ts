@@ -18,6 +18,7 @@ import {
   readChoices,
   readHits,
   readLog,
+  readNames,
   readPlace,
   readResults,
   readRows,
@@ -376,9 +377,27 @@ export class Session implements Connection {
     );
   }
 
-  async options(place: Place, path: string, typed: string, signal: AbortSignal) {
-    const question = { ask: 'options', ...placeFields(place), path, text: typed };
+  async options(place: Place, path: string, typed: string, signal: AbortSignal, others?: Fields) {
+    const question = {
+      ask: 'options',
+      ...placeFields(place),
+      path,
+      text: typed,
+      ...(others && this.can.has('with-1') && { with: others }),
+    };
     return readChoices(await this.#ask(question, { signal }));
+  }
+
+  async names(of: string, typed: string, signal: AbortSignal) {
+    return readNames(await this.#ask({ ask: 'names', of, text: typed }, { signal }));
+  }
+
+  async here(what: 'position' | 'selection') {
+    const value = at(await this.#ask({ ask: 'here', what }), 'value');
+    if (value === undefined || value === null) {
+      throw new NoAnswer(t('Your server did not say where you are.'));
+    }
+    return value;
   }
 
   async find(typed: string, signal: AbortSignal) {

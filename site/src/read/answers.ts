@@ -73,7 +73,10 @@ export const readLog = (from: Fields): readonly LogEntry[] =>
   }));
 
 export function readStamped(from: Fields): Stamped {
-  const live = at(from, 'value') ?? null;
+  const isSet = at(from, 'set') === undefined ? undefined : flag(from, 'set');
+  const isAbove = text(from, 'from') === 'above';
+  // What comes from above is not its own: setting the same here is a change.
+  const live = isAbove ? null : (at(from, 'value') ?? (isSet ? true : null));
   const stored = at(from, 'stored');
   const by = map(from, 'by');
   const names = map(from, 'names');
@@ -82,8 +85,9 @@ export function readStamped(from: Fields): Stamped {
     version: text(from, 'version') ?? NOT_THERE,
     ...given({
       until: stored === undefined ? undefined : live,
-      isSet: at(from, 'set') === undefined ? undefined : flag(from, 'set'),
-      names: names && readNames(names),
+      isSet,
+      above: isAbove ? at(from, 'value') : at(from, 'above'),
+      names: names && namesIn(names),
       by: by && {
         name: text(by, 'name') ?? 'Somebody',
         how: text(by, 'how') ?? '',
@@ -94,7 +98,7 @@ export function readStamped(from: Fields): Stamped {
   };
 }
 
-const readNames = (from: Fields): Names =>
+const namesIn = (from: Fields): Names =>
   new Map(
     Object.entries(from).flatMap(([id, name]) => (typeof name === 'string' ? [[id, name]] : [])),
   );
@@ -166,6 +170,17 @@ export const readAllRows = (from: Fields | undefined): ReadonlyMap<string, Rows>
   );
 
 export const readChoices = (from: Fields): readonly Option[] => readOptions(from, 'options');
+
+/** As choices, and for blocks with their properties. */
+export const readNames = (from: Fields): readonly Option[] =>
+  maps(from, 'names').flatMap((one) => {
+    const [option] = readOptions({ all: [one] }, 'all');
+    const properties = map(one, 'properties');
+    if (!option) return [];
+    const each: Record<string, readonly string[]> = {};
+    for (const name of Object.keys(properties ?? {})) each[name] = texts(properties ?? {}, name);
+    return [{ ...option, ...(properties && { properties: each }) }];
+  });
 
 export const readHits = (from: Fields): readonly Hit[] =>
   maps(from, 'hits').map((one) => ({
