@@ -100,7 +100,7 @@ impl Shop {
 
     pub fn functions(&self) -> Vec<String> {
         let all = [
-            "describe", "page", "read", "list", "check", "apply", "order",
+            "describe", "page", "read", "list", "options", "check", "apply", "order",
         ];
         let is_old = self.way == Way::Older;
         let has = all
@@ -132,7 +132,9 @@ impl Shop {
                 let mut column = Column::new("weight", "Weight", whole.clone());
                 column.sort = true;
                 let mut page = PageText::new(vec![
-                    Block::table("all", [column]).order(Sequence::by("place")),
+                    Block::table("all", [column])
+                        .order(Sequence::by("place"))
+                        .filters(["weight"]),
                 ]);
                 page.object = Some(vec![
                     Block::field("weight", "Weight", whole.clone()).mark(Mark::Normal),
@@ -164,6 +166,9 @@ impl Shop {
         let silent = || Err(Error::new(ErrorCode::Unclear, "no answer in time"));
         if self.way == Way::Sleeps {
             return silent();
+        }
+        if function == "options" {
+            return Ok(data!({ "options": Vec::from([data!({ "value": 190 })]) }));
         }
         if function != "apply" {
             return Ok(self.told(function, request).unwrap_or_else(refused));

@@ -37,6 +37,24 @@ fn carer(name: &str) -> Scene {
 }
 
 #[test]
+fn values_to_filter_by_are_proposed_to_whoever_sees_every_object() {
+    let scene = Scene::of(
+        &soulkit::testing::folder("proposed"),
+        std::sync::Arc::new(super::shop::Town::new(&[("shop", Way::Fine)])),
+        |settings| settings.marks.locked = vec!["shop.animals.*".into()],
+    );
+    let options = |path: &str| {
+        let question = data!({ "ask": "options", "plugin": "shop", "page": "animals", "path": path, "text": "" });
+        scene.desk_of(owner()).answer(&question)
+    };
+    assert_eq!(at(&options("weight"), "options/0/value"), &Data::from(190));
+    // Nobody can change it, and no table is filtered by it.
+    assert_eq!(at(&options("place"), "options"), &Data::Null);
+    scene.only(&["soulpanel.role.carer"], CARER);
+    assert_eq!(at(&options("weight"), "options"), &Data::Null);
+}
+
+#[test]
 fn what_somebody_may_not_see_answers_like_what_there_is_not() {
     let scene = carer("not-there");
     let desk = scene.desk_of(owner());

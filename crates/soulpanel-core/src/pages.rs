@@ -147,6 +147,8 @@ pub struct View {
     /// What else of each row somebody needs who moves objects, as far as they may see it.
     order: Vec<String>,
     tables: Vec<String>,
+    /// The values whose proposals are names of new objects or what a table can be filtered by.
+    proposed: BTreeSet<String>,
     /// The verbs they may use.
     pub can: Vec<&'static str>,
     /// Whether making and removing objects gives power.
@@ -234,6 +236,21 @@ fn tables_of(page: &PageText) -> (Vec<String>, Vec<Column>, Vec<String>) {
                 all.2.extend(within.into_iter().chain([path]));
             }
         });
+    }
+    all
+}
+
+/// The values the tables of a page can be filtered by, and the one with the names of new objects.
+fn proposed_of(page: &PageText, raw: &Data, can: &[&str]) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    for block in &page.blocks {
+        find_tables(block, 0, &mut |table| {
+            all.extend(table.get::<Vec<String>>("filters").unwrap_or_default());
+        });
+    }
+    if can.iter().any(|can| ["make", "propose-make"].contains(can)) {
+        let making = raw.field("making");
+        all.extend(making.and_then(|making| text(making, "options").map(str::to_owned)));
     }
     all
 }
@@ -728,6 +745,7 @@ impl Desk {
             columns.retain(|column| !is_hidden(column));
             order.retain(|path| fields.contains_key(path));
             Ok(View {
+                proposed: proposed_of(&typed, raw, &can),
                 said: typed,
                 description: description.unwrap_or_default(),
                 info,
@@ -1193,7 +1211,9 @@ impl Desk {
         let (_, view) = self.known_view(place, until)?;
         let path = text(question, "path").ok_or_else(hidden)?;
         let field = view.fields.get(path).ok_or_else(hidden)?;
-        if field.closed.is_some() {
+        // Names for a new object and values to filter by are asked for although nobody changes them.
+        let is_new = place.object.is_none() && view.reach.is_all();
+        if field.closed.is_some() && !(is_new && view.proposed.contains(path)) {
             return Err(hidden());
         }
         let mut options = Options::new(&place.page, path);

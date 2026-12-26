@@ -21,7 +21,7 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `page` | place, `have?`: hash of a description the browser has kept | section 3. From then on the browser is told about changes there |
 | `leave` | place | none: nobody looks at that page any more |
 | `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
-| `options` | place, `path`, `text` | `options: [choice]`, up to 50 |
+| `options` | place, `path`, `text` | `options: [choice]`, up to 50. Without `object` also for a value nobody can change, if a table is filtered by it or `making` names it; whoever may see only some of the objects gets none then |
 | `find` | `text` | `hits: [{place, title, group, path?, help?}]`; only with the ability `find-1` |
 | `save` | `id`, `changes` | section 5 |
 | `saved` | `id` | the answer of that `save`, once it is known. `not-found`: it never arrived, so nothing has happened |
@@ -53,7 +53,7 @@ Times (`at`) are seconds since 1970.
 | `object?` | `{title, help?}` of the object |
 | `version?` | of the whole object; its removal names it |
 
-**A description** is `{blocks, object?: [blocks], removal?, gone?: {path: why}}`. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means.
+**A description** is `{blocks, object?: [blocks], removal?, making?: {title?, help?, options?}, gone?: {path: why}}`. `making` says what the name of a new object is called and may be; `options` is the path whose proposals are such names. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means.
 
 **In `blocks`** stand fields and other blocks. What has a `path` is a field.
 
