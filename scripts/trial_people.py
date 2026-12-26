@@ -619,8 +619,9 @@ class People(Safety):
             done = browser.shows("done to 2 animals") if more else browser.shows("You have said no", "document.body")
             time.sleep(1)
             self.check(f"{word}: that counts", done and weighs() == [weight + more for weight in before], (before, weighs()))
-            browser.order(see="location.reload()")
-            browser.shows("leo")
+            # WebKit gives no answer to an order that loads the page anew at once.
+            browser.order(see="window.isOld = true, setTimeout(() => location.reload(), 100), 0")
+            browser.order(until="!window.isOld && document.body.innerText.includes('leo')")
         self.settings.write_text(text)
         self.expect("soulpanel reload", "read again|loaded|Settings")
 
