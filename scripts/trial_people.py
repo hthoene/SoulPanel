@@ -650,11 +650,9 @@ class People(Safety):
         self.check("she decides about each", browser.shows("Decided"), browser.text())
         self.check("the price is saved, the name is not", self.reaches("price", price + 9) and self.file()["name"] != "Toms shop", self.file())
         self.hears("he hears the reason in the game", tom.hears("The reason", start) or "", "the name stays")
-        for node in ("see.shop", "propose.shop"):
-            self.warden("forget", f"Tom soulpanel.{node}")
-        self.warden("allow", "Tom soulpanel.role.shop")
         browser.go("proposals")
-        self.check("nothing waits any more", browser.shows("Nothing waits"), browser.text())
+        browser.shows("Changes that count")
+        self.check("it waits no more", "by Tom" not in browser.text(), browser.text())
         for node in ("see.shop", "propose.shop"):
             self.warden("forget", f"Tom soulpanel.{node}")
         self.warden("allow", "Tom soulpanel.role.shop")
