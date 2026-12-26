@@ -3,6 +3,7 @@ import { loadAhead } from './blocks/register.ts';
 import type { Connection } from './connection.ts';
 import { Panel, PanelContext, usePart } from './panel.ts';
 import { EndScreen } from './screens/end.tsx';
+import { loadPage } from './screens/page-late.ts';
 import { Frame } from './screens/frame.tsx';
 
 /** What is behind the door: the session while it is open, and what is left of it afterwards. */
@@ -31,7 +32,11 @@ function Screen() {
     return () => removeEventListener('beforeunload', ask);
   }, [isAtRisk]);
 
-  useEffect(loadAhead, []);
+  useEffect(() => {
+    void loadPage()
+      .catch(() => undefined)
+      .then(loadAhead);
+  }, []);
 
   return phase.phase === 'ended' ? <EndScreen reason={phase.reason} /> : <Frame />;
 }

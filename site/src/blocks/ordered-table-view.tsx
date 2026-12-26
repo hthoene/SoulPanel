@@ -8,7 +8,7 @@ import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Conflict, TextButton } from '../fields/row.tsx';
-import type { NumberField } from '../fields/number.tsx';
+import type { NumberField } from '../fields/number.ts';
 import { make, NEW, removal, REMOVED } from '../fields/objects.ts';
 import { mistake, show } from '../fields/register.ts';
 import { useField, type Where } from '../fields/use-field.ts';

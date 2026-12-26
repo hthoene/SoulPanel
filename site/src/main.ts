@@ -3,6 +3,7 @@
 import './style/door.css';
 import type { ComponentType } from 'react';
 import { details } from './browser.ts';
+import { dress, fetched } from './fetched.ts';
 import { dropLink, isBack, nowOpened, takeLink, wasOpened, watchLinks } from './link.ts';
 import { Session } from './session.ts';
 import { browserKey } from './wire/browser-key.ts';
@@ -27,35 +28,9 @@ const session = new Session({
 });
 watchLinks();
 
-/** Tries until it is there: the network may be gone for a moment. */
-async function fetched<T>(load: () => Promise<T>): Promise<T> {
-  for (;;) {
-    try {
-      return await load();
-    } catch {
-      await new Promise((done) => setTimeout(done, 2000));
-    }
-  }
-}
-
-/** The styles of what is behind the door. `build.mjs` names their file. */
-function dress(): Promise<void> {
-  return new Promise((done, failed) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = document.documentElement.dataset.inside ?? '';
-    link.onload = () => done();
-    link.onerror = () => {
-      link.remove();
-      failed(new Error(link.href));
-    };
-    document.head.append(link);
-  });
-}
-
 let coming: Promise<ComponentType> | undefined;
 const inside = () =>
-  (coming ??= Promise.all([fetched(() => import('./inside.tsx')), fetched(dress)]).then(
+  (coming ??= Promise.all([fetched(() => import('./inside.tsx')), dress('inside')]).then(
     ([{ makeInside }]) => makeInside(session),
   ));
 if (wasHere) void inside();

@@ -3,7 +3,8 @@
 // service and builds again after each change; PORT names the port, 5173 by default.
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { join, normalize } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, normalize } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 import { headersOf } from './src/demo/serving.ts';
@@ -11,8 +12,11 @@ import { headersOf } from './src/demo/serving.ts';
 const serve = process.argv.includes('--serve');
 const demo = serve || process.argv.includes('--demo');
 const folder = demo ? 'dist-demo' : 'dist';
+const root = new URL('.', import.meta.url).pathname;
 const out = new URL(`${folder}/`, import.meta.url).pathname;
 const entry = demo ? 'src/demo/main.tsx' : 'src/main.ts';
+/** All building blocks with their states, a page of its own in the demo. */
+const CATALOG = 'src/demo/catalog/main.tsx';
 const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 
 // Goal G7 of the specification: what is loaded until the start page, and the part of it that goal G1
@@ -46,6 +50,8 @@ const page = {
       // The demo has everything in one.
       const [inside = ''] =
         entries.find(([, { entryPoint }]) => entryPoint === 'src/style/site.css') ?? [];
+      const [more = ''] =
+        entries.find(([, { entryPoint }]) => entryPoint === 'src/style/more.css') ?? [];
       // In the order in which they are needed: the connection does not wait for what draws.
       const first = [
         ...new Set([mode, cssBundle, ...whole(main), ...whole(outputOf('src/draw.tsx'))]),
@@ -58,12 +64,19 @@ const page = {
       const html = (await readFile('src/index.html', 'utf8'))
         .replace('%mode%', name(mode))
         .replace('%inside%', name(inside))
+        .replace('%more%', more && `./${name(more)}`)
         .replace('%style%', name(cssBundle))
         .replace('%main%', name(main))
         .replace('%parts%', parts.join('\n    '));
       await writeFile(join(out, 'index.html'), html);
 
-      if (demo) return;
+      if (demo) {
+        const [catalog] = entries.find(([, { entryPoint }]) => entryPoint === CATALOG);
+        const { cssBundle: own } = metafile.outputs[catalog];
+        const other = html.replace(name(main), name(catalog)).replace(name(cssBundle), name(own));
+        await writeFile(join(out, 'catalog.html'), other);
+        return;
+      }
       let isTooMuch = false;
       const weigh = async (what, paths, most) => {
         let bytes = gzipSync(html).length;
@@ -75,6 +88,51 @@ const page = {
       await weigh('Until the code', first, CODE_KB);
       await weigh('Until the start page', start, START_KB);
       if (isTooMuch) process.exitCode = 1;
+    });
+  },
+};
+
+/**
+ * `more.css` comes after `site.css`. What a component of the theme brings along that is there
+ * already must not come again, or it would count more than what `site.css` says behind it.
+ */
+const once = {
+  name: 'once',
+  async setup(build) {
+    const there = new Set();
+    const collect = async (file) => {
+      if (there.has(file)) return;
+      there.add(file);
+      const { resolve } = createRequire(file);
+      for (const [, path] of (await readFile(file, 'utf8')).matchAll(/@import '(.+?)'/g)) {
+        await collect(path.startsWith('.') ? join(dirname(file), path) : resolve(path));
+      }
+    };
+    await collect(join(root, 'src/style/door.css'));
+    await collect(join(root, 'src/style/site.css'));
+    build.onResolve({ filter: /\.css$/ }, ({ kind, path, importer }) => {
+      if (kind !== 'import-rule' || there.has(importer)) return undefined;
+      const file = path.startsWith('.')
+        ? join(dirname(importer), path)
+        : createRequire(importer).resolve(path);
+      return there.has(file) ? { path: file, namespace: 'there' } : undefined;
+    });
+    build.onLoad({ filter: /.*/, namespace: 'there' }, () => ({ contents: '', loader: 'css' }));
+  },
+};
+
+/**
+ * CodeMirror writes its styles into a `<style>`, which the strict policy of the site does not allow.
+ * It has another way, which it only takes where there is no `<head>`.
+ */
+const strict = {
+  name: 'strict',
+  setup(build) {
+    build.onLoad({ filter: /style-mod\/src\/style-mod\.js$/ }, async ({ path }) => {
+      const code = await readFile(path, 'utf8');
+      const contents = code.replace('if (!root.head && root.adopted', 'if (root.adopted');
+      if (contents === code) throw new Error('style-mod is different: look at this again');
+      return { contents };
     });
   },
 };
@@ -122,10 +180,11 @@ const options = {
   entryPoints: {
     main: entry,
     mode: 'src/mode.ts',
-    ...(!demo && { inside: 'src/style/site.css' }),
+    ...(demo && { catalog: CATALOG }),
+    ...(!demo && { inside: 'src/style/site.css', more: 'src/style/more.css' }),
   },
   outdir: folder,
-  absWorkingDir: new URL('.', import.meta.url).pathname,
+  absWorkingDir: root,
   bundle: true,
   splitting: true,
   format: 'esm',
@@ -141,7 +200,7 @@ const options = {
   define: { 'process.env.NODE_ENV': '"production"', SITE_VERSION: JSON.stringify(version) },
   legalComments: 'none',
   logLevel: 'info',
-  plugins: [languages, page],
+  plugins: [languages, once, strict, page],
 };
 
 process.chdir(options.absWorkingDir);

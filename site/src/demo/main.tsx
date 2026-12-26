@@ -1,5 +1,6 @@
 import '../style/door.css';
 import '../style/site.css';
+import '../style/more.css';
 import './demo.css';
 import { createRoot } from 'react-dom/client';
 import { App } from '../app.tsx';

@@ -89,20 +89,24 @@ export function typedNumber(text: string): Value {
   return plain !== '' && Number.isFinite(Number(plain)) ? Number(plain) : text;
 }
 
-/** The sign between a number and its decimals. */ const point = () => number(1.5).charAt(1);
-/** A number as somebody would type it, or the text of anything else. */ export function typable(
-  value: Value | undefined,
-): string {
+/** The sign between a number and its decimals. */
+const point = () => number(1.5).charAt(1);
+
+/** A number as somebody would type it, or the text of anything else. */
+export function typable(value: Value | undefined): string {
   return typeof value === 'number' ? String(value).replace('.', point()) : textOf(value);
 }
-/** What somebody has typed as a number in their language, or the text itself while it is none. */ export function readNumber(
-  text: string,
-): Value {
-  if (point() === '.') return typedNumber(text); // A point in front of three digits stands between thousands, any other in front of decimals.
+
+/** What somebody has typed as a number in their language, or the text itself while it is none. */
+export function readNumber(text: string): Value {
+  if (point() === '.') return typedNumber(text);
+  // A point in front of three digits stands between thousands, any other in front of decimals.
   const plain = text.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
   const value = typedNumber(plain);
   return value === plain ? text : value;
-} /** How long ago something was, `at` in seconds since 1970. */
+}
+
+/** How long ago something was, `at` in seconds since 1970. */
 export function ago(at: number, now = Date.now()): string {
   const minutes = Math.round((now / 1000 - at) / 60);
   if (minutes < 1) return t('just now');

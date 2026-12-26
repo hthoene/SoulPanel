@@ -1,4 +1,4 @@
-import type { NumberField } from '../fields/number.tsx';
+import type { NumberField } from '../fields/number.ts';
 import { isOrder, type OrderField } from '../fields/objects.ts';
 import type { Block, Field, Noun } from '../protocol.ts';
 import { isField } from '../protocol.ts';

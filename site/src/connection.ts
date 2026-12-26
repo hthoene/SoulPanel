@@ -11,6 +11,7 @@ import type {
   SaveResult,
   SaveStep,
   Start,
+  Value,
 } from './protocol.ts';
 import type { Fields } from './wire/news.ts';
 
@@ -53,7 +54,13 @@ export interface Connection {
     path: string,
     text: string,
     signal: AbortSignal,
+    /** What other fields of the page hold, if the choices depend on them. */
+    others?: Fields,
   ): Promise<readonly Option[]>;
+  /** Names the game server knows, such as those of its items. Needs `names-1`. */
+  names(of: string, text: string, signal: AbortSignal): Promise<readonly Option[]>;
+  /** Where the person stands in the game, or what they have selected there. Needs `here-1`. */
+  here(what: 'position' | 'selection'): Promise<Value>;
   find(text: string, signal: AbortSignal): Promise<readonly Hit[]>;
   /** Sends the changes once. Everything of one plugin happens or nothing. */
   save(changes: readonly Fields[], tell: (step: SaveStep) => void): Promise<readonly SaveResult[]>;

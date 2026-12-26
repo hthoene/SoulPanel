@@ -1,4 +1,6 @@
-import type { ComponentType } from 'react';
+import { type ComponentType, createElement, lazy, Suspense, use } from 'react';
+import { Skeleton } from '@slop2gether/react/skeleton';
+import { dress, fetched } from '../fetched.ts';
 import type { Field, Names, Place, Stamped, Value } from '../protocol.ts';
 import type { Fields } from '../wire/news.ts';
 
@@ -38,10 +40,45 @@ export type FieldKind<F extends Field = Field> = {
   /** Is never kept in the browser. */
   readonly secret?: boolean;
   /** Needs the whole width, below the text. */
-  readonly wide?: boolean;
+  readonly wide?: boolean | ((field: F) => boolean);
+  /** What a new one begins with, where a value is made of others. Without it there is none yet. */
+  readonly start?: (field: F) => Value;
   /** Missing where the block that owns the field draws it. */
   readonly Control?: ComponentType<ControlProps<F>>;
 };
+
+/**
+ * A control in a file of its own, because most pages do without it. It is fetched when a page has
+ * such a field, and drawn at once from then on.
+ */
+export function late<F extends Field>(
+  fetch: () => Promise<{ default: ComponentType<ControlProps<F>> }>,
+): ComponentType<ControlProps<F>> {
+  const Late = lazy(() =>
+    fetched(async () => {
+      const [file] = await Promise.all([fetch(), dress('more')]);
+      return file;
+    }),
+  );
+  return (props) =>
+    createElement(Suspense, { fallback: createElement(Skeleton) }, createElement(Late, props));
+}
+
+type Controls = typeof import('./controls.ts');
+
+let controls: Controls | undefined;
+let coming: Promise<Controls> | undefined;
+
+/** The controls most pages need. The first page is drawn as soon as they are here. */
+export const loadControls = (): Promise<Controls> =>
+  (coming ??= fetched(() => import('./controls.ts')).then((all) => (controls = all)));
+
+/** A control from `controls.ts`. */
+export function early<F extends Field>(
+  pick: (all: Controls) => ComponentType<ControlProps<F>>,
+): ComponentType<ControlProps<F>> {
+  return (props) => createElement(pick(controls ?? use(loadControls())), props);
+}
 
 /** Forgets the type of its fields: `read` makes them and nobody else gives it others. */
 export const fieldKind = <F extends Field>(kind: FieldKind<F>): FieldKind =>

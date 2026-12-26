@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { arranged, type ByHand } from '../src/by-hand.ts';
-import type { NumberField } from '../src/fields/number.tsx';
+import type { NumberField } from '../src/fields/number.ts';
 import { move } from '../src/order.ts';
 import { fieldsOf } from '../src/panel.ts';
 import { numbersFor } from '../src/places.ts';

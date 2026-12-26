@@ -3,7 +3,7 @@ import { Combobox } from '@slop2gether/react/combobox';
 import { FormField } from '@slop2gether/react/form-field';
 import { SegmentedControl } from '@slop2gether/react/segmented-control';
 import { useState } from 'react';
-import type { NumberField } from '../fields/number.tsx';
+import type { NumberField } from '../fields/number.ts';
 import { mistake, show } from '../fields/register.ts';
 import { useOptions } from '../fields/use-options.ts';
 import { Modal } from '../parts/modal.tsx';
@@ -32,7 +32,7 @@ export function AddRow({
   readonly onClose: () => void;
 }) {
   const { noun, fields, order } = block;
-  const { load, option: found } = useOptions(place, add, () => undefined);
+  const { load, option: found } = useOptions(place, { path: add }, () => undefined);
   const [id, setId] = useState('');
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   const [tried, setTried] = useState(false);

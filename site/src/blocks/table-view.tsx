@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NoAnswer } from '../connection.ts';
 import type { ByHand } from '../by-hand.ts';
 import { groupKey } from '../by-hand.ts';
-import type { NumberField } from '../fields/number.tsx';
+import type { NumberField } from '../fields/number.ts';
 import { kindOf, show } from '../fields/register.ts';
 import { TextButton } from '../fields/row.tsx';
 import { at, readOptions, shapeOf } from '../read/parts.ts';
