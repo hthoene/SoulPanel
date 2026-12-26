@@ -250,7 +250,7 @@ fn long_work_is_found_again_by_whoever_began_it_and_can_be_stopped() {
     let answer = scene.save(&press("a", "count", nothing()));
     assert_eq!(answer, data!({ "order": "counting" }));
     let orders = data!({ "ask": "orders" });
-    let mut going = Progress::going_on();
+    let mut going = Progress::going_on().can_stop(true);
     (going.share, going.text) = (Some(0.5), Some("Half of them.".into()));
     let set = |to: Progress| {
         let mut shops = scene.town.shops();
@@ -266,9 +266,12 @@ fn long_work_is_found_again_by_whoever_began_it_and_can_be_stopped() {
     assert_eq!(at(&shown, "orders/0/share"), &0.5.into());
     assert_eq!(at(&shown, "orders/0/page"), &"prices".into());
     assert_eq!(at(&shown, "orders/0/cancel"), &true.into());
-    set(Progress::going_on().can_stop(false));
-    let shown = scene.ask(&orders);
-    assert_eq!(at(&shown, "orders/0/cancel"), &false.into());
+    // Only what says that it can be stopped is offered to be.
+    for silent in [Progress::going_on(), Progress::going_on().can_stop(false)] {
+        set(silent);
+        let shown = scene.ask(&orders);
+        assert_eq!(at(&shown, "orders/0/cancel"), &false.into());
+    }
     // For anybody else it is not there, also not to be stopped.
     let other = scene.joins(8, None);
     assert_eq!(
@@ -295,7 +298,7 @@ fn long_work_is_found_again_by_whoever_began_it_and_can_be_stopped() {
         &"shop: Count".into(),
         "{shown:?}"
     );
-    assert_eq!(at(&shown, "orders/0/cancel"), &true.into());
+    assert_eq!(at(&shown, "orders/0/cancel"), &false.into());
     let shown = again.joins(8, None).answer(&orders);
     assert_eq!(at(&shown, "orders"), &Data::List(Vec::new()));
     // The log hears of its end, although nobody has looked.

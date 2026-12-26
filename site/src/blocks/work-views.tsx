@@ -23,12 +23,12 @@ export function WorkView({ work }: { readonly work: Work }) {
   const panel = usePanel();
   const [problem, setProblem] = useState<string>();
   const [isStopping, setStopping] = useState(false);
-  const { id, title, share, end, since, by, canStop, isUnstoppable } = work;
+  const { id, title, share, end, since, by, canStop } = work;
   const facts = [
     work.text,
     by !== undefined && t('by {name}', { name: by }),
     since !== undefined && ago(since),
-    isUnstoppable && !end && t('It cannot be stopped'),
+    !canStop && !end && t('It cannot be stopped'),
   ].filter(Boolean);
   return (
     <div className="sp-work">
