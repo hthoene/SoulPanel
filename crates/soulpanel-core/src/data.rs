@@ -139,7 +139,7 @@ pub fn asked(value: Option<&Data>) -> Option<String> {
 fn whole(value: Option<&Data>) -> String {
     match value {
         None | Some(Data::Null) => "not set".to_owned(),
-        Some(Data::Text(text)) => format!("\"{}\"", plain(text)),
+        Some(Data::Text(text)) => format!("\"{}\"", exactly(text).replace('"', "\\\"")),
         Some(Data::Bool(is)) => if *is { "yes" } else { "no" }.to_owned(),
         Some(Data::Int(number)) => number.to_string(),
         Some(Data::Float(number)) => number.to_string(),
@@ -150,7 +150,7 @@ fn whole(value: Option<&Data>) -> String {
         }
         Some(Data::Fields(all)) => {
             let all = all.iter().take(MOST_ASKED);
-            let all = all.map(|(name, one)| format!("{}: {}", plain(name), whole(Some(one))));
+            let all = all.map(|(name, one)| format!("{}: {}", exactly(name), whole(Some(one))));
             format!("{{{}}}", all.collect::<Vec<_>>().join(", "))
         }
     }
@@ -163,14 +163,34 @@ pub fn short(text: &str, most: usize) -> String {
     }
 }
 
+/// Whether nobody would see it, or it changes how the rest looks.
+fn is_hidden(c: char) -> bool {
+    let is_blank = matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}'
+        | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0000}'..='\u{e0fff}');
+    is_blank || c.is_control() || c == '§'
+}
+
 /// Without control characters, invisible ones and codes for colours.
 pub fn plain(text: &str) -> String {
-    let is_shown = |c: &char| {
-        let is_hidden = matches!(*c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
-        !is_hidden && !c.is_control() && *c != '§'
-    };
-    text.chars().filter(is_shown).collect()
+    text.chars().filter(|c| !is_hidden(*c)).collect()
+}
+
+/// A text of which something depends on every letter: what [`plain`] leaves out is written as its
+/// number, and no two texts look the same because of it.
+pub fn exactly(text: &str) -> String {
+    let mut all = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' => all.push_str("\\\\"),
+            '\n' => all.push_str("\\n"),
+            c if is_hidden(c) || c.is_whitespace() && c != ' ' => all.extend(c.escape_unicode()),
+            c => all.push(c),
+        }
+    }
+    all
 }
 
 /// A place: a page of a plugin, or one object of it.

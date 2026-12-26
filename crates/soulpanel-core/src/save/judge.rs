@@ -13,7 +13,7 @@ use soulkit_api::sdk::{self, Error};
 use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
 
 use super::{Part, at};
-use crate::data::{Answer, Place, asked, hidden, no_answer, nothing, plain, shown};
+use crate::data::{Answer, Place, asked, exactly, hidden, no_answer, nothing, plain, shown};
 use crate::desk::Desk;
 use crate::pages::{Described, View};
 use crate::rights::{For, Of};
@@ -381,7 +381,7 @@ impl Judged {
         let plugin = seen.title().unwrap_or(&place.plugin);
         let mut whole = format!("{} · {}", plain(plugin), plain(&view.info.title));
         if let Some(object) = &change.object {
-            whole = format!("{whole} · {}", plain(object));
+            whole = format!("{whole} · {}", exactly(object));
         }
         let ask = |key: &'static str, what: String| {
             Message::new(key)
@@ -393,7 +393,7 @@ impl Judged {
             ("remove", change.remove.is_some()),
         ];
         for (verb, _) in verb.into_iter().filter(|(_, is)| *is) {
-            let object = plain(change.object.as_deref().unwrap_or("a new one"));
+            let object = exactly(change.object.as_deref().unwrap_or("a new one"));
             self.lines.push(Words {
                 what: format!("{} {verb}: {object}", plain(&view.info.title)),
                 how: String::new(),

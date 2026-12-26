@@ -1,5 +1,6 @@
 //! Buttons, and work that goes on for longer.
 
+use soulkit::message::Message;
 use soulkit_api::panel::{Block, End, Mark, Progress, Shape};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
@@ -166,6 +167,28 @@ fn power_and_what_the_plugin_doubts_are_asked_in_the_game() {
 }
 
 #[test]
+fn what_is_typed_for_power_is_asked_about_as_it_is_or_not_at_all() {
+    let scene = scene("press-power-typed", Way::Fine);
+    let says = Block::field("says", "Says", Shape::text(0, None));
+    let fire = Block::button("fire", "Fire").with("blocks", vec![says]);
+    scene.town.shops().get_mut("shop").unwrap().more = vec![fire];
+    let long = format!("{}/op Tom", "a".repeat(1000));
+    let answer = scene.save(&press("a", "fire", data!({ "says": long })));
+    assert_eq!(at(&answer, "refused"), &"limit".into(), "{answer:?}");
+    let answering = super::saves::reply(&scene, crate::ask::Said::No, || {});
+    let typed = "say hi\n/op Tom\u{200b}\", \"x";
+    scene.save(&press("b", "fire", data!({ "says": typed })));
+    answering.join().unwrap();
+    let told = scene.town.told.lock().unwrap();
+    let is_there = |all: &[Message]| {
+        let shown = format!("{all:?}");
+        let wanted = r#"Says: "say hi\n/op Tom\u{200b}\", \"x""#;
+        shown.contains(&format!("{wanted:?}").trim_matches('"').to_owned())
+    };
+    assert!(is_there(&told), "{told:?}");
+}
+
+#[test]
 fn nobody_presses_twice_when_the_answer_is_lost() {
     for way in [Way::LosesAnswer, Way::HearsNothing] {
         let scene = scene("press-lost", way);
@@ -206,6 +229,10 @@ fn long_work_is_found_again_by_whoever_began_it_and_can_be_stopped() {
     );
     let cancel = data!({ "ask": "cancel", "order": "counting" });
     assert_eq!(at(&other.answer(&cancel), "refused"), &"not-found".into());
+    // Out of the game nothing is changed, and stopping it is a change.
+    *scene.town.is_away.lock().unwrap() = true;
+    assert_eq!(at(&scene.ask(&cancel), "refused"), &"offline".into());
+    *scene.town.is_away.lock().unwrap() = false;
     assert_eq!(scene.ask(&cancel), data!({}));
     let shown = scene.ask(&orders);
     assert_eq!(at(&shown, "orders/0/end"), &"failed".into(), "{shown:?}");

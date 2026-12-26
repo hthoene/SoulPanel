@@ -506,6 +506,7 @@ pub struct Town {
     pub shops: Mutex<BTreeMap<String, Shop>>,
     pub is_away: Mutex<bool>,
     pub is_operator: Mutex<bool>,
+    pub is_unwanted: Mutex<bool>,
     pub denied: Mutex<BTreeSet<String>>,
     pub allowed: Mutex<BTreeSet<String>>,
     /// Others than Mia who are in the game.
@@ -596,7 +597,7 @@ impl Server for Town {
     fn away(&self, _: u128) -> Away {
         Away {
             is_operator: *self.is_operator.lock().unwrap(),
-            may_join: true,
+            may_join: !*self.is_unwanted.lock().unwrap(),
         }
     }
 
