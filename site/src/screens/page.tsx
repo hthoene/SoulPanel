@@ -23,6 +23,7 @@ import { type Block, isField, type Item, type PageAnswer, type Place } from '../
 import { addressOf, go, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
 import { focusField } from './save-bar.tsx';
+import { saying } from './saying.ts';
 import { plural, rich, t } from '../text.ts';
 
 /** One page of a plugin, or one object of it, drawn from its description. */
@@ -303,6 +304,8 @@ function Remove({
   const panel = usePanel();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const step = usePart((state) => (state.removing === keyOf(place) ? state.saving : undefined));
+  const isBusy = step !== undefined;
   const unsaved = usePart(
     (state) => [...state.drafts.keys()].filter((key) => key.startsWith(`${keyOf(place)}\n`)).length,
   );
@@ -318,10 +321,20 @@ function Remove({
               ? t('Propose to delete {title}?', { title })
               : t('Delete {title}?', { title })
           }
-          action={isProposal ? t('Propose it') : t('Delete {title}', { title })}
+          action={
+            isBusy
+              ? isProposal
+                ? t('Being proposed …')
+                : t('Being deleted …')
+              : isProposal
+                ? t('Propose it')
+                : t('Delete {title}', { title })
+          }
           danger
           onClose={() => setAsking(false)}
           onSubmit={() => {
+            if (isBusy) return;
+            setProblem(undefined);
             void panel.remove(place).then(({ problem: reason, isProposed }) => {
               setProblem(reason);
               if (reason !== undefined) return;
@@ -341,7 +354,10 @@ function Remove({
               unsaved > 0 &&
               ` ${plural(unsaved, 'Your unsaved change to it goes with it.', 'Your {n} unsaved changes to it go with it.')}`}
           </p>
-          {problem && <p className="sp-problem">{problem}</p>}
+          <div role="status">
+            {step && <p className="sp-remark">{saying(step, (plugin) => panel.title(plugin))}</p>}
+            {problem && <p className="sp-problem">{problem}</p>}
+          </div>
         </Modal>
       )}
     </>

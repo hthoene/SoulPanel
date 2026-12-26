@@ -72,10 +72,10 @@ export function SaveBar() {
   const wanted = entries.filter(({ draft }) => panel.isProposal(draft)).length;
   const calm = outcome && !outcome.problems.length && !outcome.waiting.length;
   useEffect(() => {
-    if (!calm || entries.length) return;
+    if (!calm) return;
     const timer = setTimeout(() => panel.dismissOutcome(), 5000);
     return () => clearTimeout(timer);
-  }, [calm, entries.length, panel]);
+  }, [calm, panel]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -104,13 +104,16 @@ export function SaveBar() {
     !online && t('saving waits for the connection'),
   ].filter(Boolean);
 
+  // Without anything left to save it is over, and must not come back with the next letter.
+  if (open && !entries.length) setOpen(false);
+
   const places = [...new Set(entries.map(({ draft }) => panel.title(draft.place.plugin)))];
   const dirty = entries.length > 0;
 
   return (
     <>
       <div className="sp-bar-place" role="status">
-        {outcome && !calm && !saving && <Troubles outcome={outcome} />}
+        {outcome && (!calm || dirty) && !saving && <Troubles outcome={outcome} />}
         {(saving !== undefined || dirty || calm) && (
           <FormSaveBar
             dirty={dirty || saving !== undefined}
@@ -212,6 +215,7 @@ function Summary({
 }) {
   const panel = usePanel();
   const online = usePart((state) => state.online);
+  const isBusy = usePart((state) => state.saving !== undefined);
   const [tried, setTried] = useState(false);
   const open = entries.filter(({ issue }) => issue === 'conflict' || issue === 'mistake');
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone');
@@ -235,7 +239,7 @@ function Summary({
     <Modal
       wide
       title={`${action}?`}
-      action={ready && online ? action : undefined}
+      action={ready && online && !isBusy ? action : undefined}
       back={t('Keep editing')}
       onClose={onClose}
       onSubmit={() => {
@@ -251,6 +255,11 @@ function Summary({
       {!online && (
         <p className="sp-remark">
           {t('There is no connection right now. You can save as soon as it is back.')}
+        </p>
+      )}
+      {isBusy && (
+        <p className="sp-remark">
+          {t('Something else is being saved right now. Try again when it is done.')}
         </p>
       )}
       {open.length > 0 && (

@@ -34,6 +34,8 @@ export type Stamped = {
   readonly version: string;
   /** What is in force until then. */
   readonly until?: Value;
+  /** What it waits for, if that is not what its field says: a file edited by hand waits for a reload. */
+  readonly counts?: Counts;
   /** For a secret, whose value is never sent. If there is one, `value` is `true`. */
   readonly isSet?: boolean;
   /** What counts while there is no value of its own, such as that of a group above. */

@@ -56,6 +56,7 @@
   "Propose {one}": "Vorschlagen: {one}",
   "Proposed. Somebody else decides about it.": "Vorgeschlagen. Jemand anderes entscheidet darüber.",
   "Being proposed …": "Wird vorgeschlagen …",
+  "Being deleted …": "Wird gelöscht …",
   "Being made …": "Wird angelegt …",
   "It is made as soon as somebody who may do so agrees.": "Es wird angelegt, sobald jemand zustimmt, der das darf.",
   "It is made at once. Everything else is set on its page after that.": "Es wird sofort angelegt. Alles andere stellst du danach auf seiner Seite ein.",
@@ -669,6 +670,7 @@
     "other": "{n} Änderungen vorschlagen"
   },
   "Keep editing": "Weiter bearbeiten",
+  "Something else is being saved right now. Try again when it is done.": "Gerade wird etwas anderes gespeichert. Versuche es danach noch einmal.",
   "There is no connection right now. You can save as soon as it is back.": "Gerade gibt es keine Verbindung. Du kannst speichern, sobald sie wieder da ist.",
   "{n} changes need a decision from you first. They are marked below.": {
     "one": "Eine Änderung braucht zuerst eine Entscheidung von dir. Sie ist unten markiert.",

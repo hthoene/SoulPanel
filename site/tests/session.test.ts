@@ -48,6 +48,67 @@ test('nothing_typed_is_lost_when_somebody_else_is_faster', async () => {
   assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'greeting')], [0, 'Mine']);
 });
 
+test('the_value_somebody_has_seen_is_no_conflict_with_another_version', async () => {
+  const { panel, type, state } = await talking();
+  await panel.load(spawn);
+  const seen = panel.valueOf(spawn, 'priority');
+  type(spawn, 'priority', 77);
+  // Such as after the file was edited by hand and read again.
+  const cells = new Map([['priority', { value: seen, version: 'another' }]]);
+  panel.takeRows({ plugin: 'soulguard', page: 'regions' }, [
+    { id: 'world/spawn', title: 'spawn', cells },
+  ]);
+  const [entry] = panel.entries();
+  assert.deepEqual([entry?.issue, entry?.draft.version], [undefined, 'another']);
+  await panel.load(spawn);
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'priority')], [0, 77]);
+});
+
+test('what_is_typed_until_it_is_called_saved_is_not_lost', async () => {
+  const { panel, session, type, state } = await talking();
+  await panel.load(settings);
+  const before = panel.valueOf(settings, 'history.steps');
+  const states = new Set<boolean>();
+  const page = session.page.bind(session);
+  // The answer to the save is there, and the page is asked for the values.
+  session.page = async (place) => {
+    const answer = await page(place);
+    type(settings, 'history.steps', 252);
+    states.add(state().saving !== undefined);
+    return answer;
+  };
+  type(settings, 'history.steps', 250);
+  const saved = panel.save();
+  type(settings, 'history.steps', 251);
+  await saved;
+  assert.deepEqual([...states], [true]);
+  const [entry] = panel.entries();
+  assert.deepEqual([entry?.draft.value, entry?.draft.was, entry?.issue], [252, 250, undefined]);
+  session.page = page;
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(settings, 'history.steps')], [0, 252]);
+
+  // Going back while it is on its way is a change of what is saved by then.
+  type(settings, 'history.steps', before);
+  const again = panel.save();
+  type(settings, 'history.steps', 252);
+  await again;
+  assert.equal(panel.valueOf(settings, 'history.steps'), 252);
+  assert.equal(state().drafts.size, 1);
+});
+
+test('a_save_that_cannot_go_out_says_so', async () => {
+  const { panel, type, state } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  const making = panel.create({ plugin: 'shop', page: 'stalls' }, 'Bakery', {});
+  await panel.save();
+  assert.equal(state().outcome?.problems.length, 1);
+  assert.equal(state().drafts.size, 1);
+  await making;
+});
+
 test('a_refused_value_stays_with_its_reason', async () => {
   const { panel, type } = await talking();
   await panel.load(settings);

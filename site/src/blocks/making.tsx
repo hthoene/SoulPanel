@@ -7,6 +7,7 @@ import { type Field, isField, type Noun, type PageAnswer, type Place } from '../
 import { given, shapeOf } from '../read/parts.ts';
 import { readItem } from '../read/page.ts';
 import { addressOf, go } from '../route.ts';
+import { saying } from '../screens/saying.ts';
 import { t } from '../text.ts';
 import { keyOf, textOf } from '../values.ts';
 import { FormItems, useForm } from './form.tsx';
@@ -75,6 +76,7 @@ function MakingDialog({
   const form = useForm(place, '@new');
   const [problem, setProblem] = useState<string>();
   const [isBusy, setBusy] = useState(false);
+  const step = usePart((state) => (isBusy ? state.saving : undefined));
   const items = useMemo(() => {
     if (!answer) return [];
     const name = readName(answer);
@@ -88,7 +90,9 @@ function MakingDialog({
     : t('Add {one}', { one: noun.one });
 
   async function send() {
-    if (!name || isBusy || !form.check(items)) return;
+    if (!name || isBusy) return;
+    setProblem(undefined);
+    if (!form.check(items)) return;
     const { [name.path]: object, ...values } = form.sent(items);
     setBusy(true);
     const made = await panel.create(place, textOf(object ?? '').trim(), values);
@@ -121,6 +125,7 @@ function MakingDialog({
           : t('It is made at once. Everything else is set on its page after that.')}
       </p>
       <div role="status">
+        {step && <p className="sp-remark">{saying(step, (plugin) => panel.title(plugin))}</p>}
         {problem !== undefined && <p className="sp-problem">{problem}</p>}
         {!online && <p className="sp-help">{t('This waits for the connection.')}</p>}
       </div>

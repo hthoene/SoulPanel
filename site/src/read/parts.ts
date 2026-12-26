@@ -1,3 +1,4 @@
+import type { Counts } from '../protocol.ts';
 import type { Noun } from '../protocol.ts';
 import type { Cbor } from '../wire/cbor.ts';
 import type { Fields } from '../wire/news.ts';
@@ -110,3 +111,8 @@ export function readNoun(from: Fields, name: string, other: Noun): Noun {
   const [one, many] = [noun && text(noun, 'one'), noun && text(noun, 'many')];
   return one !== undefined && many !== undefined ? { one, many } : other;
 }
+
+const COUNTS: readonly Counts[] = ['now', 'reload', 'restart'];
+
+export const readCounts = (word: Cbor): Counts =>
+  COUNTS.find((known) => known === word) ?? 'unknown';

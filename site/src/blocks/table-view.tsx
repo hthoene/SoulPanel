@@ -20,6 +20,7 @@ import { UNKNOWN } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
 import { count, keyOf } from '../values.ts';
 import { ByHandRows, sizeOf, useArranged } from './by-hand-rows.tsx';
+import { remember, seen } from './seen-rows.ts';
 import { Shape } from './shape.tsx';
 import type { BlockProps } from './kind.ts';
 import { type Filter, FilterControl, nameIn, readFilters, wanted } from './filters.tsx';
@@ -37,10 +38,6 @@ const MOST_BY_HAND = 500;
 const MOST_CHOSEN = 500;
 const NO_FIELDS: ReadonlyMap<string, Field> = new Map();
 
-/** What was there last, so that Back shows the list at once and where it was left. */
-const seen = new Map<string, Rows>();
-const MOST_SEEN = 20;
-
 /** `first`: the rows that had come with the page when it was asked. */
 type Answer = {
   readonly key: string;
@@ -48,13 +45,6 @@ type Answer = {
   readonly rows?: Rows;
   readonly error?: string;
 };
-
-function remember(key: string, rows: Rows): void {
-  seen.delete(key);
-  seen.set(key, rows);
-  const [oldest] = seen.keys();
-  if (seen.size > MOST_SEEN && oldest !== undefined) seen.delete(oldest);
-}
 
 /** The columns in the address, the first one counts most. `down` names those from the end. */
 function sortsOf(query: URLSearchParams): readonly Sort[] {

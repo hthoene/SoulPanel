@@ -182,6 +182,7 @@ A page has at most 400 parts in 8 levels.
 | `version` | understood only by its owner. **What is not there has the version `none`,** and may be missing in the answer |
 | `stored?` | what the file has, if that is something else: it waits for a restart |
 | `set?` | instead of `value` for a secret: whether there is one |
+| `counts?` | when `stored` counts, if that is not what the field says: a file edited by hand waits for a `reload` |
 | `names?` | `{id: name}` for ids in the value |
 | `by?` | `{name, how, at?}`: who changed it last |
 | `from?` | `above`: `value` is that of what stands above |
@@ -197,7 +198,7 @@ A page has at most 400 parts in 8 levels.
 
 ## 4. Rows
 
-`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], total?, all?, more?}`. `paths` names the cells once. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row or make up an [order](#3-a-page), `version` (of the whole object) where it can be removed there. Cells without versions are only shown.
+`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], names?, total?, all?, more?}`. `paths` names the cells once. `names` is `{id: name}` for ids in all of the cells. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row or make up an [order](#3-a-page), `version` (of the whole object) where it can be removed there. Cells without versions are only shown.
 
 ## 5. Saving
 

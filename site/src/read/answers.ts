@@ -28,6 +28,7 @@ import {
   list,
   map,
   maps,
+  readCounts,
   number,
   text,
   texts,
@@ -85,6 +86,7 @@ export function readStamped(from: Fields): Stamped {
   const stored = at(from, 'stored');
   const by = map(from, 'by');
   const names = map(from, 'names');
+  const counts = at(from, 'counts');
   return {
     value: stored ?? live,
     version: text(from, 'version') ?? NOT_THERE,
@@ -93,6 +95,7 @@ export function readStamped(from: Fields): Stamped {
       isSet,
       above: isAbove ? at(from, 'value') : at(from, 'above'),
       names: names && namesIn(names),
+      counts: counts === undefined ? undefined : readCounts(counts),
       by: by && {
         name: text(by, 'name') ?? 'Somebody',
         how: text(by, 'how') ?? '',
@@ -137,6 +140,8 @@ export function readCan(from: Fields): Pick<PageAnswer, 'can' | 'proposes'> {
  */
 export function readRows(from: Fields): Rows {
   const paths = texts(from, 'paths');
+  const named = map(from, 'names');
+  const names = named && namesIn(named);
   const rows = list(from, 'rows').flatMap((row): Row[] => {
     if (!isList(row)) return [];
     const [id, title, cells, rest] = row;
@@ -161,6 +166,7 @@ export function readRows(from: Fields): Rows {
               {
                 value: (isList(cells) ? cells[index] : undefined) ?? null,
                 version: typeof version === 'string' ? version : UNKNOWN,
+                ...given({ names }),
               },
             ];
           }),

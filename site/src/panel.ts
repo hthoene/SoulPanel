@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useSyncExternalStore } from 'react';
 import { blockKinds } from './blocks/register.ts';
+import { forgetRow, without } from './blocks/seen-rows.ts';
 import { arranged, type ByHand, changesFor, placeWords } from './by-hand.ts';
 import { type Connection, NoAnswer } from './connection.ts';
 import {
@@ -125,6 +126,8 @@ export class Panel {
   /** The drafts this browser had kept are read once. */
   #restored = false;
   #writes = 0;
+  /** What is on its way to the server, until its result is known. */
+  #sent: Drafts = new Map();
   /** Those of whole objects, by their place. */
   readonly #versions = new Map<string, string>();
   /** Tables whose objects are put in order here, by their page. */
@@ -431,6 +434,8 @@ export class Panel {
       } else if (joined !== undefined) {
         const next = { ...draft, value: joined, was: now.value, version: now.version };
         drafts.set(keyOf(place, path), next);
+      } else if (!kind?.secret && this.#isKnown(keyOf(place, path), draft, now.value)) {
+        drafts.set(keyOf(place, path), { ...draft, was: now.value, version: now.version });
       } else continue;
       isChanged = true;
     }
@@ -439,6 +444,12 @@ export class Panel {
       values: { ...this.#state.values, [key]: known },
       ...(isChanged && { drafts }),
     });
+  }
+
+  /** The person has seen this value already, or has sent it: only its version is another one. */
+  #isKnown(key: string, { was }: Draft, value: Value): boolean {
+    const sent = this.#sent.get(key);
+    return same(was, value) || (sent !== undefined && same(sent.value, value));
   }
 
   // ---- What the person does
@@ -588,7 +599,9 @@ export class Panel {
     const before = next.get(key);
     const now = this.#state.values[keyOf(place)]?.get(field.path);
     const was = before?.was ?? now?.value ?? null;
-    if (same(value, was) || (now && same(value, now.value))) next.delete(key);
+    // While another value is on its way, going back to the one before is a change as well.
+    const isBack = same(value, was) || (now !== undefined && same(value, now.value));
+    if (isBack && !this.#sent.has(key)) next.delete(key);
     else {
       const version = before?.version ?? now?.version ?? NOT_THERE;
       const names: Names = new Map([...(before?.names ?? []), ...(change.names ?? [])]);
@@ -675,6 +688,11 @@ export class Panel {
   }
 
   undo(key: string): void {
+    const sent = this.#sent.get(key);
+    if (sent && !sent.move && !sent.field.path.startsWith('@') && !kindOf(sent.field)?.secret) {
+      this.change({ ...sent, value: sent.was });
+      return;
+    }
     const drafts = new Map(this.#state.drafts);
     const draft = drafts.get(key);
     for (const one of this.#moveOf(key)) drafts.delete(one);
@@ -936,20 +954,35 @@ export class Panel {
     const all = [...this.#state.drafts].filter(([, draft]) => sendable.has(draft));
     const direct = all.filter(([, draft]) => !this.isProposal(draft));
     const proposed = all.filter(([, draft]) => this.isProposal(draft));
-    await this.#deliver(new Map(direct), { ask: 'save' });
-    if (!proposed.length) return;
-    const { outcome: before } = this.#state;
-    await this.#deliver(new Map(proposed), given({ ask: 'propose', why: why || undefined }));
-    const { outcome: after } = this.#state;
-    if (before && after) this.#set({ outcome: joined(before, after) });
+    await this.#alone(async () => {
+      await this.#deliver(new Map(direct), { ask: 'save' });
+      if (!proposed.length) return;
+      const { outcome: before } = this.#state;
+      await this.#deliver(new Map(proposed), given({ ask: 'propose', why: why || undefined }));
+      const { outcome: after } = this.#state;
+      if (before && after) this.#set({ outcome: joined(before, after) });
+    });
   }
 
   async #deliver(sent: Drafts, question: Fields): Promise<void> {
     if (!sent.size) return;
-    const { changes, keyFor } = orderOf(sent, this.#versionOf);
-    const saved = await this.#send({ ...question, changes });
-    if (saved?.isProposed) this.#proposed(sent);
-    else if (saved) await this.#settle(sent, saved.results, keyFor);
+    this.#sent = sent;
+    try {
+      const { changes, keyFor } = orderOf(sent, this.#versionOf);
+      const saved = await this.#send({ ...question, changes });
+      if (saved?.isProposed) this.#proposed(sent);
+      else if (saved) await this.#settle(sent, saved.results, keyFor);
+    } finally {
+      this.#sent = new Map();
+      this.#dropUnchanged(sent);
+    }
+  }
+
+  /** What was taken back while it was on its way is no change if it did not arrive. */
+  #dropUnchanged(sent: Drafts): void {
+    const drafts = [...this.#state.drafts];
+    const left = drafts.filter(([key, { was, value }]) => !sent.has(key) || !same(was, value));
+    if (left.length < drafts.length) this.#set({ drafts: new Map(left) });
   }
 
   /** Nothing has changed yet, so what was there is shown again. */
@@ -976,7 +1009,9 @@ export class Panel {
     const ask = this.#proposes(place, 'remove') ? 'propose' : 'save';
     const remove = this.#versionOf(place);
     this.#set({ removing: keyOf(place) });
-    const saved = await this.#send({ ask, changes: [{ plugin, page, object, remove }] });
+    const saved = await this.#alone(() =>
+      this.#send({ ask, changes: [{ plugin, page, object, remove }] }),
+    );
     const [result] = saved?.results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
     this.#set({ outcome: undefined, removing: undefined });
@@ -990,6 +1025,7 @@ export class Panel {
     const prefix = `${keyOf(place)}\n`;
     const drafts = [...this.#state.drafts].filter(([key]) => !key.startsWith(prefix));
     this.#set({ drafts: new Map(drafts) });
+    this.#forgetRow(place);
     if (result.result === 'in-force') {
       const title = t('{title}: in force, but not on the disk yet.', { title: this.title(plugin) });
       const waiting = [{ title, text: result.text ?? '' }];
@@ -999,11 +1035,23 @@ export class Panel {
     return {};
   }
 
+  /** Its list shows it no longer, also before it was asked for again. */
+  #forgetRow(place: Place): void {
+    forgetRow(place);
+    const { object, ...list } = place;
+    const page = this.#state.pages[keyOf(list)];
+    if (page?.state !== 'ready') return;
+    const rows = new Map([...page.answer.rows].map(([id, all]) => [id, without(all, object)]));
+    this.#page(list, { ...page, answer: { ...page.answer, rows } });
+  }
+
   /** Makes an object at once, with the values that are known. Gives its name, or what is wrong. */
   async create(place: Place, object: string, values: Fields): Promise<Created> {
     const { plugin, page } = place;
     const ask = this.#proposes(place, 'make') ? 'propose' : 'save';
-    const saved = await this.#send({ ask, changes: [{ plugin, page, object, make: values }] });
+    const saved = await this.#alone(() =>
+      this.#send({ ask, changes: [{ plugin, page, object, make: values }] }),
+    );
     const [result] = saved?.results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
     this.#set({ outcome: undefined });
@@ -1028,27 +1076,41 @@ export class Panel {
     return { object: result.made.get(0) ?? object };
   }
 
-  /** Something that changes values. Nothing else can be sent meanwhile. */
+  /** Whatever changes values goes out alone, and is over once its result can be seen. */
+  async #alone<T>(run: () => Promise<T>): Promise<T | undefined> {
+    if (this.#state.saving) {
+      const text = t('Something else is being saved right now. Try again when it is done.');
+      this.#set({ outcome: failed(t('Not saved.'), text) });
+      return undefined;
+    }
+    this.#set({ outcome: undefined });
+    try {
+      return await run();
+    } catch (error) {
+      const text = t('It is not certain whether this was saved. Look at the values again.');
+      this.#set({ outcome: failed(t('Not certain.'), text) });
+      throw error;
+    } finally {
+      this.#set({ saving: undefined });
+    }
+  }
+
   async #send(question: Fields) {
-    if (this.#state.saving) return undefined;
-    this.#set({ saving: { step: 'checking' }, outcome: undefined });
+    this.#set({ saving: { step: 'checking' } });
     try {
       return await this.connection.send(question, (saving) => this.#set({ saving }));
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       // Whether it was saved is not known if the session has ended before the answer.
       const title = this.connection.phase.phase === 'ended' ? t('Not certain.') : t('Not saved.');
-      const problems = [{ title, text: error.message }];
-      this.#set({ outcome: { saved: [], waiting: [], problems, proposed: 0 } });
+      this.#set({ outcome: failed(title, error.message) });
       return undefined;
-    } finally {
-      this.#set({ saving: undefined });
     }
   }
 
   async #settle(
     sent: Drafts,
-    results: readonly SaveResult[],
+    told: readonly SaveResult[],
     keyFor: ReturnType<typeof orderOf>['keyFor'],
   ): Promise<void> {
     const outcome = { saved: [], problems: [], waiting: [], proposed: 0 } as {
@@ -1059,6 +1121,16 @@ export class Panel {
     };
     const done = new Set<string>();
     const refused = new Map<string, string>();
+    const plugins = new Set([...sent.values()].map(({ place: { plugin } }) => plugin));
+    for (const { plugin } of told) plugins.delete(plugin);
+    // One that is not named has said nothing.
+    const silent = [...plugins].map((plugin): SaveResult => ({
+      plugin,
+      result: 'unknown',
+      made: new Map(),
+      at: [],
+    }));
+    const results = [...told, ...silent];
     for (const { plugin, result, text = '', at } of results) {
       const title = this.title(plugin);
       if (result === 'saved') outcome.saved.push(title);
@@ -1091,15 +1163,6 @@ export class Panel {
       }
     }
 
-    // Somebody may have typed on while it was saved.
-    const typed = new Set(
-      [...sent]
-        .filter(([key, { value }]) => {
-          const present = this.#state.drafts.get(key);
-          return present && !same(present.value, value);
-        })
-        .map(([key]) => key),
-    );
     // What was saved, and what is not certain, is looked at again, so that the truth is shown.
     const ask = new Map(
       [...sent.values()]
@@ -1114,6 +1177,15 @@ export class Panel {
       [...ask].map(async ([key, home]) => (await this.load(home)) && loaded.add(key)),
     );
 
+    // Somebody may have typed on while it was saved.
+    const typed = new Set(
+      [...sent]
+        .filter(([key, { value }]) => {
+          const present = this.#state.drafts.get(key);
+          return present && !same(present.value, value);
+        })
+        .map(([key]) => key),
+    );
     const drafts = new Map(this.#state.drafts);
     const values = { ...this.#state.values };
     for (const [key, draft] of sent) {
@@ -1159,6 +1231,13 @@ export class Panel {
     return this.#state.start?.plugins.find(({ id }) => id === plugin)?.title ?? plugin;
   }
 }
+
+const failed = (title: string, text: string): Outcome => ({
+  saved: [],
+  problems: [{ title, text }],
+  waiting: [],
+  proposed: 0,
+});
 
 const joined = (a: Outcome, b: Outcome): Outcome => ({
   saved: [...a.saved, ...b.saved],

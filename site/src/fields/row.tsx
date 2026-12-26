@@ -51,6 +51,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const aboveTitle = text(field.raw, 'above-title');
   const inherits = now?.above !== undefined || aboveTitle !== undefined;
   const isInherited = inherits && value === null;
+  const counts = now?.counts ?? field.counts;
   const notes = [
     !bare && <code key="path">{field.path}</code>,
     field.default !== undefined && !entry && now && !same(now.value, field.default) && (
@@ -59,9 +60,9 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     now?.until !== undefined && !entry && (
       <span key="until" data-strong="">
         {t(
-          field.counts === 'reload'
+          counts === 'reload'
             ? 'Waits until the plugin is reloaded. Until then: {value}'
-            : field.counts === 'now'
+            : counts === 'now'
               ? 'Changed in the file, not read yet. In force: {value}'
               : 'Waits for a restart. Until then: {value}',
           { value: show(field, now.until, names) },
@@ -140,7 +141,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
             title={field.title}
             words={now?.above === undefined ? undefined : show(field, now.above, names)}
             from={aboveTitle}
-            set={() => set(now?.above ?? field.default ?? startOf(field))}
+            set={() => set(now?.above ?? startOf({ ...field, optional: false }))}
           />
         ) : inherits ? (
           <Own field={field} clear={() => set(null)}>
