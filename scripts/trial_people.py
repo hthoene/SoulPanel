@@ -128,7 +128,7 @@ class People(Safety):
         self.lets_in(tom, other)
         other.change("shop", "settings", price=50)
         self.warden("deny", "Tom soulpanel.edit.shop.settings.price")
-        self.check("the field is closed at once", other.shows("1 cannot be saved"), other.text())
+        self.check("the field is closed at once", other.shows("One cannot be saved"), other.text())
         before = self.file()["price"]
         page = self.stranger(tom.opens())
         tom.say(f"soulpanel yes {page.code()}")

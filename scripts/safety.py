@@ -34,7 +34,6 @@ from server import build, end, report
 from trial import Browser, Player, Program, Trial, free_port
 
 WORK = TARGET / "safety"
-FAULT = WORK / "fault.txt"
 
 
 def decoded(data):
@@ -137,6 +136,7 @@ class Safety(Trial):
     def __init__(self, name, *more, **env):
         super().__init__(DIST / "soulpanel.soul", DIST / "shop.soul", f"safety-{name}", *more, **env)
         self.programs, self.where = [], f"http://localhost:{self.port}"
+        self.file_of_faults = pathlib.Path(env.get("FAULT", os.devnull))
         self.plugins = self.server.folder / "plugins"
         self.settings = self.plugins / "soulpanel/config.toml"
         self.server.wait_for("name the address of its website", 10)
@@ -607,7 +607,7 @@ class Safety(Trial):
     # ---- disk
 
     def fault(self, text=""):
-        FAULT.write_text(text)
+        self.file_of_faults.write_text(text)
 
     def disk(self):
         browser = self.browser
@@ -849,7 +849,6 @@ def prepare():
     if not os.environ.get("SKIP_BUILD"):
         build("scripts/warden", "native")
     WORK.mkdir(parents=True, exist_ok=True)
-    FAULT.write_text("")
     source = ROOT / "scripts/fault.c"
     subprocess.run(["cc", "-shared", "-fPIC", "-o", WORK / "fault.so", source, "-ldl"], check=True)
 
@@ -862,7 +861,10 @@ def main(names):
     failed = []
     for name in names or parts:
         print(f"---- {name}", flush=True)
-        fault = {"FAULT": str(FAULT), "LD_PRELOAD": str(WORK / "fault.so")} if name in ("disk", "kills") else {}
+        # A file of its own, so that both can run side by side.
+        file = WORK / f"fault-{name}.txt"
+        file.write_text("")
+        fault = {"FAULT": str(file), "LD_PRELOAD": str(WORK / "fault.so")} if name in ("disk", "kills") else {}
         safety = Safety(name, *[DIST / "warden.soul"] * (name == "rights"), **fault)
         try:
             safety.run(getattr(safety, name))
