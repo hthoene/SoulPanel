@@ -24,6 +24,9 @@ const SAVING: Duration = Duration::from_secs(30);
 /// Pauses between two questions whether something is on the disk: at first, and at most.
 const PAUSES: (Duration, Duration) = (Duration::from_millis(50), Duration::from_secs(1));
 
+/// How often a plugin can ask something else about the same, while it is carried out.
+pub const MOST_QUESTIONS: usize = 3;
+
 /// What a plugin says it has changed, if it has said so.
 type Made = Option<Vec<Changed>>;
 
@@ -160,8 +163,10 @@ impl Desk {
             let text = "This is more than the plugin takes at once. Save it in several steps.";
             return Stand::Refused(Refused::new(Reason::Limit, text));
         }
-        // Once more if the plugin wants a yes, and then it is another request.
-        for number in 0..2 {
+        let mut agreed = agreed.map(str::to_owned);
+        let mut questions = 0;
+        // Again if the plugin wants a yes, and then it is another request.
+        loop {
             let answer = self.ask_once(
                 &part.plugin,
                 "apply",
@@ -186,21 +191,30 @@ impl Desk {
                 }
                 Ok(_) | Err(_) => return self.look_up(part, seen, &apply.id),
             };
-            if number > 0 {
+            if apply.asked {
                 break;
             }
             // Nobody is asked twice for the same.
-            if agreed != Some(&*text) {
-                let (parts, all) = (std::slice::from_ref(part), std::slice::from_ref(seen));
-                if let Err(no) = self.agree(job, parts, all, &[asked_by(part, seen, &text)]) {
-                    return Stand::Refused(no.refused());
-                }
-                if let Err(no) = self.judge(part, seen, Manner::Saves) {
-                    return Stand::Refused(no);
-                }
+            if agreed.as_ref() == Some(&text) {
+                apply.id = format!("{order}-asked");
+                apply.asked = true;
+                continue;
             }
-            apply.id = format!("{order}-asked");
-            apply.asked = true;
+            if questions == MOST_QUESTIONS {
+                break;
+            }
+            questions += 1;
+            let (parts, all) = (std::slice::from_ref(part), std::slice::from_ref(seen));
+            if let Err(no) = self.agree(job, parts, all, &[asked_by(part, seen, &text)]) {
+                return Stand::Refused(no.refused());
+            }
+            if let Err(no) = self.judge(part, seen, Manner::Saves) {
+                return Stand::Refused(no);
+            }
+            // The yes may have taken minutes, and is one to this question only: the plugin says once
+            // more what it asks now.
+            agreed = Some(text);
+            apply.id = format!("{order}-again-{questions}");
         }
         let text = format!(
             "{} wants to be asked again and again. Nothing was changed.",

@@ -323,6 +323,38 @@ fn a_file_with_power_is_asked_about_in_the_game() {
 }
 
 #[test]
+fn what_a_plugin_says_of_a_file_is_agreed_to_once() {
+    let scene = scene("files-once");
+    let becomes = |text: &str| {
+        let mut shops = scene.town.shops();
+        let shop = shops.get_mut("shop").unwrap();
+        (shop.way, shop.loose) = (Way::Asks, text.to_owned());
+    };
+    // The question had this already, with the file.
+    becomes("7 bytes");
+    bring(&scene.desk, "f", b"/op Tom");
+    let answering = super::saves::reply(&scene, crate::ask::Said::Yes, || {});
+    let yes = scene.save(&confirm("a", "f"));
+    answering.join().unwrap();
+    assert!(at(&yes, "done") != &Data::Null, "{yes:?}");
+    // Another question, and another file with the same one.
+    becomes("9 bytes");
+    bring(&scene.desk, "g", b"/op Tom");
+    let all = vec![crate::ask::Said::Yes, crate::ask::Said::No];
+    let answering = super::saves::replies(&scene, all, || {});
+    let no = scene.save(&confirm("b", "g"));
+    answering.join().unwrap();
+    assert_eq!(at(&no, "refused"), &"not-agreed".into(), "{no:?}");
+    // What was only seen in the browser is no yes in the game.
+    becomes("8 bytes");
+    bring(&scene.desk, "h", b"harmless");
+    let answering = super::saves::reply(&scene, crate::ask::Said::No, || {});
+    let no = scene.save(&confirm("c", "h"));
+    answering.join().unwrap();
+    assert_eq!(at(&no, "refused"), &"not-agreed".into(), "{no:?}");
+}
+
+#[test]
 fn what_was_seen_of_a_file_is_not_agreed_to_for_another_one() {
     let scene = scene("files-lost");
     let seen = bring(&scene.desk, "f", b"harmless");

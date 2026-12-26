@@ -5,9 +5,11 @@ use soulkit::message::Content;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
-use super::shop::{SECRET, Way};
+use super::shop::{LION, SECRET, Way};
 use super::{MIA, Scene, at, results, save, set};
 use crate::ask::Said;
+
+const APE: &str = "The ape is loose.";
 
 fn price(scene: &Scene, plugin: &str) -> Data {
     scene.town.shops()[plugin]
@@ -245,16 +247,30 @@ pub fn reply(
     said: Said,
     before: impl FnOnce() + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
+    replies(scene, vec![said], before)
+}
+
+/// The same for several questions, one after the other. `before` the first answer.
+pub fn replies(
+    scene: &Scene,
+    all: Vec<Said>,
+    before: impl FnOnce() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
     let shared = Arc::clone(&scene.shared);
     std::thread::spawn(move || {
-        loop {
-            if let [number] = shared.questions.of(MIA)[..] {
+        let mut before = Some(before);
+        for said in all {
+            let number = loop {
+                if let [number] = shared.questions.of(MIA)[..] {
+                    break number;
+                }
+                std::thread::yield_now();
+            };
+            if let Some(before) = before.take() {
                 before();
-                assert!(!shared.questions.say(Sender::Player(8), number, Said::Yes));
-                assert!(shared.questions.say(MIA, number, said));
-                return;
             }
-            std::thread::yield_now();
+            assert!(!shared.questions.say(Sender::Player(8), number, Said::Yes));
+            assert!(shared.questions.say(MIA, number, said));
         }
     })
 }
@@ -330,41 +346,68 @@ fn a_plugin_can_want_a_yes_of_its_own() {
     );
     answering.join().unwrap();
     let ids = scene.town.shops()["shop"].applied.clone();
-    assert!(ids.len() == 2 && ids[0] != ids[1], "{ids:?}");
+    // Asked about, asked whether it is still that, and done.
+    assert_eq!(ids.len(), 3);
+    assert!(ids[0] != ids[1] && ids[1] != ids[2], "{ids:?}");
 }
 
 #[test]
 fn what_was_agreed_to_is_not_asked_again() {
     // One yes is there, and a second question would wait for ever.
     let scene = Scene::new("asked-once", &[("shop", Way::Asks)]);
-    scene.town.shops().get_mut("shop").unwrap().doubts = Some("The lion is loose.".to_owned());
-    let answering = reply(&scene, Said::Yes, || {});
+    // What it says when it is asked whether it would work.
+    let doubts = |text: &str| {
+        scene.town.shops().get_mut("shop").unwrap().doubts = Some(text.to_owned());
+    };
+    doubts(LION);
     let wanted =
         |id: &str, value: i64, version| save(id, vec![set("shop", "price", value, version)]);
+    let answering = reply(&scene, Said::Yes, || {});
     assert_eq!(results(&scene.save(&wanted("a", 20, "1"))), ["saved"]);
     answering.join().unwrap();
-    assert_eq!(scene.told().matches("The lion is loose.").count(), 1);
+    assert_eq!(scene.told().matches(LION).count(), 1);
+    // The next save has nothing of this yes.
+    let answering = reply(&scene, Said::No, || {});
+    let no = scene.save(&wanted("b", 30, "5"));
+    answering.join().unwrap();
+    assert_eq!(at(&no, "refused"), &Data::from("not-agreed"), "{no:?}");
+    assert_eq!(scene.told().matches(LION).count(), 1);
     // Another question is another matter.
-    scene.town.shops().get_mut("shop").unwrap().doubts = Some("The ape is loose.".to_owned());
-    let (first, shared) = (reply(&scene, Said::Yes, || {}), Arc::clone(&scene.shared));
-    let second = std::thread::spawn(move || {
-        first.join().unwrap();
-        loop {
-            if let [number] = shared.questions.of(MIA)[..]
-                && shared.questions.say(MIA, number, Said::Yes)
-            {
-                return;
-            }
-            std::thread::yield_now();
-        }
-    });
-    assert_eq!(results(&scene.save(&wanted("b", 30, "5"))), ["saved"]);
-    second.join().unwrap();
+    doubts(APE);
+    let answering = replies(&scene, vec![Said::Yes, Said::No], || {});
+    assert_eq!(results(&scene.save(&wanted("c", 30, "5"))), ["refused"]);
+    answering.join().unwrap();
     let told = scene.told();
-    assert!(
-        told.contains("The ape is loose.") && told.contains("The lion is loose."),
-        "{told}"
-    );
+    assert!(told.contains(APE) && told.contains(LION), "{told}");
+}
+
+#[test]
+fn a_yes_is_one_to_the_question_that_was_shown() {
+    let scene = Scene::new("asked-anew", &[("shop", Way::Asks)]);
+    let wanted = |id: &str| save(id, vec![set("shop", "price", 20, "1")]);
+    // While somebody thinks about it, their plugin comes to want something else.
+    let becomes = |text: &'static str| {
+        let town = Arc::clone(&scene.town);
+        move || text.clone_into(&mut town.shops().get_mut("shop").unwrap().loose)
+    };
+    let answering = replies(&scene, vec![Said::Yes, Said::No], becomes(APE));
+    assert_eq!(results(&scene.save(&wanted("a"))), ["refused"]);
+    answering.join().unwrap();
+    let told = scene.told();
+    assert!(told.contains(APE) && told.contains(LION), "{told}");
+    let answering = replies(&scene, vec![Said::Yes, Said::Yes], becomes(LION));
+    assert_eq!(results(&scene.save(&wanted("b"))), ["saved"]);
+    answering.join().unwrap();
+    // Somebody else has changed it meanwhile: the yes was to something else.
+    let town = Arc::clone(&scene.town);
+    let answering = reply(&scene, Said::Yes, move || {
+        let mut shops = town.shops();
+        let shop = shops.get_mut("shop").unwrap();
+        shop.put("prices", "", &[("price", 77.into())]);
+    });
+    let late = scene.save(&save("c", vec![set("shop", "price", 30, "5")]));
+    assert_eq!(results(&late), ["conflict"], "{late:?}");
+    answering.join().unwrap();
 }
 
 #[test]
