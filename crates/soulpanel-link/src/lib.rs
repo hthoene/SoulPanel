@@ -15,7 +15,7 @@ mod tests;
 use std::io;
 use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use tungstenite::protocol::WebSocketConfig;
@@ -29,12 +29,17 @@ use stream::Stream;
 /// The largest message the service passes on, with its envelope. More is a mistake of the service.
 const MOST_MESSAGE: usize = (256 << 10) + 1024;
 
+/// Bytes that wait to be [taken](Link::took) before nothing more is read, and what each message counts
+/// for besides its own.
+const MOST_WAITING: usize = 4 << 20;
+const MESSAGE: usize = 256;
+
 /// What happens on the way, in this order.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Heard {
     /// It is connected. From now on [`Link::send`] works.
     Open,
-    /// The service has sent this.
+    /// The service has sent this. [`Link::took`] says that it is done with.
     Message(Vec<u8>),
     /// It is over, or never came about. Nothing follows.
     Closed(Closed),
@@ -62,12 +67,15 @@ pub struct Link {
 struct Shared {
     /// To end everything that waits for the network, from outside.
     line: Mutex<Line>,
+    /// Told when something was taken, and at the end.
+    taken: Condvar,
     socket: Mutex<Option<WebSocket<Stream>>>,
 }
 
 #[derive(Debug, Default)]
 struct Line {
     is_ended: bool,
+    waiting: usize,
     tcp: Option<TcpStream>,
 }
 
@@ -93,6 +101,15 @@ impl Shared {
             // It may be over already.
             let _ = tcp.shutdown(Shutdown::Both);
         }
+        drop(line);
+        self.taken.notify_all();
+    }
+
+    /// Waits until there is room for one more message of this length.
+    fn has_room(&self, length: usize) {
+        let is_full = |line: &mut Line| line.waiting >= MOST_WAITING && !line.is_ended;
+        let line = self.taken.wait_while(locked(&self.line), is_full);
+        line.unwrap_or_else(PoisonError::into_inner).waiting += length + MESSAGE;
     }
 
     fn run(
@@ -123,6 +140,7 @@ impl Shared {
         loop {
             // Something may have come together with the greeting.
             while let Some(message) = self.next()? {
+                self.has_room(message.len());
                 hear(Heard::Message(message));
             }
             let cut = || Closed::Lost("the connection was cut".to_owned());
@@ -220,6 +238,15 @@ impl Link {
             self.shared.end();
             io::Error::other(error)
         })
+    }
+
+    /// A message of this length is done with. While too many are not, nothing more is read, so that a
+    /// service cannot fill the memory with what nobody gets to.
+    pub fn took(&self, length: usize) {
+        let mut line = locked(&self.shared.line);
+        line.waiting = line.waiting.saturating_sub(length + MESSAGE);
+        drop(line);
+        self.shared.taken.notify_all();
     }
 
     /// Ends it from another thread than the one that sends, also while that one waits.

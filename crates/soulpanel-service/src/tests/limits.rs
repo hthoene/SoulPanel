@@ -30,6 +30,22 @@ async fn rooms_are_limited_in_all_and_for_each_address() {
     held[1].say(FromHost::End.write()).await;
     held[1].ended().await;
     held.push(host(&service, a, token(7)).await.unwrap());
+    // Going on from another address is no way around it.
+    assert_eq!(host(&service, a, token(4)).await.err(), Some(FULL));
+    held[4].say(FromHost::End.write()).await;
+    assert_eq!(held[4].ended().await, Close::Over as u16);
+}
+
+#[tokio::test(start_paused = true)]
+async fn whoever_is_sent_away_again_and_again_is_shut_out() {
+    let service = service(|s| s.address_mistakes = 5);
+    let mut server = host(&service, HOST, token(1)).await.unwrap();
+    for at in 1..=5 {
+        let (mut browser, _) = join(&service, HOME, token(1).room()).await.unwrap();
+        server.say(FromHost::Dismiss(at).write()).await;
+        assert_eq!(browser.ended().await, Close::Dismissed as u16);
+    }
+    assert_eq!(connect(&service, HOME, &[]).await.err(), Some(429));
 }
 
 #[tokio::test(start_paused = true)]
@@ -154,6 +170,33 @@ async fn behind_a_trusted_proxy_the_visitor_counts_and_nobody_can_pretend() {
     service.rooms().obey(orders);
     assert_eq!(through("127.0.0.1", "192.0.2.1").await.err(), Some(403));
     assert!(through("127.0.0.1", "192.0.2.2").await.is_ok());
+}
+
+/// A proxy keeps its connections and uses each for one visitor after the other.
+#[tokio::test(start_paused = true)]
+async fn behind_a_proxy_files_count_for_their_visitor() {
+    let service = service(|s| {
+        s.trusted_proxies = vec!["127.0.0.1".parse().unwrap()];
+        s.address_connections = 1;
+    });
+    let ask = async |stream: &mut DuplexStream, visitor: &str| {
+        let request =
+            format!("GET /healthz HTTP/1.1\r\nhost: a\r\nx-forwarded-for: {visitor}\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = vec![0; 4096];
+        let length = stream.read(&mut answer).await.unwrap();
+        String::from_utf8_lossy(&answer[9..12.min(length)]).into_owned()
+    };
+    let mut first = pipe(&service, "127.0.0.1");
+    let mut second = pipe(&service, "127.0.0.1");
+    assert_eq!(ask(&mut first, "192.0.2.1").await, "200");
+    assert_eq!(ask(&mut first, "192.0.2.1").await, "200");
+    assert_eq!(ask(&mut second, "192.0.2.1").await, "429");
+    assert_eq!(ask(&mut first, "192.0.2.2").await, "200");
+    assert_eq!(ask(&mut second, "192.0.2.1").await, "200");
+    drop((first, second));
+    wait(1).await;
+    assert_eq!(service.connections(), 0);
 }
 
 /// A client that reads answers its pings by itself; one that does not is silent.

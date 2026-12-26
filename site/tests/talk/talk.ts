@@ -142,18 +142,18 @@ export async function talk(lines: Lines): Promise<string[]> {
 
   const kept = 'indexedDB' in globalThis;
   const key = kept ? await browserKey() : await makeBrowserKey();
-  const first = new Person(service, address, key, 'First');
+  const first = new Person(service, address, key, 'Firefox on Linux');
   const { code } = await first.next('code');
-  await said('waits First');
-  const second = new Person(service, address, await makeBrowserKey(), 'Second');
+  await said('waits Firefox on Linux');
+  const second = new Person(service, address, await makeBrowserKey(), 'Safari on iPhone');
   await second.next('code');
-  await said('waits Second');
+  await said('waits Safari on iPhone');
   service.person(`type ${code === '000000' ? '000001' : '000000'}`);
   // The second browser may show just that code, but then the answer names it.
   await said('typed Wrong { left: 2 }');
   service.person(`type ${code}`);
   await said('typed In');
-  await said('opened First');
+  await said('opened Firefox on Linux');
   check((await first.next('open')).plugin === '0.1.0', 'the version of the plugin');
   check((await second.next('end')).reason === 'used', 'the other browser is sent away');
   done.push('the typed code lets in one browser and sends the other away');
@@ -185,14 +185,14 @@ export async function talk(lines: Lines): Promise<string[]> {
     check((await said('dismiss')).endsWith(' seal'), name);
     await first.next('lost');
     await first.next('open');
-    await said('opened First');
+    await said('opened Firefox on Linux');
   }
   done.push('changed, repeated and cut messages end the connection, which begins anew');
 
   service.restart();
   await first.next('lost');
   await first.next('open');
-  await said('opened First');
+  await said('opened Firefox on Linux');
   await first.client.ask(1, noise.slice(0, 50));
   check((await first.next('answer')).body.length === 50, 'an answer after the restart');
   const third = new Person(service, address, await makeBrowserKey(), 'Third');
@@ -200,9 +200,9 @@ export async function talk(lines: Lines): Promise<string[]> {
   done.push('a restart needs no new code, and the link stays used up');
 
   if (kept) {
-    const again = new Person(service, address, await browserKey(), 'Reloaded');
+    const again = new Person(service, address, await browserKey(), 'Chrome on Linux');
     await again.next('open');
-    await said('opened Reloaded');
+    await said('opened Chrome on Linux');
     check((await first.next('end')).reason === 'elsewhere', 'the older tab is told');
     await forgetBrowser();
     const other = new Person(service, address, await browserKey(), 'Forgotten');

@@ -155,6 +155,21 @@ fn a_browser_comes_in_by_its_code_and_only_that_one() {
 }
 
 #[test]
+fn a_browser_that_comes_again_and_again_does_not_fill_the_chat() {
+    let mut game = Game::new("chat");
+    let browser = Browser::new().unwrap();
+    for at in 1..100 {
+        game.join(&browser, at);
+        game.session.heard(&left(at), game.now).unwrap();
+    }
+    let lines = |game: &Game| game.scene.told().matches("open.waits").count();
+    assert_eq!(lines(&game), 8);
+    game.now += Duration::from_secs(60);
+    game.join(&browser, 100);
+    assert_eq!(lines(&game), 1);
+}
+
+#[test]
 fn three_wrong_codes_end_everything() {
     let mut game = Game::new("codes");
     let (mut channel, _) = game.join(&Browser::new().unwrap(), 1);

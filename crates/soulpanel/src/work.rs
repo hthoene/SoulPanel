@@ -70,6 +70,23 @@ pub struct Line {
     next: Option<Instant>,
 }
 
+impl Line {
+    /// A message of this length is done with.
+    fn took(&self, length: Option<usize>) {
+        if let (Some(link), Some(length)) = (&self.link, length) {
+            link.took(length);
+        }
+    }
+}
+
+fn length_of(heard: &Heard) -> Option<usize> {
+    if let Heard::Message(message) = heard {
+        Some(message.len())
+    } else {
+        None
+    }
+}
+
 impl Work {
     /// Works until the session is over.
     pub fn run(mut self) {
@@ -117,7 +134,12 @@ impl Work {
 
     fn happens(&mut self, event: Event, now: Instant) -> Vec<Do> {
         match event {
-            Event::Heard(number, heard) if number == self.line.number => self.heard(heard, now),
+            Event::Heard(number, heard) if number == self.line.number => {
+                let length = length_of(&heard);
+                let all = self.heard(heard, now);
+                self.line.took(length);
+                all
+            }
             Event::Heard(..) => Vec::new(),
             Event::Answered(ticket, answer) => {
                 let mut all = self.session.answered(ticket, &answer, now);
@@ -294,6 +316,9 @@ impl Work {
             let left = until.saturating_duration_since(Instant::now());
             match self.events.recv_timeout(left) {
                 Ok(Event::Heard(number, Heard::Closed(_))) if number == self.line.number => return,
+                Ok(Event::Heard(number, heard)) if number == self.line.number => {
+                    self.line.took(length_of(&heard));
+                }
                 Ok(_) => {}
                 Err(_) => return,
             }

@@ -224,10 +224,18 @@ impl Addresses {
         free
     }
 
-    /// A room goes on from another address.
-    pub fn move_room(&mut self, from: IpAddr, to: IpAddr, now: Instant) {
-        self.close(from);
-        self.at(to, now).0.rooms += 1;
+    /// A room goes on from another address, if that may have one more.
+    pub fn move_room(&mut self, from: IpAddr, to: IpAddr, now: Instant) -> bool {
+        if Source::from(from) == Source::from(to) {
+            return true;
+        }
+        let (record, limits) = self.at(to, now);
+        let free = record.rooms < limits.rooms;
+        if free {
+            record.rooms += 1;
+            self.close(from);
+        }
+        free
     }
 
     /// A room has ended.

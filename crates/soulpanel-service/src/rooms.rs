@@ -148,7 +148,14 @@ impl Rooms {
         now: Instant,
     ) -> Result<(), Close> {
         self.check(&room)?;
-        if !self.by_name.contains_key(&room) {
+        if let Some(entry) = self.by_name.get_mut(&room) {
+            let (from, to) = (entry.address, line.address);
+            if !self.addresses.move_room(from, to, now) {
+                self.tally.count("rooms of an address", to);
+                return Err(Close::Full);
+            }
+            entry.address = to;
+        } else {
             let what = if self.by_name.len() as u64 >= self.settings.rooms {
                 Some("rooms")
             } else if self.day.used(now) >= self.settings.day_gb << 30 {
@@ -177,10 +184,6 @@ impl Rooms {
             meter: Meter::new(now),
             light: Meter::new(now),
         });
-        if entry.address != line.address {
-            self.addresses.move_room(entry.address, line.address, now);
-            entry.address = line.address;
-        }
         entry.most = usize::from(about.browsers)
             .min(usize::try_from(self.settings.room_browsers).unwrap_or(usize::MAX));
         entry.alone = None;
@@ -327,14 +330,13 @@ impl Rooms {
             && entry.is_host(line)
             && let Some(place) = entry.browsers.iter().position(|(other, _)| *other == at)
         {
-            entry
-                .browsers
-                .swap_remove(place)
-                .1
-                .close(Close::Dismissed as u16);
+            let browser = entry.browsers.swap_remove(place).1;
+            browser.close(Close::Dismissed as u16);
             if entry.browsers.is_empty() {
                 entry.empty = Some(now);
             }
+            // Whoever comes again and again with a link that is used up takes from what the room has.
+            self.mistake("dismissed", browser.address, now);
         }
     }
 

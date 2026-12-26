@@ -10,7 +10,9 @@ use crate::limits::Most;
 /// What a browser says about itself. It can be made up, so it is shown and never decides anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Details {
-    /// Such as "Firefox on Linux".
+    /// Such as "Firefox on Linux". Names the game server does not know become "A browser" and
+    /// "another system": the game shows this next to the question for the code, and nobody else may
+    /// write there.
     pub browser: String,
     /// The language of the site, such as `en`.
     pub language: String,
@@ -23,6 +25,21 @@ pub struct Details {
     pub most: Option<Most>,
 }
 
+/// The names `site/src/browser.ts` gives.
+const BROWSERS: [&str; 5] = ["Firefox", "Edge", "Opera", "Chrome", "Safari"];
+const SYSTEMS: [&str; 6] = ["Android", "iPhone", "iPad", "Windows", "macOS", "Linux"];
+
+fn known(name: &str) -> String {
+    let (browser, system) = name.split_once(" on ").unwrap_or((name, ""));
+    let one = |all: &[&'static str], name, other| {
+        all.iter()
+            .find(|one| **one == name)
+            .map_or(other, |one| *one)
+    };
+    let browser = one(&BROWSERS, browser, "A browser");
+    format!("{browser} on {}", one(&SYSTEMS, system, "another system"))
+}
+
 impl Details {
     /// These texts stand in chat and log, so they are short and hold no line breaks.
     pub(crate) fn checked(mut self) -> Result<Self, Refused> {
@@ -31,6 +48,7 @@ impl Details {
             // A later site may be able to do more than we want to keep.
             self.can.retain(|word| fits(word, 32));
             self.can.truncate(64);
+            self.browser = known(&self.browser);
             Ok(self)
         } else {
             Err(Refused::Body)
