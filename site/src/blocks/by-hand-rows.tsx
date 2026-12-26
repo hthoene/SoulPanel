@@ -20,7 +20,7 @@ import type { Arrangement, Field, Row, Value } from '../protocol.ts';
 import { count, keyOf } from '../values.ts';
 import { Line } from './table-row.tsx';
 import type { Column } from './table.ts';
-import { t } from '../text.ts';
+import { amid, t } from '../text.ts';
 
 /** The row of a heading, among those of objects. No object has such an id. */
 const headId = (group: string) => `\n${group}`;
@@ -333,7 +333,7 @@ const HandLine = memo(function HandLine({
       ? [
           {
             value: 'move',
-            label: t('Move to another {group}', { group: within?.title.toLowerCase() }),
+            label: t('Move to another {group}', { group: within && amid(within.title) }),
             children: targets.map((one) => ({
               ...one,
               disabled: one.value === `to:${group}`,

@@ -15,6 +15,12 @@
   & > .s2g-search-field {
     flex: 1 1 11rem;
     max-inline-size: 24rem;
+
+    /* A row of its own, or longer languages do not get their placeholder in. */
+    @media (width < 30rem) {
+      flex-basis: 100%;
+      max-inline-size: none;
+    }
   }
 
   /* Firefox gets a button instead of the select. */

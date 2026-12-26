@@ -92,7 +92,7 @@ function Head({ one }: { readonly one: Fields }) {
             : plural(count, '{n} change by {name}', '{n} changes by {name}', { name: whose(one) })}
         </a>
         <p>{listed([...places].filter(Boolean))}</p>
-        {why !== undefined && <p>“{why}”</p>}
+        {why !== undefined && <p>{t('“{text}”', { text: why })}</p>}
         <p className="sp-help">
           {t('{ago}, waits until {when}', {
             ago: ago(number(one, 'at') ?? 0),

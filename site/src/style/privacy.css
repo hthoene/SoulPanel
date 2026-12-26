@@ -37,14 +37,25 @@
 
   & table {
     border-collapse: collapse;
-    min-inline-size: 32rem;
+    inline-size: 100%;
+  }
+
+  /* So that how long something is kept is not out of sight on a phone. */
+  @media (width < 36rem) {
+    font-size: var(--s2g-font-size-sm);
+    hyphens: auto;
+
+    & th,
+    & td {
+      padding-inline-end: var(--s2g-space-2);
+    }
   }
 }
 
-.sp-draft {
-  padding: var(--s2g-space-3);
-  border: var(--s2g-border-width) solid var(--s2g-border-strong);
-  border-radius: var(--s2g-radius-sm);
+/* Without scripts all languages stand there, one below the other. */
+:root[data-only='en'] article:not([lang='en']),
+:root[data-only='de'] article:not([lang='de']) {
+  display: none;
 }
 
 /* What the operator writes has lines of its own. */

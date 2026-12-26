@@ -97,6 +97,10 @@ export function rich(
   });
 }
 
+/** A title in the middle of a sentence. English writes it small there, German for one does not. */
+export const amid = (title: string): string =>
+  language.locale === ENGLISH.locale ? title.toLowerCase() : title;
+
 /** Things joined as the language does it: "a, b and c". */
 export const listed = (all: readonly string[]): string =>
   new Intl.ListFormat(language.locale, { type: 'conjunction' }).format(all.map(said));

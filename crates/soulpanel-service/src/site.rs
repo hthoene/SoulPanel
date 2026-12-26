@@ -16,11 +16,20 @@ const OWN: &Files = &include!(concat!(env!("OUT_DIR"), "/site.rs"));
 
 /// The page of a main version.
 const PAGE: &str = "index.html";
-/// The page about privacy, and the place in it for whoever runs the service.
+/// The page about privacy.
 const PRIVACY: &str = "privacy.html";
-const OPERATOR: &str = "%operator%";
-/// Said there as long as nobody has filled it in.
-const UNKNOWN: &str = "Whoever runs this service has not written down yet who they are.";
+/// The place in each of its languages for whoever runs the service, and what is said there as long
+/// as nobody has filled it in.
+const OPERATOR: [(&str, &str); 2] = [
+    (
+        "%operator%",
+        "Whoever runs this service has not written down yet who they are.",
+    ),
+    (
+        "%operator:de%",
+        "Wer diesen Dienst betreibt, hat noch nicht aufgeschrieben, wer das ist.",
+    ),
+];
 /// Files below this size are not worth packing.
 const PACK_FROM: usize = 512;
 /// All files of a folder together. More is no website of ours but the wrong folder.
@@ -128,13 +137,11 @@ impl Site {
 
     /// Writes into the pages about privacy who runs the service.
     pub fn introduce(&mut self, operator: &str) -> io::Result<()> {
-        let operator = match operator.trim() {
-            "" => UNKNOWN.to_owned(),
-            text => text
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;"),
-        };
+        let operator = operator
+            .trim()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
         let pages: Vec<_> = self
             .files
             .iter()
@@ -145,7 +152,15 @@ impl Site {
             .map(|(name, file)| (name.clone(), file.plain.clone()))
             .collect();
         for (name, plain) in pages {
-            let page = String::from_utf8_lossy(&plain).replace(OPERATOR, &operator);
+            let mut page = String::from_utf8_lossy(&plain).into_owned();
+            for (place, unknown) in OPERATOR {
+                let who = if operator.is_empty() {
+                    unknown
+                } else {
+                    &operator
+                };
+                page = page.replace(place, who);
+            }
             self.add(&name, page.into())?;
         }
         Ok(())

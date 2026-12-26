@@ -1,8 +1,8 @@
 {
   "@name": "Deutsch",
   "@theme": "de",
-  "@read": false,
-  "Missing right: <code>{right}</code>": "Fehlendes Recht: <code>{right}</code>",
+  "@read": true,
+  "Missing right: <code>{right}</code>": "Fehlende Berechtigung: <code>{right}</code>",
   "Your server needs a newer SoulPanel for this.": "Dein Server braucht dafür ein neueres SoulPanel.",
   "This waits for the connection.": "Das wartet auf die Verbindung.",
   "{title} …": "{title} …",
@@ -323,7 +323,7 @@
   "Use “{name}”": "„{name}“ verwenden",
   "Search": "Suchen",
   "Your server knows nothing with this name.": "Dein Server kennt nichts mit diesem Namen.",
-  "Type a right such as {example}.": "Tippe ein Recht wie {example}.",
+  "Type a right such as {example}.": "Tippe eine Berechtigung wie {example}.",
   "A group has no spaces in its name.": "Eine Gruppe hat keine Leerzeichen im Namen.",
   "Type a name of the game such as {example}.": "Tippe einen Namen des Spiels wie {example}.",
   "Decrease {title}": "{title} verringern",
@@ -431,7 +431,7 @@
   "It is not certain whether this was saved. Look at the values again.": "Es ist nicht sicher, ob das gespeichert wurde. Sieh dir die Werte noch einmal an.",
   "{title}: not certain.": "{title}: nicht sicher.",
   "{title}: not saved.": "{title}: nicht gespeichert.",
-  "You may not change this any more. Missing right: {missing}": "Du darfst das nicht mehr ändern. Fehlendes Recht: {missing}",
+  "You may not change this any more. Missing right: {missing}": "Du darfst das nicht mehr ändern. Fehlende Berechtigung: {missing}",
   "This can only be changed in its file or in the game.": "Das lässt sich nur in der Datei oder im Spiel ändern.",
   "This needs a newer SoulPanel site.": "Das braucht eine neuere SoulPanel-Website.",
   "You may not change this any more.": "Du darfst das nicht mehr ändern.",
@@ -671,7 +671,7 @@
     "other": "{n} Änderungen vorschlagen"
   },
   "Keep editing": "Weiter bearbeiten",
-  "Something else is being saved right now. Try again when it is done.": "Gerade wird etwas anderes gespeichert. Versuche es danach noch einmal.",
+  "Something else is being saved right now. Try again when it is done.": "Gerade wird etwas anderes gespeichert. Versuch es danach noch einmal.",
   "There is no connection right now. You can save as soon as it is back.": "Gerade gibt es keine Verbindung. Du kannst speichern, sobald sie wieder da ist.",
   "{n} changes need a decision from you first. They are marked below.": {
     "one": "Eine Änderung braucht zuerst eine Entscheidung von dir. Sie ist unten markiert.",
@@ -863,5 +863,6 @@
   "Is worked out of other values": "Wird aus anderen Werten berechnet",
   "“{title}” is only sent to be saved.": "„{title}“ wird nur zum Speichern gesendet.",
   "Your server did not say what follows from it.": "Dein Server hat nicht gesagt, was daraus folgt.",
-  "Privacy": "Datenschutz"
+  "Privacy": "Datenschutz",
+  "“{text}”": "„{text}“"
 }

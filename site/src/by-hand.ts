@@ -5,7 +5,7 @@ import { placeOf } from './order.ts';
 import { movedOf, numbersFor } from './places.ts';
 import type { Arrangement, Field, Noun, Option, Place, Value, Values } from './protocol.ts';
 import { count, keyOf, same, textOf } from './values.ts';
-import { number as write, t } from './text.ts';
+import { amid, number as write, t } from './text.ts';
 
 /**
  * The objects of a table that people put in order: each has a number, and maybe a group with an
@@ -112,8 +112,7 @@ export function placeWords(list: ByHand, { groups }: Arranged, order: Arrangemen
 
 export function groupName({ within, groups }: ByHand, value: Value): string {
   if (!within) return '';
-  if (value === null)
-    return within.noneTitle ?? t('no {group}', { group: within.title.toLowerCase() });
+  if (value === null) return within.noneTitle ?? t('no {group}', { group: amid(within.title) });
   return groups.find((one) => one.value === value)?.label ?? show(within, value);
 }
 
