@@ -117,7 +117,7 @@ echo "SOULPANEL_TRUSTED_PROXIES=$(echo $(curl -s https://www.cloudflare.com/ips-
 docker compose up -d
 ```
 
-The web server needs no name there, since it is in the service's network. What it has to do is one line:
+A web server on the same machine needs no name there, since it is in the service's network. **If it runs on another machine, add its own address to the list**, separated by a space: without it the service takes it for the visitor, all visitors count as one, and a few wrong passwords lock everybody out. What the web server has to do is one line:
 
 | Your web server | In the block of this one domain |
 |---|---|
