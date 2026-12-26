@@ -24,7 +24,7 @@ use crate::pages::{MOST_NAMES, of_place};
 use crate::record;
 use crate::rights::{For, Grant, Verb};
 
-/// Those of one person at the same time.
+/// Those of one person and their guests at the same time.
 const MOST_OWN: usize = 20;
 /// Letters of a reason.
 const MOST_WHY: usize = 500;
@@ -347,10 +347,19 @@ impl Desk {
     fn leave_for(&self, job: Job<'_>, parts: &[Part], seen: &[Seen], why: &str) -> Answer {
         let settings = self.shared.settings.get().proposals.clone();
         let all = self.shared.proposals();
-        let own = all.iter().filter(|one| one.is_of(&self.owner)).count();
+        // Of guests, too: else whoever may invite some could fill all places.
+        let own = all.iter().filter(|one| one.who == self.owner.player());
         let most = usize::try_from(settings.most).unwrap_or(usize::MAX);
-        if all.len() >= most || own >= MOST_OWN {
-            let text = "Too many proposals wait for a decision. Nothing was kept.";
+        let who = match self.owner.inviter() {
+            _ if all.len() >= most => Some("here".to_owned()),
+            _ if own.count() < MOST_OWN => None,
+            Some(inviter) => Some(format!("of {} and their guests", plain(inviter))),
+            None => Some("of you and your guests".to_owned()),
+        };
+        if let Some(who) = who {
+            let text = format!(
+                "Too many proposals {who} wait for a decision. Nothing was kept. Try it again once some are decided."
+            );
             return Err(Refused::new(Reason::Limit, text));
         }
         let mut proposal = Proposal {
