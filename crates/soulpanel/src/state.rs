@@ -293,7 +293,7 @@ impl State {
         desk.learn();
         let lacks = desk
             .lacks(known)
-            .map_err(|refused| error("invite.refused").arg(refused.text))?;
+            .map_err(|refused| error("invite.refused").arg(refused.text().clone()))?;
         if !lacks.is_empty() {
             const MOST: usize = 5;
             let one = |(node, only): &(String, Vec<String>)| {

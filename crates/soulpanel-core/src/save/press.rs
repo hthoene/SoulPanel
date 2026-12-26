@@ -12,21 +12,22 @@ use soulkit_api::panel::{
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
-use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
+use soulkit_api::{Fault, Reason, Unknown, Value as _};
 
 use super::agree::Wish;
-use super::apply::{APPLYING, MOST_QUESTIONS, NOT_CERTAIN};
+use super::apply::{APPLYING, MOST_QUESTIONS, not_certain};
 use super::judge::{Seen, asked_by};
-use super::{CHECKING, Job, Part, at, chosen};
+use super::{CHECKING, Job, Part, chosen};
 use crate::data::{
     Answer, MOST_ASKED, Place, asked, exactly, field, fields, hidden, map, plain, short, shown,
     text,
 };
 use crate::desk::{Desk, Owner};
 use crate::disk::{Care, Open};
-use crate::files::{Moving, Way};
-use crate::pages::{Closed, Described, View, of_place};
+use crate::files::{Moving, Way, size_of};
+use crate::pages::{Described, View, of_place, sentence};
 use crate::raw::{Button, blocks_for, is_for_chosen, rank};
+use crate::refusal::{Closed, Refusal, Spot};
 use crate::rights::{For, Grant, Verb};
 
 /// Work of all people that is remembered. The oldest that is over goes first.
@@ -80,8 +81,8 @@ struct Said {
     /// and `asks` belongs to that question.
     is_open: bool,
     /// Without secrets.
-    detail: String,
-    names: String,
+    detail: Message,
+    names: Message,
     /// The file whose preview was agreed to.
     file: Option<Moving>,
     /// The objects it is done to, of a button for several.
@@ -99,7 +100,7 @@ impl Desk {
         let wanted = chosen::read(question, &place)?;
         // Whether there is anything at all comes first.
         let absent = match self.sees(&place, For::Changing) {
-            Err(absent) if absent.reason == Reason::Offline => {
+            Err(absent) if absent.is(&Reason::Offline) => {
                 self.sees(&place, For::Showing)?;
                 Some(absent)
             }
@@ -120,8 +121,7 @@ impl Desk {
             // Out of the game nothing is done. What they may not do anyway is said to be that.
             let view = self.pressed_view(&place, &seen, For::Showing)?;
             let closed = view.buttons.get(name).and_then(|own| own.closed.as_ref());
-            let refuse = |closed: &Closed| Refused::new(Reason::NotAllowed, closed.text());
-            return Err(closed.map_or(absent, refuse));
+            return Err(closed.map_or(absent, Closed::refusal));
         }
         let view = self.pressed_view(&place, &seen, For::Changing)?;
         if place.object.is_some()
@@ -133,16 +133,16 @@ impl Desk {
             let file = self.files.get(Way::In, id);
             let file = file.filter(|file| file.place == place && file.block == name);
             file.ok_or_else(|| {
-                let text = "This file is not there any more. Begin again.";
-                Refused::new(Reason::NotFound, text)
+                let text = Message::new("press.no-file");
+                Refusal::new(Reason::NotFound, text)
             })
         });
         let file = file.transpose()?;
         let (button, fields) = self.may_press(&view, name, file.as_ref())?;
         verify(&fields, &typed)?;
         if is_for_chosen(&view.said, name) != wanted.is_some() {
-            let text = "This does not say which objects are meant, or it is not for several.";
-            return Err(Refused::new(Reason::Invalid, text));
+            let text = Message::new("press.which");
+            return Err(Refusal::new(Reason::Invalid, text));
         }
         let step = question.field("step");
         if step.is_some_and(|step| *step != Data::Null) {
@@ -170,15 +170,15 @@ impl Desk {
         };
         let can = |known: &Arc<Described>| known.said.can.iter().any(|can| can == CHOSEN);
         if !seen.known().is_some_and(can) {
-            let text = "This plugin cannot do it to several objects at once.";
-            return Err(Refused::new(Reason::NotUnderstood, text));
+            let text = Message::new("press.not-several");
+            return Err(Refusal::new(Reason::NotUnderstood, text));
         }
         // What this person may not do to one is no reason to leave the others.
         let refusals = self.closed_for(&place, &button, &wanted)?;
         let is_open = |one: &&Chosen| !refusals.contains_key(&one.object);
         let open: Vec<_> = wanted.iter().filter(is_open).cloned().collect();
         if open.is_empty() {
-            let ends = chosen::ends(&wanted, &refusals, Vec::new());
+            let ends = chosen::ends(self, &wanted, &refusals, Vec::new());
             return Ok(data!({ "done": data!({ "objects": ends.into_data() }) }));
         }
         said.name(&open, has_power)?;
@@ -194,11 +194,11 @@ impl Desk {
         if let Some(Data::Fields(done)) = all.get_mut("done") {
             let said = done.get("objects");
             let said = said.and_then(|all| Vec::<Each>::read(all, Unknown::Skipped).ok());
-            let ends = chosen::ends(&wanted, &refusals, said.unwrap_or_default());
+            let ends = chosen::ends(self, &wanted, &refusals, said.unwrap_or_default());
             done.insert("objects".to_owned(), ends.into_data());
         } else {
             // It goes on, and its end tells of the others.
-            let mut ends = chosen::ends(&wanted, &refusals, Vec::new());
+            let mut ends = chosen::ends(self, &wanted, &refusals, Vec::new());
             ends.retain(|one| refusals.contains_key(&one.object));
             all.insert("objects".to_owned(), ends.into_data());
         }
@@ -231,7 +231,7 @@ impl Desk {
         };
         if let Some(button) = view.buttons.get(name) {
             if let Some(closed) = &button.closed {
-                return Err(Refused::new(Reason::NotAllowed, closed.text()));
+                return Err(closed.refusal());
             }
             let mut button = button.clone();
             if button.block.is_export() || !button.block.is_import() && file.is_some() {
@@ -240,8 +240,8 @@ impl Desk {
             if button.block.is_import() {
                 let preview = file.and_then(|file| Some((file, file.preview.as_ref()?)));
                 let (file, (_, mark)) = preview.ok_or_else(|| {
-                    let text = "Look first at what the file would do.";
-                    Refused::new(Reason::Invalid, text)
+                    let text = Message::new("press.look-first");
+                    Refusal::new(Reason::Invalid, text)
                 })?;
                 self.raise(&mut button, mark, file)?;
             }
@@ -256,11 +256,11 @@ impl Desk {
             return Err(hidden());
         };
         if let Some(closed) = &field.closed {
-            return Err(Refused::new(Reason::NotAllowed, closed.text()));
+            return Err(closed.refusal());
         }
         if field.has_power() || field.proposes {
-            let text = "What stands here is only sent once it is saved.";
-            return Err(Refused::new(Reason::NotAllowed, text));
+            let text = Message::new("page.only-saved");
+            return Err(Refusal::new(Reason::NotAllowed, text));
         }
         let button = Button {
             block: block.clone(),
@@ -273,7 +273,7 @@ impl Desk {
     /// A file can give more power than others, and then needs more rights.
     fn raise(&self, button: &mut Button, mark: &Mark, file: &Moving) -> Answer<()> {
         button.raise(mark);
-        let refuse = |closed: Closed| Err(Refused::new(Reason::NotAllowed, closed.text()));
+        let refuse = |closed: Closed| Err(closed.refusal());
         if button.mark == Mark::Locked {
             return refuse(Closed::Locked);
         }
@@ -315,7 +315,9 @@ impl Desk {
         );
         let approves = |desk: &Self| {
             let has = |place| desk.grants(Verb::Approve, place, None, For::Changing);
-            places.iter().all(|place| has(place) == Ok(Grant::Yes))
+            places
+                .iter()
+                .all(|place| has(place).is_ok_and(|grant| grant == Grant::Yes))
         };
         let wish = Wish {
             asks: &said.asks,
@@ -356,7 +358,7 @@ impl Desk {
             line["plugin"] = place.plugin.clone().into();
             line["places"] = part.places(seen);
             line["button"] = name.into();
-            line["detail"] = detail.as_str().into();
+            self.shared.say(&mut line, "detail", detail);
             line
         };
         let open = Open {
@@ -380,9 +382,8 @@ impl Desk {
             self.shared
                 .server
                 .warn(&format!("the log cannot be written: {error}"));
-            let text =
-                "SoulPanel cannot write its log, so nothing was done. The console says more.";
-            Refused::new(Reason::NotSaved, text)
+            let text = Message::new("press.no-log");
+            Refusal::new(Reason::NotSaved, text)
         })?;
         self.work(job.id, "saving", None);
         let mut press = Press::new(&*order, &*place.page, name);
@@ -390,32 +391,28 @@ impl Desk {
         press.values.clone_from(typed);
         press.objects.clone_from(&said.chosen);
         press.file = said.file.as_ref().map(|file| file.file.clone());
-        let ended = self.sent(job, part, seen, &mut press, said);
-        let (word, says, why, is_over) = match &ended {
+        let ended = self.pressed(job, part, seen, &mut press, said);
+        let (word, says, is_over) = match &ended {
             Ended::Done(done) | Ended::Unsaved(done) if is_nothing(done) => {
-                ("refused", "done to none of them", why_not(done), true)
+                ("refused", "done.pressed-none", true)
             }
-            Ended::Done(done) => ("saved", "done", why_not(done), true),
-            Ended::Unsaved(done) => (
-                "in-force",
-                "done, not on the disk yet",
-                why_not(done),
-                false,
-            ),
-            Ended::Works(_) => ("unknown", "it is at work on it", String::new(), false),
-            Ended::Refused(no) => ("refused", "refused", no.text.clone(), true),
-            Ended::Unknown => (
-                "unknown",
-                "nobody knows whether it was done",
-                String::new(),
-                false,
-            ),
+            Ended::Done(_) => ("saved", "done.pressed", true),
+            Ended::Unsaved(_) => ("in-force", "done.pressed-in-force", false),
+            Ended::Works(_) => ("unknown", "done.works", false),
+            Ended::Refused(_) => ("refused", "done.refused", true),
+            Ended::Unknown => ("unknown", "done.pressed-unknown", false),
         };
         let mut line = line("done", &order);
         line["result"] = word.into();
-        line["text"] = format!("{}: {says}", said.title).into();
-        if !why.is_empty() {
-            line["why"] = why.into();
+        let says = Message::new(says).arg(&*said.title);
+        self.shared.say(&mut line, "text", &says);
+        match &ended {
+            Ended::Done(done) | Ended::Unsaved(done) => {
+                self.shared
+                    .say(&mut line, "why", &Message::text(why_not(done)));
+            }
+            Ended::Refused(no) => self.shared.say(&mut line, "why", no.text()),
+            Ended::Works(_) | Ended::Unknown => {}
         }
         self.shared.note_if_possible(line);
         let closed = if is_over {
@@ -471,12 +468,12 @@ impl Desk {
                 Ok(data!({ "order": order }))
             }
             Ended::Refused(no) => Err(no),
-            Ended::Unknown => Err(Refused::new("unknown".into(), NOT_CERTAIN)),
+            Ended::Unknown => Err(not_certain()),
         }
     }
 
     /// Sends it, and again only if the plugin wants a yes, which is another request each time.
-    fn sent(
+    fn pressed(
         &self,
         job: Job<'_>,
         part: &Part,
@@ -517,10 +514,10 @@ impl Desk {
                 }
                 Ok(Outcome::Order(order)) => return Ended::Works(order),
                 Ok(Outcome::Ask(text)) => text,
-                Err(Fault::Refused(no)) => return Ended::Refused(no),
+                Err(Fault::Refused(no)) => return Ended::Refused(no.into()),
                 Err(Fault::Missing(_)) => {
-                    let text = format!("{} was switched off. Nothing was done.", place.plugin);
-                    return Ended::Refused(Refused::new(Reason::Off, text));
+                    let text = Message::new("press.switched-off").arg(&*place.plugin);
+                    return Ended::Refused(Refusal::new(Reason::Off, text));
                 }
                 Ok(_) | Err(_) => return self.ended(&place.plugin, seen, &press.id),
             };
@@ -549,8 +546,8 @@ impl Desk {
             agreed = Some(plain(&wants));
             press.id = format!("{order}-again-{questions}");
         }
-        let text = "The plugin wants to be asked again and again. Nothing was done.";
-        Ended::Refused(Refused::new("not-agreed".into(), text))
+        let text = Message::new("press.again-and-again");
+        Ended::Refused(Refusal::new("not-agreed".into(), text))
     }
 
     /// What became of something without an answer, as far as its plugin knows it.
@@ -570,7 +567,7 @@ impl Desk {
             (Some(End::Unsaved), Some(Ok(Outcome::Done { done, .. }))) => {
                 Ended::Unsaved(Box::new(done))
             }
-            (Some(End::Refused), Some(Err(Fault::Refused(no)))) => Ended::Refused(no),
+            (Some(End::Refused), Some(Err(Fault::Refused(no)))) => Ended::Refused(no.into()),
             _ => Ended::Unknown,
         }
     }
@@ -705,7 +702,7 @@ impl Desk {
                 all.push(("answer", data!({ "done": done })));
             }
             Some(Err(Fault::Refused(no))) => {
-                all.push(("answer", crate::data::sent(Err(no))));
+                all.push(("answer", self.sent(Err(no.into()))));
             }
             _ => {}
         }
@@ -737,17 +734,17 @@ impl Said {
     /// The same with a file: whoever is asked in the game sees all its plugin has said of it.
     fn add(&mut self, file: Moving) -> Answer<()> {
         let (text, mark) = file.preview.clone().ok_or_else(hidden)?;
-        let name = format!("{}, {} bytes", file.name, file.bytes);
+        let name = size_of(&file.name, file.bytes);
         if rank(&mark) == rank(&Mark::Power) && text.chars().count() > MOST_ASKED {
-            let text = "This file gives power over the server, and what it would do is too long to be \
-                        shown in the game, where you would have to agree to it.";
-            return Err(Refused::new(Reason::Limit, text));
+            let text = Message::new("press.long-file");
+            return Err(Refusal::new(Reason::Limit, text));
         }
-        let shown = Message::text(format!("{name}: {text}")).tone(Tone::Value);
+        let of_file = |text: String| Message::join([name.clone(), ": ".into(), text.into()]);
+        self.detail = of_file(short(&text, 200));
+        let shown = of_file(text).tone(Tone::Value);
         self.asks
             .push(Message::new("ask.value").arg(self.title.clone()).arg(shown));
-        self.detail = format!("{name}: {}", short(&text, 200));
-        "a file".clone_into(&mut self.names);
+        self.names = Message::new("saves.file");
         self.file = Some(file);
         Ok(())
     }
@@ -759,13 +756,12 @@ impl Said {
         let names = chosen.iter().map(|one| Data::from(one.object.clone()));
         let names = asked(Some(&names.collect::<Vec<_>>().into()));
         if let Some(names) = names {
-            let shown = Message::text(names).tone(Tone::Value);
+            let shown = names.tone(Tone::Value);
             self.asks
                 .push(Message::new("ask.value").arg(self.title.clone()).arg(shown));
         } else if has_power {
-            let text = "This gives power over the server, and the names of these objects are too long \
-                        to be shown in the game, where you would have to agree to it. Choose fewer.";
-            return Err(Refused::new(Reason::Limit, text));
+            let text = Message::new("press.long-names");
+            return Err(Refusal::new(Reason::Limit, text));
         }
         Ok(())
     }
@@ -793,7 +789,7 @@ enum Ended {
     Done(Box<Pressed>),
     Unsaved(Box<Pressed>),
     Works(String),
-    Refused(Refused),
+    Refused(Refusal),
     Unknown,
 }
 
@@ -801,26 +797,20 @@ enum Ended {
 fn verify(fields: &BTreeMap<String, Block>, typed: &BTreeMap<String, Data>) -> Answer<()> {
     let one = |(path, value): (&String, &Data)| {
         let Some(block) = fields.get(path) else {
-            return Some(at(0, Some(path), "There is no such field."));
+            return Some(Spot::new(0, Some(path), Message::new("press.no-field")));
         };
         let is_known = block.shape().and_then(|shape| shape.usable()).is_some();
         if !is_known {
-            return Some(at(
-                0,
-                Some(path),
-                "This version does not know what it may be.",
-            ));
+            return Some(Spot::new(0, Some(path), Message::new("page.unknown-shape")));
         }
         let wrong = block.check(value).err()?;
-        Some(at(0, Some(path), format!("{wrong}.")))
+        Some(Spot::new(0, Some(path), sentence(wrong.message())))
     };
     let wrong: Vec<_> = typed.iter().filter_map(one).collect();
     if wrong.is_empty() {
         return Ok(());
     }
-    let first = wrong.iter().find_map(|at| at.text.clone());
-    let refused = Refused::new(Reason::Invalid, first.unwrap_or_default());
-    Err(refused.at_places(wrong))
+    Err(Refusal::of_places(Reason::Invalid, wrong))
 }
 
 /// Refuses what was typed for a button that gives power if nobody could read all of it in the game.
@@ -829,17 +819,15 @@ fn hardly_shown(fields: &BTreeMap<String, Block>, typed: &BTreeMap<String, Data>
         let is_open = fields.get(*path).is_some_and(|block| !block.is_secret());
         is_open && asked(Some(value)).is_none()
     };
-    let text = "This gives power over the server, and is too long to be shown in the game, where you \
-                would have to agree to it.";
     let wrong: Vec<_> = typed
         .iter()
         .filter(is_so)
-        .map(|(path, _)| at(0, Some(path), text))
+        .map(|(path, _)| Spot::new(0, Some(path), Message::new("press.long")))
         .collect();
     if wrong.is_empty() {
         return Ok(());
     }
-    Err(Refused::new(Reason::Limit, text).at_places(wrong))
+    Err(Refusal::of_places(Reason::Limit, wrong))
 }
 
 fn said(
@@ -864,23 +852,23 @@ fn said(
         plain(&title.unwrap_or_else(|| path.clone()))
     };
     let is_secret = |path: &String| fields.get(path).is_none_or(Block::is_secret);
-    let line = |all: &dyn Fn(&Data) -> String| {
+    let line = |all: &dyn Fn(&Data) -> Message| {
         let one = |(path, value): (&String, &Data)| {
             let value = if is_secret(path) {
-                "a secret".to_owned()
+                Message::new("saves.secret")
             } else {
                 all(value)
             };
-            format!("{}: {value}", name(path))
+            Message::join([format!("{}: ", name(path)).into(), value])
         };
-        typed.iter().map(one).collect::<Vec<_>>().join(", ")
+        Message::listed(typed.iter().map(one))
     };
-    let ask = |what: String| {
+    let ask = |what: Message| {
         Message::new("ask.value")
             .arg(whole.clone())
-            .arg(Message::text(what).tone(Tone::Value))
+            .arg(what.tone(Tone::Value))
     };
-    let mut asks = vec![ask(title.clone())];
+    let mut asks = vec![ask(title.clone().into())];
     if !typed.is_empty() {
         asks.push(ask(line(&|value| {
             asked(Some(value)).unwrap_or_else(|| shown(Some(value)))
@@ -891,7 +879,7 @@ fn said(
         asks,
         is_open: false,
         detail: line(&|value| shown(Some(value))),
-        names: typed.keys().map(name).collect::<Vec<_>>().join(", "),
+        names: Message::listed(typed.keys().map(|path| name(path).into())),
         file: None,
         chosen: None,
         agreed: None,

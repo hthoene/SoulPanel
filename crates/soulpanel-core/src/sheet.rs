@@ -6,15 +6,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
+use soulkit::message::Message;
 use soulkit_api::panel::{Block, Holds, List, Origin, PageInfo, Read, Stamped, Values};
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Reason, Refused, Unknown, Value as _, Version};
+use soulkit_api::{Reason, Unknown, Value as _, Version};
 
 use crate::data::{
     Answer, Place, exact, field, fields, from_json, hidden, list, no_answer, nothing, plain, text,
 };
 use crate::desk::Desk;
-use crate::pages::{Described, Field, MOST_NAMES, View};
+use crate::pages::{Described, Field, MOST_NAMES, View, sentence};
+use crate::refusal::Refusal;
 use crate::rights::{For, Grant, Verb};
 
 /// The version of these texts.
@@ -37,12 +39,12 @@ fn is_setting(info: &PageInfo) -> bool {
 struct Left<'a> {
     place: &'a Place,
     path: Option<(&'a str, String)>,
-    why: String,
+    why: Message,
 }
 
 impl Left<'_> {
-    fn into_data(self) -> Data {
-        let mut all = vec![("text", self.why.into())];
+    fn into_data(self, desk: &Desk) -> Data {
+        let mut all = vec![("text", desk.words(&self.why).into())];
         if let Some((path, title)) = self.path {
             all.push(("path", plain(path).into()));
             all.push(("title", title.into()));
@@ -111,8 +113,8 @@ impl Desk {
             return Ok(view);
         }
         let node = verb.node(&place.plugin, page, None);
-        let text = format!("You may not do this here: {node} is missing.");
-        Err(Refused::new(Reason::NotAllowed, text))
+        let text = Message::new("sheet.not-allowed").arg(node);
+        Err(Refusal::new(Reason::NotAllowed, text))
     }
 
     fn sheet(&self, described: &Described, until: Instant) -> Answer<(String, Vec<Data>)> {
@@ -122,7 +124,7 @@ impl Desk {
         for info in described.said.pages.iter().filter(|info| is_setting(info)) {
             let view = match self.sheet_page(Verb::Export, described, &info.id, until) {
                 Ok(view) => view,
-                Err(no) if ["not-found", "not-allowed"].contains(&no.reason.word()) => continue,
+                Err(no) if ["not-found", "not-allowed"].contains(&no.word()) => continue,
                 Err(no) => return Err(no),
             };
             let place = Place {
@@ -154,9 +156,9 @@ impl Desk {
                             Left {
                                 place,
                                 path: Some((path, title_of(field, path))),
-                                why: why.to_owned(),
+                                why,
                             }
-                            .into_data(),
+                            .into_data(self),
                         ),
                     }
                 }
@@ -190,7 +192,11 @@ impl Desk {
         line["places"] = pages
             .map(|page| json!({ "page": page, "paths": [] }))
             .collect();
-        line["text"] = format!("{plugin}: the settings were taken out as a text").into();
+        self.shared.say(
+            &mut line,
+            "text",
+            &Message::new("done.settings").arg(plugin),
+        );
         self.shared.note_if_possible(line);
     }
 
@@ -248,7 +254,12 @@ impl Desk {
         };
         let mut pages: Vec<_> = pages.into_iter().collect();
         pages.sort_by_key(|(page, _)| order(page).unwrap_or(usize::MAX));
-        let mut found = Found::default();
+        let mut found = Found {
+            desk: self,
+            changes: Vec::new(),
+            left: Vec::new(),
+            same: 0,
+        };
         for (page, content) in &pages {
             let place = Place {
                 plugin: described.offers.plugin.clone(),
@@ -257,8 +268,8 @@ impl Desk {
             };
             let view = match self.sheet_page(Verb::Import, described, page, until) {
                 Ok(view) => view,
-                Err(no) if ["not-found", "not-allowed"].contains(&no.reason.word()) => {
-                    found.leave(&place, None, no.text);
+                Err(no) if ["not-found", "not-allowed"].contains(&no.word()) => {
+                    found.leave(&place, None, no.text().clone());
                     continue;
                 }
                 Err(no) => return Err(no),
@@ -266,7 +277,7 @@ impl Desk {
             let is_table = view.info.kind == Holds::Objects;
             let part = if is_table { "objects" } else { "values" };
             let Some(Value::Object(part)) = content.get(part) else {
-                found.leave(&place, None, "There is nothing for this page in the file.");
+                found.leave(&place, None, Message::new("sheet.nothing"));
                 continue;
             };
             if is_table && part.len() > MOST_OBJECTS {
@@ -291,12 +302,12 @@ impl Desk {
             let paths = paths_of(&view, is_table);
             for ((place, wanted), now) in all.iter().zip(self.values_at(&places, until)) {
                 let Value::Object(wanted) = wanted else {
-                    found.leave(place, None, "This cannot be understood.");
+                    found.leave(place, None, Message::new("sheet.not-understood"));
                     continue;
                 };
                 let now = match now {
                     Ok(now) => Some(now),
-                    Err(no) if no.reason == Reason::NotFound && is_table => None,
+                    Err(no) if no.is(&Reason::NotFound) && is_table => None,
                     Err(no) => return Err(no),
                 };
                 if place
@@ -304,7 +315,7 @@ impl Desk {
                     .as_ref()
                     .is_some_and(|name| !view.reach.has(name))
                 {
-                    found.leave(place, None, hidden().text);
+                    found.leave(place, None, hidden().text().clone());
                     continue;
                 }
                 let where_ = place_name(described, &view, place);
@@ -326,7 +337,7 @@ impl Desk {
 
     fn compare(
         &self,
-        found: &mut Found,
+        found: &mut Found<'_>,
         (view, paths): (&View, &BTreeSet<String>),
         (place, name): (&Place, &str),
         wanted: &Map<String, Value>,
@@ -339,16 +350,19 @@ impl Desk {
             let path = former(&open, path);
             let Some((path, one)) = open.get_key_value(path) else {
                 let gone = view.description.field("gone");
-                let why = gone.and_then(|gone| text(gone, path)).map(plain);
-                let why = why.unwrap_or_else(|| "There is no such value here.".to_owned());
+                let why = gone.and_then(|gone| text(gone, path));
+                let why = why.map_or_else(
+                    || Message::new("sheet.no-value"),
+                    |why| Message::text(plain(why)),
+                );
                 found.leave(place, Some((path, plain(path))), why);
                 continue;
             };
             let title = title_of(one, path);
-            let mut leave = |why: String| found.leave(place, Some((path, title.clone())), why);
+            let mut leave = |why: Message| found.leave(place, Some((path, title.clone())), why);
             let Some(block) = &one.block else { continue };
             if one.is_secret() {
-                leave("A secret is typed by hand.".to_owned());
+                leave(Message::new("sheet.secret"));
                 continue;
             }
             let there = now.and_then(|now| now.values.get(*path));
@@ -365,7 +379,7 @@ impl Desk {
                 continue;
             }
             if let Some(why) = value.as_ref().and_then(|value| block.check(value).err()) {
-                leave(format!("{why}."));
+                leave(sentence(why.message()));
                 continue;
             }
             if now.is_none() {
@@ -400,7 +414,7 @@ impl Desk {
             return;
         }
         if !view.may("make") && !view.may("propose-make") {
-            let why = "This does not exist here, and you may not make it.";
+            let why = Message::new("sheet.not-made");
             return found.leave(place, None, why);
         }
         let mark = if view.has_power { "power" } else { "normal" };
@@ -418,17 +432,17 @@ impl Desk {
 }
 
 /// What came of comparing.
-#[derive(Default)]
-struct Found {
+struct Found<'a> {
+    desk: &'a Desk,
     changes: Vec<Data>,
     left: Vec<Data>,
     same: u64,
 }
 
-impl Found {
-    fn leave(&mut self, place: &Place, path: Option<(&str, String)>, why: impl Into<String>) {
-        let why = why.into();
-        self.left.push(Left { place, path, why }.into_data());
+impl Found<'_> {
+    fn leave(&mut self, place: &Place, path: Option<(&str, String)>, why: Message) {
+        let left = Left { place, path, why };
+        self.left.push(left.into_data(self.desk));
     }
 
     fn change(&mut self, place: &Place, mut all: Vec<(&'static str, Data)>) {
@@ -437,42 +451,39 @@ impl Found {
     }
 }
 
-fn too_large() -> Refused {
-    let text = format!(
-        "These settings are too many for one text: {} kB at most, and {MOST_OBJECTS} objects of a page.",
-        MOST_BYTES >> 10
-    );
-    Refused::new(Reason::Limit, text)
+fn too_large() -> Refusal {
+    let text = Message::new("sheet.large").arg(MOST_BYTES >> 10);
+    let text = text.arg(MOST_OBJECTS);
+    Refusal::new(Reason::Limit, text)
 }
 
 /// The pages of a text, if it is one of these for this plugin.
 fn pages_of(plugin: &str, sheet: &str) -> Answer<Map<String, Value>> {
-    let no = |text: String| Err(Refused::new(Reason::Invalid, text));
+    let no = |text: Message| Err(Refusal::new(Reason::Invalid, text));
     if sheet.len() > MOST_BYTES {
         return Err(too_large());
     }
     let read = serde_json::from_str::<Value>(sheet.trim_start_matches('\u{feff}'));
     let mut sheet = match read {
         Ok(sheet) => sheet,
-        Err(why) => return no(format!("This is no file of settings: {why}.")),
+        Err(why) => return no(Message::new("sheet.unread").arg(why.to_string())),
     };
     match sheet["soulpanel"].as_u64() {
         Some(FORMAT) => {}
         Some(later) if later > FORMAT => {
-            return no("This file is of a newer SoulPanel. Update this server first.".to_owned());
+            return no(Message::new("sheet.newer"));
         }
-        _ => return no("This is no file of settings from SoulPanel.".to_owned()),
+        _ => return no(Message::new("sheet.no-sheet")),
     }
     let of = sheet["plugin"].as_str().unwrap_or_default();
     if of != plugin {
-        return no(format!(
-            "These are settings of {}, not of {plugin}.",
-            plain(of)
-        ));
+        return no(Message::new("sheet.other-plugin")
+            .arg(plain(of))
+            .arg(plugin));
     }
     match sheet["pages"].take() {
         Value::Object(pages) => Ok(pages),
-        _ => no("There are no pages in this file.".to_owned()),
+        _ => no(Message::new("sheet.no-pages")),
     }
 }
 
@@ -541,18 +552,18 @@ fn own_value(there: &Stamped) -> Option<&Data> {
 
 /// A value for the text, null for one that is not set and may be missing. The error is why it
 /// cannot be in there.
-fn kept_value(field: &Field, values: &Values, path: &str) -> Result<Option<Value>, &'static str> {
+fn kept_value(field: &Field, values: &Values, path: &str) -> Result<Option<Value>, Message> {
     let there = values.values.get(path);
     if field.is_secret() {
         let is_set = there.is_some_and(|there| there.set != Some(false));
-        let why = "A secret is in no file. Type it by hand on the other server.";
+        let why = Message::new("sheet.secret-left");
         return if is_set { Err(why) } else { Ok(None) };
     }
     if there.is_some_and(|there| there.long.is_some()) {
-        return Err("This value is too long.");
+        return Err(Message::new("sheet.long"));
     }
     if let Some(value) = there.and_then(own_value) {
-        let kept = exact(value).ok_or("This value cannot be written as text.")?;
+        let kept = exact(value).ok_or_else(|| Message::new("sheet.no-text"))?;
         return Ok(Some(kept));
     }
     let is_above = there.is_some_and(|there| there.from == Some(Origin::Above));

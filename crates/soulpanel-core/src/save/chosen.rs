@@ -2,20 +2,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use soulkit::message::Message;
 use soulkit_api::panel::{Chosen, Each};
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Reason, Refused, Unknown, Value as _};
+use soulkit_api::{Reason, Unknown, Value as _};
 
-use super::apply::NOT_CERTAIN;
+use super::apply::not_certain;
 use super::{MOST_CHANGES, Part};
 use crate::data::{Answer, Place, hidden};
 use crate::desk::Desk;
-use crate::pages::Closed;
 use crate::raw::Button;
+use crate::refusal::{Closed, Refusal};
 use crate::rights::{For, Grant, Of, Verb, page_name};
 
 /// Why nothing is done to an object, by its name.
-pub(super) type Refusals = BTreeMap<String, Refused>;
+pub(super) type Refusals = BTreeMap<String, Refusal>;
 
 /// The objects a question names. `None`: it is not for several.
 pub(super) fn read(question: &Data, place: &Place) -> Answer<Option<Vec<Chosen>>> {
@@ -23,17 +24,17 @@ pub(super) fn read(question: &Data, place: &Place) -> Answer<Option<Vec<Chosen>>
         None | Some(Data::Null) => return Ok(None),
         Some(all) => all,
     };
-    let refuse = |text: &str| Err(Refused::new(Reason::NotUnderstood, text));
+    let refuse = |text: Message| Err(Refusal::new(Reason::NotUnderstood, text));
     let Ok(all) = Vec::<Chosen>::read(all, Unknown::Refused) else {
-        return refuse("SoulPanel on this server does not know how these objects are named.");
+        return refuse(Message::new("chosen.not-understood"));
     };
     let names: BTreeSet<_> = all.iter().map(|one| &one.object).collect();
     if all.is_empty() || names.len() < all.len() || place.object.is_some() {
-        return refuse("This does not say which objects are meant, each once.");
+        return refuse(Message::new("chosen.which"));
     }
     if all.len() > MOST_CHANGES {
-        let text = format!("This can be done to {MOST_CHANGES} objects at once. Choose fewer.");
-        return Err(Refused::new(Reason::Limit, text));
+        let text = Message::new("chosen.many").arg(MOST_CHANGES);
+        return Err(Refusal::new(Reason::Limit, text));
     }
     Ok(Some(all))
 }
@@ -49,7 +50,12 @@ pub(super) fn part(place: &Place, chosen: &[Chosen]) -> Part {
 
 /// What has become of each, in the order they were chosen: what the plugin says, and what was
 /// refused before it has heard of it.
-pub(super) fn ends(chosen: &[Chosen], refusals: &Refusals, said: Vec<Each>) -> Vec<Each> {
+pub(super) fn ends(
+    desk: &Desk,
+    chosen: &[Chosen],
+    refusals: &Refusals,
+    said: Vec<Each>,
+) -> Vec<Each> {
     let mut said: BTreeMap<_, _> = said
         .into_iter()
         .map(|each| (each.object.clone(), each))
@@ -57,9 +63,9 @@ pub(super) fn ends(chosen: &[Chosen], refusals: &Refusals, said: Vec<Each>) -> V
     let one = |chosen: &Chosen| {
         let name = &chosen.object;
         if let Some(refused) = refusals.get(name) {
-            return Each::refused(&**name, refused.clone());
+            return Each::refused(&**name, desk.told(refused));
         }
-        let unknown = || Each::refused(&**name, Refused::new("unknown".into(), NOT_CERTAIN));
+        let unknown = || Each::refused(&**name, desk.told(&not_certain()));
         said.remove(name).unwrap_or_else(unknown)
     };
     chosen.iter().map(one).collect()
@@ -87,9 +93,8 @@ impl Desk {
                 let refused = if lacks(&&see) {
                     hidden()
                 } else {
-                    let closed =
-                        Closed::Right(rights.missing(needs.iter().find(lacks)?).to_owned());
-                    Refused::new(Reason::NotAllowed, closed.text())
+                    let missing = rights.missing(needs.iter().find(lacks)?);
+                    Closed::Right(missing.to_owned()).refusal()
                 };
                 Some((chosen.object.clone(), refused))
             };

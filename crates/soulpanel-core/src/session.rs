@@ -7,17 +7,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use soulkit::message::{Message, Tone};
+use soulkit_api::Reason;
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Reason, Refused};
 use soulpanel_wire::door::{At, Typed};
 use soulpanel_wire::news::{Details, End};
 use soulpanel_wire::relay::{About, FromHost, ToHost};
 use soulpanel_wire::{Host, Invitation, Step};
 
-use crate::data::{plain, sent, text};
+use crate::data::{plain, text};
 use crate::desk::{Desk, Owner, Scope, Way};
 use crate::kept::Kept;
 use crate::limit::Bucket;
+use crate::refusal::Refusal;
 use crate::{Shared, digest_name};
 
 /// What this plugin can do beyond the first version of the messages.
@@ -118,19 +119,20 @@ impl Over {
     }
 
     /// The same for the log.
-    const fn says(self) -> &'static str {
-        match self {
-            Self::Expired => "nobody came in time",
-            Self::WrongCodes => "ended after three wrong codes",
-            Self::Browser => "ended in the browser",
-            Self::Game => "ended in the game",
-            Self::Idle => "ended, nobody used it",
-            Self::Long => "ended, it was open for long enough",
-            Self::Left => "ended, its player has left the game",
-            Self::Rights => "ended, its rights are gone",
-            Self::Uninvited => "ended, the invitation is over",
-            Self::Stopping => "ended, the plugin stops",
-        }
+    fn says(self, number: u32) -> Message {
+        let key = match self {
+            Self::Expired => "ended.expired",
+            Self::WrongCodes => "ended.wrong-codes",
+            Self::Browser => "ended.browser",
+            Self::Game => "ended.game",
+            Self::Idle => "ended.idle",
+            Self::Long => "ended.long",
+            Self::Left => "ended.left",
+            Self::Rights => "ended.rights",
+            Self::Uninvited => "ended.uninvited",
+            Self::Stopping => "ended.stopping",
+        };
+        Message::new(key).arg(number)
     }
 
     /// The text for its person. What they have done themselves needs none.
@@ -467,8 +469,8 @@ impl Session {
             if why == soulpanel_wire::Refused::Closed {
                 return Err(why);
             }
-            let text = "The answer is larger than SoulPanel can send.";
-            say(&sent(Err(Refused::new(Reason::Limit, text))))
+            let text = Message::new("page.large-answer");
+            say(&self.desk.sent(Err(Refusal::new(Reason::Limit, text))))
         });
         self.carry_out(steps.unwrap_or_default(), now)
     }
@@ -555,8 +557,9 @@ impl Session {
         }
         if !is_back || was_long {
             let mut line = self.desk.line("opened");
-            let word = if is_back { "is back" } else { "opened" };
-            line["text"] = format!("Session {}: {word}", self.desk.number).into();
+            let key = if is_back { "done.back" } else { "done.opened" };
+            let says = Message::new(key).arg(self.desk.number);
+            self.shared.say(&mut line, "text", &says);
             line["sign"] = sign.clone().into();
             self.shared.note_if_possible(line);
         }
@@ -581,16 +584,14 @@ impl Session {
             opened: self.opened,
             number,
         };
-        let refuse = |reason: Reason, text: &str| sent(Err(Refused::new(reason, text)));
+        let desk = Arc::clone(&self.desk);
+        let refuse = |reason, key| desk.sent(Err(Refusal::new(reason, key)));
         if !self.questions.take(now) {
-            let no = refuse(
-                Reason::Limit,
-                "These were many questions. Wait a few seconds.",
-            );
+            let no = refuse(Reason::Limit, Message::new("page.many-questions"));
             return self.answer(number, &no, now);
         }
         let Ok(question) = Data::decode(body) else {
-            let no = refuse(Reason::NotUnderstood, "This question cannot be read.");
+            let no = refuse(Reason::NotUnderstood, Message::new("page.unread"));
             return self.answer(number, &no, now);
         };
         match text(&question, "ask").unwrap_or_default() {
@@ -607,7 +608,7 @@ impl Session {
             }
             "end" => self.end(Over::Browser),
             _ if self.asked >= MOST_ASKED => {
-                let no = refuse(Reason::Busy, "Many questions still wait for an answer.");
+                let no = refuse(Reason::Busy, Message::new("page.many-waiting"));
                 self.answer(number, &no, now)
             }
             ask => {
@@ -659,7 +660,8 @@ impl Session {
         // Of a link nobody has used nothing is written, except that somebody has tried it.
         if self.browser.is_some() || over == Over::WrongCodes {
             let mut line = self.desk.line("ended");
-            line["text"] = format!("Session {}: {}", self.desk.number, over.says()).into();
+            let says = over.says(self.desk.number);
+            self.shared.say(&mut line, "text", &says);
             self.shared.note_if_possible(line);
         }
         self.shared.questions.end(self.desk.number);

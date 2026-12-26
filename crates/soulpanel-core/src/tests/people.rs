@@ -1,5 +1,6 @@
 //! What people with roles, and guests, get to see and may change.
 
+use soulkit::message::Message;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
@@ -297,7 +298,9 @@ fn a_guest_has_what_the_role_and_the_inviter_have_now() {
     desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
     let answer = take.recv().unwrap();
     assert_eq!(at(&answer, "refused"), &Data::from("offline"));
-    assert!(format!("{answer:?}").contains("away.inviter"));
+    let inviter =
+        crate::Server::words(&*scene.town, &Message::new("away.inviter").arg("Mia"), None);
+    assert_eq!(at(&answer, "text"), &Data::from(inviter));
     *scene.town.is_away.lock().unwrap() = false;
     scene
         .town

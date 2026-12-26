@@ -6,16 +6,17 @@ use std::time::Instant;
 
 use soulkit::message::{Message, Tone};
 use soulkit_api::panel::{
-    At, Block, Change, Check, Checked, PageAsk, PageText, Read, Reader, Stamped, Values,
+    Block, Change, Check, Checked, PageAsk, PageText, Read, Reader, Stamped, Values,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error};
-use soulkit_api::{Fault, Reason, Refused, Unknown, Value as _};
+use soulkit_api::{Fault, Reason, Unknown, Value as _};
 
-use super::{Part, at};
+use super::Part;
 use crate::data::{Answer, Place, asked, exactly, hidden, no_answer, nothing, plain, shown};
 use crate::desk::Desk;
-use crate::pages::{Described, View};
+use crate::pages::{Described, View, sentence};
+use crate::refusal::{Refusal, Spot};
 use crate::rights::{For, Of};
 use crate::server::Ask;
 
@@ -89,19 +90,15 @@ pub struct Judged {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Words {
     /// What is changed.
-    pub what: String,
-    /// From what to what.
-    pub how: String,
+    pub what: Message,
+    /// The same, and from what to what.
+    pub whole: Message,
 }
 
 impl Words {
     /// All of it, or only what.
-    pub fn text(&self, has_values: bool) -> String {
-        if has_values {
-            format!("{}{}", self.what, self.how)
-        } else {
-            self.what.clone()
-        }
+    pub const fn text(&self, has_values: bool) -> &Message {
+        if has_values { &self.whole } else { &self.what }
     }
 }
 
@@ -192,12 +189,12 @@ impl Desk {
     pub(super) fn judge(&self, part: &Part, seen: &Seen, manner: Manner) -> Answer<Judged> {
         self.judge_for(part, seen, manner, For::Changing)
             .map_err(|refused| {
-                if refused.reason != Reason::Offline {
+                if !refused.is(&Reason::Offline) {
                     return refused;
                 }
                 // Out of the game nothing is changed. What they may not do anyway is said to be that.
                 let anyway = self.judge_for(part, seen, manner, For::Showing);
-                let anyway = anyway.err().filter(|no| no.reason != Reason::Offline);
+                let anyway = anyway.err().filter(|no| !no.is(&Reason::Offline));
                 anyway.unwrap_or(refused)
             })
     }
@@ -213,11 +210,9 @@ impl Desk {
             // Whatever is refused here is refused before the plugin's own answers are looked at.
             self.sees(&if is_new { place.whole() } else { place.clone() }, is_for)?;
             let view = match seen.view(self, &change.page, of, is_for) {
-                Err(no) if is_new && no.reason == Reason::NotFound => {
+                Err(no) if is_new && no.is(&Reason::NotFound) => {
                     seen.view(self, &change.page, Of::Any, is_for)?;
-                    let text =
-                        "You may make only some things here, by their names. This is none of them.";
-                    wrong.push(at(index, None, text));
+                    wrong.push(Spot::new(index, None, Message::new("save.no-such-name")));
                     continue;
                 }
                 view => view?,
@@ -230,10 +225,9 @@ impl Desk {
             let none = BTreeMap::new();
             let now = match seen.places.get(&place) {
                 Some(Ok(values)) => &values.values,
-                Some(Err(gone)) if gone.reason == Reason::NotFound && change.object.is_some() => {
-                    let text = "This does not exist any more.";
-                    let places = vec![at(index, None, text)];
-                    return Err(Refused::new(Reason::NotFound, text).at_places(places));
+                Some(Err(gone)) if gone.is(&Reason::NotFound) && change.object.is_some() => {
+                    let gone = Spot::new(index, None, Message::new("save.gone"));
+                    return Err(Refusal::of_places(Reason::NotFound, vec![gone]));
                 }
                 Some(Err(refused)) => return Err(refused.clone()),
                 None => &none,
@@ -243,7 +237,7 @@ impl Desk {
                 && let Err(why) = Reader::verify(change, &view.said.values(), now)
             {
                 let path = Some(why.field()).filter(|path| view.fields.contains_key(*path));
-                found.push(at(index, path, format!("{why}.")));
+                found.push(Spot::new(index, path, sentence(why.message())));
             }
             wrong.append(&mut found);
             judged.add(seen, &view, &place, change, now);
@@ -251,11 +245,7 @@ impl Desk {
         if wrong.is_empty() {
             return Ok(judged);
         }
-        let first = wrong
-            .iter()
-            .find_map(|at| at.text.clone())
-            .unwrap_or_default();
-        Err(Refused::new(Reason::Invalid, first).at_places(wrong))
+        Err(Refusal::of_places(Reason::Invalid, wrong))
     }
 
     /// Asks the plugins that can say it whether it would work. What a person has to
@@ -283,7 +273,7 @@ impl Desk {
             match Checked::read(answer) {
                 Ok(Checked::Ask(text)) => Ok(Some(text)),
                 Ok(_) => Ok(None),
-                Err(Fault::Refused(refused)) => Err(refused),
+                Err(Fault::Refused(refused)) => Err(refused.into()),
                 Err(fault) => Err(self
                     .given(&part.plugin, Err(failed(fault)))
                     .err()
@@ -333,21 +323,25 @@ pub fn touched(change: &Change) -> impl Iterator<Item = (&String, Option<Data>)>
 }
 
 /// What of a change this person may not do. A value they may not see does not exist for them.
-fn refusals(view: &View, index: usize, change: &Change, manner: Manner) -> Vec<At> {
+fn refusals(view: &View, index: usize, change: &Change, manner: Manner) -> Vec<Spot> {
     let is_open = |proposes: bool| !proposes || manner == Manner::Proposes;
     let mut wrong = Vec::new();
     for (path, _) in touched(change) {
         let Some(field) = view.fields.get(path) else {
-            wrong.push(at(index, Some(path), hidden().text));
+            wrong.push(Spot::new(index, Some(path), hidden().text().clone()));
             continue;
         };
         if let Some(closed) = &field.closed {
-            wrong.push(at(index, Some(path), closed.text()));
+            wrong.push(Spot::new(index, Some(path), closed.text()));
         } else if !is_open(field.proposes) {
-            wrong.push(at(index, Some(path), "You may only propose this."));
+            wrong.push(Spot::new(
+                index,
+                Some(path),
+                Message::new("save.only-propose"),
+            ));
         } else if field.is_secret() && manner == Manner::Proposes {
-            let text = "This is a secret, and proposals are kept in a file. It cannot be proposed.";
-            wrong.push(at(index, Some(path), text));
+            let text = Message::new("save.secret-proposal");
+            wrong.push(Spot::new(index, Some(path), text));
         }
     }
     let verb = match change {
@@ -355,15 +349,17 @@ fn refusals(view: &View, index: usize, change: &Change, manner: Manner) -> Vec<A
         change if change.remove.is_some() => "remove",
         _ => "change",
     };
-    let proposal = match verb {
-        "make" => "propose-make",
-        "remove" => "propose-remove",
-        _ => "propose",
+    let (proposal, may_not) = match verb {
+        "make" => ("propose-make", "save.may-not-make"),
+        "remove" => ("propose-remove", "save.may-not-remove"),
+        _ => ("propose", "save.may-not-change"),
     };
     if wrong.is_empty() && !view.may(verb) {
         match (view.may(proposal), manner) {
-            (false, _) => wrong.push(at(index, None, format!("You may not {verb} this here."))),
-            (true, Manner::Saves) => wrong.push(at(index, None, "You may only propose this.")),
+            (false, _) => wrong.push(Spot::new(index, None, Message::new(may_not))),
+            (true, Manner::Saves) => {
+                wrong.push(Spot::new(index, None, Message::new("save.only-propose")));
+            }
             (true, Manner::Proposes) => {}
         }
     }
@@ -371,16 +367,15 @@ fn refusals(view: &View, index: usize, change: &Change, manner: Manner) -> Vec<A
 }
 
 /// What gives power and is so long that nobody could see in the game what they agree to.
-fn hardly_shown(view: &View, index: usize, change: &Change) -> Vec<At> {
+fn hardly_shown(view: &View, index: usize, change: &Change) -> Vec<Spot> {
     let is_so = |path: &str, new: Option<&Data>| {
         let field = view.fields.get(path);
         field.is_some_and(|field| field.has_power() && !field.is_secret()) && asked(new).is_none()
     };
-    let text = "This gives power over the server, and is too long to be shown in the game, where you \
-                would have to agree to it. Change it in the file of its plugin.";
+    let text = || Message::new("save.long-power");
     touched(change)
         .filter(|(path, new)| is_so(path, new.as_ref()))
-        .map(|(path, _)| at(index, Some(path), text))
+        .map(|(path, _)| Spot::new(index, Some(path), text()))
         .collect()
 }
 
@@ -409,18 +404,24 @@ impl Judged {
             ("remove", change.remove.is_some()),
         ];
         for (verb, _) in verb.into_iter().filter(|(_, is)| *is) {
-            let object = exactly(change.object.as_deref().unwrap_or("a new one"));
+            let object = change.object.as_deref();
+            let object = object.map_or_else(
+                || Message::new("saves.new-one"),
+                |object| Message::text(exactly(object)),
+            );
+            let key = if verb == "make" {
+                "ask.make"
+            } else {
+                "ask.remove"
+            };
+            let title = plain(&view.info.title);
+            let what = Message::new(key).arg(title).arg(object.clone());
             self.lines.push(Words {
-                what: format!("{} {verb}: {object}", plain(&view.info.title)),
-                how: String::new(),
+                whole: what.clone(),
+                what,
             });
             if view.has_power {
-                let key = if verb == "make" {
-                    "ask.make"
-                } else {
-                    "ask.remove"
-                };
-                self.asks.push(ask(key, Message::text(object)));
+                self.asks.push(ask(key, object));
             }
         }
         for (path, new) in touched(change) {
@@ -428,67 +429,46 @@ impl Judged {
                 continue;
             };
             let title = plain(&field.title().unwrap_or_else(|| path.clone()));
-            let is_part = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
-                lists.as_ref().is_some_and(|lists| lists.contains_key(path))
+            let list_of = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
+                let list = lists.as_ref()?.get(path)?;
+                Some(Data::List(list.clone()))
             };
-            let in_words = |shown_new: &dyn Fn(Option<&Data>) -> String| {
+            let (added, taken) = (list_of(&change.add), list_of(&change.take));
+            let in_words = |shown_new: &dyn Fn(Option<&Data>) -> Message| {
                 if field.is_secret() {
-                    ": a new secret".to_owned()
-                } else if is_part(&change.add) || is_part(&change.take) {
-                    let list = |lists: &Option<BTreeMap<String, Vec<Data>>>| {
-                        let list = lists.as_ref().and_then(|lists| lists.get(path));
-                        list.map(|list| shown_new(Some(&Data::List(list.clone()))))
-                    };
-                    let added = list(&change.add)
-                        .map(|list| format!(" + {list}"))
-                        .unwrap_or_default();
-                    let taken = list(&change.take)
-                        .map(|list| format!(" − {list}"))
-                        .unwrap_or_default();
-                    format!(":{added}{taken}")
-                } else if change.make.is_some() {
-                    format!(": {}", shown_new(new.as_ref()))
-                } else {
-                    let old = now.get(path).and_then(|now| now.value.as_ref());
-                    format!(": {} → {}", shown(old), shown_new(new.as_ref()))
+                    return Message::new("ask.secret").arg(title.clone());
                 }
+                if added.is_some() || taken.is_some() {
+                    let mut all = vec![format!("{title}:").into()];
+                    for (sign, list) in [(" + ", &added), (" − ", &taken)] {
+                        if list.is_some() {
+                            all.extend([sign.into(), shown_new(list.as_ref())]);
+                        }
+                    }
+                    return Message::join(all);
+                }
+                if change.make.is_some() {
+                    let first = Message::new("ask.first").arg(title.clone());
+                    return first.arg(shown_new(new.as_ref()));
+                }
+                let old = now.get(path).and_then(|now| now.value.as_ref());
+                Message::new("ask.change")
+                    .arg(title.clone())
+                    .arg(shown(old))
+                    .arg(shown_new(new.as_ref()))
             };
             if field.has_power() {
                 // All of it: whoever agrees has to see the end, too.
                 let whole = |new: Option<&Data>| asked(new).unwrap_or_else(|| shown(new));
-                let what = if field.is_secret() {
-                    Message::new("ask.secret").arg(title.clone())
-                } else if is_part(&change.add) || is_part(&change.take) {
-                    Message::text(format!("{title}{}", in_words(&whole)))
-                } else if change.make.is_some() {
-                    let new = in_language(new.as_ref(), &whole);
-                    Message::new("ask.first").arg(title.clone()).arg(new)
-                } else {
-                    let old = now.get(path).and_then(|now| now.value.as_ref());
-                    Message::new("ask.change")
-                        .arg(title.clone())
-                        .arg(in_language(old, &shown))
-                        .arg(in_language(new.as_ref(), &whole))
-                };
-                self.asks.push(ask("ask.value", what));
+                self.asks.push(ask("ask.value", in_words(&whole)));
             }
             let what = Words {
-                how: in_words(&shown),
-                what: title,
+                whole: in_words(&shown),
+                what: Message::text(title),
             };
             if change.make.is_none() && !self.lines.contains(&what) {
                 self.lines.push(what);
             }
         }
-    }
-}
-
-/// A value for the question in the game: what is a word of ours is said in the language of the player.
-fn in_language(value: Option<&Data>, words: &dyn Fn(Option<&Data>) -> String) -> Message {
-    match value {
-        None | Some(Data::Null) => Message::new("ask.not-set"),
-        Some(Data::Bool(true)) => Message::new("ask.on"),
-        Some(Data::Bool(false)) => Message::new("ask.off"),
-        _ => Message::text(words(value)),
     }
 }

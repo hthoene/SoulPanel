@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use soulkit::arguments;
-use soulkit::command::Required;
+use soulkit::command::{Required, Sender};
 use soulkit::command::kind::Whole;
 use soulkit::message::{Message, Tone};
 use soulkit_api::sdk::calls::Data;
@@ -45,6 +45,12 @@ pub const COMMAND: Command = Command::new(&["undo"], soulpanel_core::UNDO, |give
     let begun = state.on_its_own(move || {
         let who = owner.who;
         let desk = Desk::aside(&shared, owner);
+        // What is refused is said in the game, so in the language that is set there.
+        let locale = match who {
+            Sender::Player(player) => shared.server.locale(player),
+            _ => None,
+        };
+        desk.speaks(&locale.unwrap_or_default());
         let question = data!({
             "ask": "undo", "id": format!("undo-{number}"), "numbers": vec![Data::from(i64::from(number))],
         });

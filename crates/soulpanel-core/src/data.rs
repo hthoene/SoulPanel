@@ -4,12 +4,14 @@
 use std::collections::BTreeMap;
 
 use ring::digest::{SHA256, digest};
-use soulkit_api::panel;
+use soulkit::message::Message;
 use soulkit_api::sdk::{self, calls::Data};
-use soulkit_api::{Reason, Refused, Value as _};
+use soulkit_api::{Reason, Value as _};
+
+use crate::refusal::Refusal;
 
 /// What a question comes to.
-pub type Answer<T = Data> = Result<T, Refused>;
+pub type Answer<T = Data> = Result<T, Refusal>;
 
 pub fn text<'a>(from: &'a Data, name: &str) -> Option<&'a str> {
     match from.field(name) {
@@ -50,23 +52,17 @@ pub fn field(number: u64) -> Data {
     Data::Int(i64::try_from(number).unwrap_or(i64::MAX))
 }
 
-/// An answer or a refusal as it goes to the browser.
-pub fn sent(answer: Answer) -> Data {
-    answer.unwrap_or_else(panel::refused)
-}
-
 /// The same for what is not there and what somebody may not see: whoever may not see it does not
 /// learn that there is something.
-pub fn hidden() -> Refused {
-    Refused::new(
-        Reason::NotFound,
-        "This does not exist, or you may not see it.",
-    )
+pub fn hidden() -> Refusal {
+    Refusal::new(Reason::NotFound, Message::new("page.hidden"))
 }
 
-pub fn no_answer(plugin: &str) -> Refused {
-    let text = format!("{plugin} has not answered in time. Other plugins are not affected.");
-    Refused::new("no-answer".into(), text)
+pub fn no_answer(plugin: &str) -> Refusal {
+    Refusal::new(
+        "no-answer".into(),
+        Message::new("plugin.no-answer").arg(plugin),
+    )
 }
 
 /// Whoever was asked is not even in the list of answers.
@@ -105,10 +101,10 @@ pub fn unhex(text: &str) -> Option<Vec<u8>> {
 }
 
 /// 12 random bytes as text.
-pub fn random_name() -> Result<String, Refused> {
+pub fn random_name() -> Answer<String> {
     use ring::rand::{SecureRandom as _, SystemRandom};
     let mut bytes = [0; 12];
-    let failed = |_| Refused::new("no-random".into(), "The system gives no random numbers.");
+    let failed = |_| Refusal::new("no-random".into(), Message::new("page.no-random"));
     SystemRandom::new().fill(&mut bytes).map_err(failed)?;
     Ok(hex(&bytes))
 }
@@ -126,24 +122,46 @@ const MOST_LETTERS: usize = 80;
 pub const MOST_ASKED: usize = 1000;
 
 /// A value on one short line, without anything that could dress it up.
-pub fn shown(value: Option<&Data>) -> String {
-    short(&whole(value), MOST_LETTERS)
+pub fn shown(value: Option<&Data>) -> Message {
+    word(value).unwrap_or_else(|| {
+        let whole = whole(value);
+        match whole.char_indices().nth(MOST_LETTERS) {
+            Some((end, _)) => Message::new("value.cut")
+                .arg(&whole[..end])
+                .arg(Message::count(whole.chars().count())),
+            None => Message::text(whole),
+        }
+    })
 }
 
 /// The whole value on one line. `None`: nobody could read all of it in the game.
-pub fn asked(value: Option<&Data>) -> Option<String> {
-    let whole = whole(value);
-    (whole.chars().count() <= MOST_ASKED).then_some(whole)
+pub fn asked(value: Option<&Data>) -> Option<Message> {
+    word(value).or_else(|| {
+        let whole = whole(value);
+        (whole.chars().count() <= MOST_ASKED).then(|| Message::text(whole))
+    })
 }
 
+/// What is a word of ours and no value somebody has typed.
+fn word(value: Option<&Data>) -> Option<Message> {
+    Some(match value {
+        None | Some(Data::Null) => Message::new("ask.not-set"),
+        Some(Data::Bool(true)) => Message::new("ask.on"),
+        Some(Data::Bool(false)) => Message::new("ask.off"),
+        Some(Data::Bytes(bytes)) => Message::new("value.bytes").arg(Message::count(bytes.len())),
+        _ => return None,
+    })
+}
+
+/// A value as it is written, the same in every language.
 fn whole(value: Option<&Data>) -> String {
     match value {
-        None | Some(Data::Null) => "not set".to_owned(),
+        None | Some(Data::Null) => "null".to_owned(),
         Some(Data::Text(text)) => format!("\"{}\"", exactly(text).replace('"', "\\\"")),
-        Some(Data::Bool(is)) => if *is { "yes" } else { "no" }.to_owned(),
+        Some(Data::Bool(is)) => is.to_string(),
         Some(Data::Int(number)) => number.to_string(),
         Some(Data::Float(number)) => number.to_string(),
-        Some(Data::Bytes(bytes)) => format!("{} bytes", bytes.len()),
+        Some(Data::Bytes(bytes)) => format!("<{}>", bytes.len()),
         Some(Data::List(all)) => {
             let all = all.iter().take(MOST_ASKED).map(|one| whole(Some(one)));
             format!("[{}]", all.collect::<Vec<_>>().join(", "))
@@ -156,9 +174,10 @@ fn whole(value: Option<&Data>) -> String {
     }
 }
 
+/// The beginning of a text that is too long.
 pub fn short(text: &str, most: usize) -> String {
     match text.char_indices().nth(most) {
-        Some((end, _)) => format!("{}… ({} letters)", &text[..end], text.chars().count()),
+        Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
     }
 }

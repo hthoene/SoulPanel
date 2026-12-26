@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Instant;
 
 use soulkit::command::Sender;
@@ -22,6 +22,15 @@ use crate::{Ask, Away, Offers, Server, Standing};
 
 /// Never to be found anywhere outside the shop.
 pub const SECRET: &str = "sesame-sesame";
+
+/// The texts as the server has them: English, then German.
+static LANGUAGES: LazyLock<[BTreeMap<String, String>; 2]> = LazyLock::new(|| {
+    [
+        include_str!("../../../../lang/en_us.json"),
+        include_str!("../../../../lang/de.json"),
+    ]
+    .map(|texts| serde_json::from_str(texts).unwrap())
+});
 
 /// How a plugin behaves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -681,9 +690,23 @@ impl Server for Town {
         "Town".into()
     }
 
+    fn locale(&self, _: u128) -> Option<String> {
+        None
+    }
+
     fn words(&self, message: &Message, language: Option<&str>) -> String {
-        let english = message.render(&|key| Some(key.to_owned()));
-        format!("{} {english}", language.unwrap_or("en"))
+        let [english, german] = &*LANGUAGES;
+        let texts = if language == Some("de") {
+            german
+        } else {
+            english
+        };
+        let own = |key: &str| {
+            let key = format!("soulpanel.{key}");
+            texts.get(&key).or_else(|| english.get(&key)).cloned()
+        };
+        let library = |key: &str| soulkit::texts::own(key).map(str::to_owned);
+        message.render(&|key| own(key).or_else(|| library(key)))
     }
 
     fn tell(&self, _: Sender, lines: Vec<Message>) {

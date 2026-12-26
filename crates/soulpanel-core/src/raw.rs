@@ -8,7 +8,8 @@ use soulkit_api::sdk::calls::Data;
 use soulkit_api::{Unknown, Value as _};
 
 use crate::data::text;
-use crate::pages::{Closed, Field, View};
+use crate::pages::{Field, View};
+use crate::refusal::Closed;
 use crate::rights::Verb;
 use crate::settings::{Marks, fits};
 
@@ -162,10 +163,13 @@ pub fn buttons_in(marks: &Marks, name: &str, page: &Data) -> BTreeMap<String, Bu
 }
 
 /// Writes to each button how much power it gives, and what this person lacks for it.
-pub fn with_buttons(from: &mut Data, buttons: &BTreeMap<String, Button>) {
+/// `newer`: that this needs a newer `SoulPanel`, in the language of the page.
+pub fn with_buttons(from: &mut Data, buttons: &BTreeMap<String, Button>, newer: &str) {
     let is_own = is_button(from);
     match from {
-        Data::List(all) => all.iter_mut().for_each(|one| with_buttons(one, buttons)),
+        Data::List(all) => all
+            .iter_mut()
+            .for_each(|one| with_buttons(one, buttons, newer)),
         Data::Fields(all) => {
             let id = all.get("id").filter(|_| is_own);
             let button = match id {
@@ -174,12 +178,16 @@ pub fn with_buttons(from: &mut Data, buttons: &BTreeMap<String, Button>) {
             };
             if let Some(button) = button {
                 all.insert("mark".to_owned(), button.mark.clone().into_data());
-                if let Some(missing) = button.closed.as_ref().and_then(Closed::missing) {
+                if let Some(missing) = button
+                    .closed
+                    .as_ref()
+                    .and_then(|closed| closed.missing(newer))
+                {
                     all.insert("missing".to_owned(), missing.into());
                 }
             }
             let inner = all.iter_mut().filter(|(name, _)| !is_plain(name));
-            inner.for_each(|(_, one)| with_buttons(one, buttons));
+            inner.for_each(|(_, one)| with_buttons(one, buttons, newer));
         }
         _ => {}
     }
@@ -191,6 +199,7 @@ pub fn drawn(
     all: &BTreeSet<String>,
     fields: &BTreeMap<String, Field>,
     buttons: &BTreeMap<String, Button>,
+    newer: &str,
 ) -> Option<Data> {
     let kept = reduced(raw, &|path, from| {
         // It belongs to a button and stands for no value.
@@ -203,7 +212,11 @@ pub fn drawn(
         };
         if field.block.is_some() && all.contains_key("kind") {
             all.insert("mark".to_owned(), field.mark.clone().into_data());
-            if let Some(missing) = field.closed.as_ref().and_then(Closed::missing) {
+            if let Some(missing) = field
+                .closed
+                .as_ref()
+                .and_then(|closed| closed.missing(newer))
+            {
                 all.insert("missing".to_owned(), missing.into());
             }
             if field.proposes {
@@ -213,7 +226,7 @@ pub fn drawn(
         Some(Data::Fields(all))
     });
     kept.map(|mut kept| {
-        with_buttons(&mut kept, buttons);
+        with_buttons(&mut kept, buttons, newer);
         kept
     })
 }

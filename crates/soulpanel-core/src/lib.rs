@@ -19,6 +19,7 @@ mod limit;
 mod pages;
 mod raw;
 pub mod record;
+pub mod refusal;
 pub mod rights;
 pub mod roles;
 mod save;

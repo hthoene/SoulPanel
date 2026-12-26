@@ -5,8 +5,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender as Way, channel};
 use std::time::{Duration, Instant};
 
+use soulkit::message::Message;
+use soulkit_api::Reason;
 use soulkit_api::sdk::calls::Data;
 use soulkit_server::sdk::{info, warn};
+use soulpanel_core::refusal::Refusal;
 use soulpanel_core::{Desk, Do, Over, Session, Ticket};
 use soulpanel_link::{Address, Closed, Heard, Link, pause};
 use soulpanel_wire::door::Typed;
@@ -331,12 +334,10 @@ impl Work {
         let failed = way.clone();
         if let Err(error) = self.state.on_its_own(move || job(&desk, way)) {
             warn!("no thread for a save: {error}");
-            let text = "The server has no thread for this. Nothing was changed. Save again.";
-            let refused = soulkit_api::Refused::new(soulkit_api::Reason::Busy, text);
-            let _ = failed.send(Event::Answered(
-                ticket,
-                soulkit_api::panel::refused(refused),
-            ));
+            let text = Message::new("page.no-thread");
+            let refusal = Refusal::new(Reason::Busy, text);
+            let answer = self.session.desk().sent(Err(refusal));
+            let _ = failed.send(Event::Answered(ticket, answer));
         }
     }
 

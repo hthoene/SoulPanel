@@ -10,7 +10,7 @@ Bodies are CBOR maps with texts as names. In the tables `?` marks what may be mi
 
 ## 1. Questions
 
-The body of a question names it in `ask`. The answer is a map, too. `{refused: <word>, text?}` instead of an answer says that it is not possible; the text is shown as it is. Words the site has sentences for: `not-found`, `no-answer`, `off`, `busy`, `stopping`, `limit`.
+The body of a question names it in `ask`. The answer is a map, too. `{refused: <word>, text?}` instead of an answer says that it is not possible; the text is shown as it is, and what SoulPanel says itself is in the language of the page. Words the site has sentences for: `not-found`, `no-answer`, `off`, `busy`, `stopping`, `limit`.
 
 A **place** is `plugin`, `page` and, for one object of a page, `object?`. It stands directly in the message.
 

@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
+use soulkit::message::Message;
 use soulkit_api::panel::{
-    self, At, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk,
-    PageInfo, PageText, Read, Shape, Sort, Verb as Can, Where,
+    self, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk, PageInfo,
+    PageText, Read, Shape, Sort, Verb as Can, Where,
 };
 use soulkit_api::sdk::calls::{Data, FromData};
 use soulkit_api::sdk::{self, data};
-use soulkit_api::{Reason, Refused, Unknown, Value as _};
+use soulkit_api::{Reason, Unknown, Value as _};
 
 use crate::data::{Answer, Place, count, field, fields, hidden, list, map, nothing, sum, text};
 use crate::desk::{Content, Desk, digest_of_values, rows_digest, texts};
@@ -19,6 +20,7 @@ use crate::raw::{
     Button, OF_VALUES, buttons_in, drawn, each_button, each_value, is_for_chosen, mark, nodes_of,
     proposed_of, rights_of_button, tables_of, values_in,
 };
+use crate::refusal::{Closed, Refusal, Spot};
 use crate::rights::{For, Grant, INVITE, Of, Reach, Rights, Verb, page_name};
 use crate::server::{Ask, Offers};
 
@@ -85,38 +87,6 @@ pub struct Field {
     pub proposes: bool,
     /// The objects for which it may be seen.
     pub reach: Reach,
-}
-
-/// Why somebody cannot change a value they see.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Closed {
-    /// This right is missing.
-    Right(String),
-    /// It can only be changed in the file.
-    Locked,
-    /// Its plugin asks for something this version does not know.
-    Newer,
-}
-
-impl Closed {
-    /// What is missing, for the page.
-    pub fn missing(&self) -> Option<&str> {
-        match self {
-            Self::Right(node) => Some(node),
-            Self::Newer => Some("a newer SoulPanel on the server"),
-            // Its mark says it.
-            Self::Locked => None,
-        }
-    }
-
-    /// The sentence for a refusal.
-    pub fn text(&self) -> String {
-        match self {
-            Self::Right(node) => format!("You may not change this: {node} is missing."),
-            Self::Locked => "This can only be changed in the file.".to_owned(),
-            Self::Newer => "This needs a newer SoulPanel on the server.".to_owned(),
-        }
-    }
 }
 
 impl Field {
@@ -197,7 +167,7 @@ impl Desk {
         &self,
         only: Option<&str>,
         until: Instant,
-    ) -> Vec<(Offers, Result<Arc<Described>, String>)> {
+    ) -> Vec<(Offers, Result<Arc<Described>, Message>)> {
         let offers = self.shared.server.offers().into_iter();
         let is_asked = |offers: &Offers| {
             self.is_offered(&offers.plugin) && only.is_none_or(|only| only == offers.plugin)
@@ -218,12 +188,12 @@ impl Desk {
                 Ok(answer) => Described::read(&offers, &answer).map_err(|wrong| {
                     let line = format!("{} describes its pages wrongly: {wrong}", offers.plugin);
                     self.shared.server.warn(&line);
-                    "It describes its pages wrongly. The console says more.".to_owned()
+                    Message::new("plugin.state.wrong")
                 }),
                 Err(error) if error.code() == sdk::ErrorCode::Unclear => {
-                    Err("It does not answer yet.".to_owned())
+                    Err(Message::new("plugin.state.late"))
                 }
-                Err(_) => Err("It cannot say which pages it has.".to_owned()),
+                Err(_) => Err(Message::new("plugin.state.silent")),
             };
             let said = said.map(Arc::new);
             let mut state = self.state();
@@ -237,9 +207,12 @@ impl Desk {
         }
         for offers in others {
             let is_newer = offers.api > panel::VERSION;
-            let which = if is_newer { "newer than" } else { "older than" };
-            let text = format!("Its pages are {which} SoulPanel on this server. Update both.");
-            all.push((offers, Err(text)));
+            let key = if is_newer {
+                "plugin.state.newer"
+            } else {
+                "plugin.state.older"
+            };
+            all.push((offers, Err(Message::new(key))));
         }
         all.sort_by(|(a, _), (b, _)| a.plugin.cmp(&b.plugin));
         all
@@ -252,16 +225,19 @@ impl Desk {
         }
         match self.describe(Some(plugin), until).pop() {
             Some((_, Ok(described))) => Ok(described),
-            Some((offers, Err(why))) => Err(Refused::new(
+            Some((offers, Err(why))) => Err(Refusal::new(
                 "no-answer".into(),
-                format!("{}: {why}", offers.plugin),
+                Message::join([offers.plugin.into(), ": ".into(), why]),
             )),
             None => Err(hidden()),
         }
     }
 
     pub(crate) fn start(&self, until: Instant) -> Answer {
-        let all = self.describe(None, until);
+        // In words before the rights are asked for: those hold on to what the desk remembers.
+        let all = self.describe(None, until).into_iter();
+        let all = all.map(|(offers, said)| (offers, said.map_err(|why| self.words(&why))));
+        let all: Vec<_> = all.collect();
         let pages = all.iter().filter_map(|(_, said)| said.as_ref().ok());
         // Everything about whole pages at once: what was heard now can be told from what is new later.
         let nodes = pages.flat_map(|described| {
@@ -333,7 +309,7 @@ impl Desk {
         let mut answer = data!({
             "server": self.shared.server.name(),
             "person": self.owner.shown().to_owned(),
-            "role": self.role(),
+            "role": self.words(&self.role()),
             "may": may,
             "keep": self.keep()?,
             "plugins": plugins,
@@ -459,7 +435,10 @@ impl Desk {
         } else {
             &[Verb::See]
         };
-        let has = |verb: &Verb| self.grants(*verb, place, path, For::Showing) == Ok(Grant::Yes);
+        let has = |verb: &Verb| {
+            let grant = self.grants(*verb, place, path, For::Showing);
+            grant.is_ok_and(|grant| grant == Grant::Yes)
+        };
         verbs.iter().all(has)
     }
 
@@ -499,8 +478,8 @@ impl Desk {
             self.shared.server.warn(&format!(
                 "{plugin} describes its page {page} wrongly: {wrong}"
             ));
-            let text = format!("{plugin} describes this page wrongly. The console says more.");
-            Refused::new("failed".into(), text)
+            let text = Message::new("plugin.wrong-page").arg(plugin);
+            Refusal::new("failed".into(), text)
         };
         let typed = PageText::read(raw, Unknown::Skipped).map_err(wrong)?;
         panel::verify_page(&typed, &Limits::new()).map_err(wrong)?;
@@ -530,6 +509,7 @@ impl Desk {
         let nodes = nodes_of(plugin, page, values.keys(), &buttons);
         let all_paths: BTreeSet<_> = values.keys().cloned().collect();
         let can_propose = self.state().can_propose;
+        let newer = self.words(&Message::new("closed.newer-one"));
         self.rights(&nodes, is_for, |rights| {
             let node = |verb: Verb, path: Option<&str>| verb.node(plugin, page, path);
             let has = |verb: Verb, path: Option<&str>| rights.grants(&node(verb, path), &at, of);
@@ -622,7 +602,7 @@ impl Desk {
                 button.closed = button.closed_by(!info.needs_to_change.is_empty(), missing);
             }
             let presses = presses_of(&typed, &buttons, &reach);
-            let description = drawn(raw, &all_paths, &fields, &buttons);
+            let description = drawn(raw, &all_paths, &fields, &buttons, &newer);
             let mark = mark(&settings.marks, &name, info.mark.clone().known());
             let has_power = mark == Mark::Power;
             let open = |proposes: bool| {
@@ -744,7 +724,7 @@ impl Desk {
         let of = of_place(info, place.object.as_deref());
         let view = self.view(&described, &place.page, &raw, of, For::Showing)?;
         let content = content.map_err(|no| {
-            if no.reason == Reason::NotFound {
+            if no.is(&Reason::NotFound) {
                 hidden()
             } else {
                 no
@@ -1197,8 +1177,8 @@ impl Desk {
         for path in typed.keys() {
             let field = view.fields.get(path).ok_or_else(hidden)?;
             if field.is_secret() {
-                let text = "What stands here is only sent once it is saved.";
-                return Err(Refused::new(Reason::NotAllowed, text));
+                let text = Message::new("page.only-saved");
+                return Err(Refusal::new(Reason::NotAllowed, text));
             }
         }
         let mut read = Read::new(&place.page, place.object.as_deref());
@@ -1211,8 +1191,8 @@ impl Desk {
             if !new.is_empty() {
                 if !described.said.can.iter().any(|can| can == panel::UNSAVED) {
                     // The present ones would look as if they went with what is not saved yet.
-                    let text = "This plugin cannot say it before the changes are saved.";
-                    return Err(Refused::new(Reason::NotUnderstood, text));
+                    let text = Message::new("page.not-unsaved");
+                    return Err(Refusal::new(Reason::NotUnderstood, text));
                 }
                 read.paths = Some(paths.iter().cloned().collect());
                 read.with = Some(new);
@@ -1237,8 +1217,8 @@ impl Desk {
                 self.shared
                     .server
                     .warn(&format!("{plugin} describes its pages wrongly: {wrong}"));
-                let text = format!("{plugin} describes its pages wrongly. The console says more.");
-                Refused::new("failed".into(), text)
+                let text = Message::new("plugin.wrong-pages").arg(&**plugin);
+                Refusal::new("failed".into(), text)
             })?;
         self.state()
             .plugins
@@ -1397,25 +1377,30 @@ fn unsaved(
         }
         let field = view.fields.get(&path).ok_or_else(hidden)?;
         let Some(block) = field.block.as_ref().filter(|_| !field.has_power()) else {
-            let text = "What stands here is only sent once it is saved.";
-            return Err(Refused::new(Reason::NotAllowed, text));
+            let text = Message::new("page.only-saved");
+            return Err(Refusal::new(Reason::NotAllowed, text));
         };
         let checked = match (&value, block.shape().and_then(|shape| shape.usable())) {
             (Data::Null, _) if block.is_optional() => Ok(()),
-            (_, None) => Err("This version does not know what it may be.".to_owned()),
-            _ => block.check(&value).map_err(|wrong| format!("{wrong}.")),
+            (_, None) => Err(Message::new("page.unknown-shape")),
+            _ => block
+                .check(&value)
+                .map_err(|wrong| sentence(wrong.message())),
         };
         if let Err(text) = checked {
-            wrong.push(At::new(0).path(&path).text(text));
+            wrong.push(Spot::new(0, Some(&path), text));
         }
         new.insert(path, value);
     }
     if wrong.is_empty() {
         return Ok(new);
     }
-    let first = wrong.iter().find_map(|at| at.text.clone());
-    let refused = Refused::new(Reason::Invalid, first.unwrap_or_default());
-    Err(refused.at_places(wrong))
+    Err(Refusal::of_places(Reason::Invalid, wrong))
+}
+
+/// What is wrong with a value, as a sentence of its own.
+pub fn sentence(wrong: Message) -> Message {
+    Message::join([wrong, ".".into()])
 }
 
 /// The first right somebody lacks to click on something. `lacks` says it for one of them.
@@ -1459,8 +1444,8 @@ fn sieve(path: &str, value: &Data) -> Answer<Where> {
         Ok(between)
     } else {
         // Whoever leaves out what is not understood shows rows nobody has asked for.
-        let text = "This server does not know this filter.";
-        Err(Refused::new(Reason::NotUnderstood, text))
+        let text = Message::new("page.unknown-filter");
+        Err(Refusal::new(Reason::NotUnderstood, text))
     }
 }
 
@@ -1486,8 +1471,12 @@ trait NotRefused {
 
 impl NotRefused for sdk::Result<Data> {
     fn filter_refused(self) -> Answer {
-        let answer =
-            self.map_err(|error| Refused::new(Reason::Other(String::new()), error.to_string()))?;
+        let answer = self.map_err(|error| {
+            Refusal::new(
+                Reason::Other(String::new()),
+                Message::text(error.to_string()),
+            )
+        })?;
         if answer.field("refused").is_some() {
             Err(hidden())
         } else {

@@ -13,7 +13,7 @@ use soulkit_api::panel;
 use soulkit_api::sdk::calls::{Data, PluginApi, apis};
 use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{
-    self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, info, server, translations, warn,
+    self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, info, server, warn,
 };
 use soulkit_server::texts::Texts;
 use soulkit_server::who;
@@ -289,6 +289,10 @@ impl Server for Live {
         who::name(player)
     }
 
+    fn locale(&self, player: u128) -> Option<String> {
+        Player::new(Uuid::from_u128(player)).locale().ok().flatten()
+    }
+
     fn name(&self) -> String {
         let motd = server::motd()
             .map(|motd| written(motd.as_str()))
@@ -299,13 +303,11 @@ impl Server for Live {
 
     fn words(&self, message: &Message, language: Option<&str>) -> String {
         let language = language.and_then(|tag| language::name(&tag.replace('-', "_")));
-        let Some(language) = language else {
-            return self.texts.plain(message);
-        };
-        // The server takes English for what the language lacks.
-        let pattern =
-            |key: &str| translations::pattern(&format!("soulpanel.{key}"), &language).ok();
-        message.render(&pattern)
+        let is_other = |name: &String| name != "en" && !name.starts_with("en_");
+        match language.filter(is_other) {
+            Some(language) => self.texts.spoken_in(message, &language),
+            None => self.texts.plain(message),
+        }
     }
 
     fn tell(&self, whom: Sender, lines: Vec<Message>) {

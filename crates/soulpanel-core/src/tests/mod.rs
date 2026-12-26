@@ -11,6 +11,7 @@ mod session;
 mod sheet;
 mod shop;
 mod undo;
+mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -131,6 +132,13 @@ impl Scene {
     fn told(&self) -> String {
         let told = std::mem::take(&mut *self.town.told.lock().unwrap());
         format!("{told:?}")
+    }
+
+    /// The same as somebody reads it who plays in English.
+    fn told_in_english(&self) -> String {
+        let told = std::mem::take(&mut *self.town.told.lock().unwrap());
+        let lines = told.iter().map(|line| self.shared.server.words(line, None));
+        lines.collect::<Vec<_>>().join("\n")
     }
 
     /// Everything that is on the disk now.

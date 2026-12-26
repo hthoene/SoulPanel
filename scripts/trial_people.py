@@ -306,12 +306,9 @@ class People(Safety):
         self.warden("forget", "Mia soulpanel.edit.shop.settings.price")
         mia.leave()
         self.server.wait_for("Mia lost connection", 10)
-        # The line comes a moment before the server has let go of her.
-        for _ in range(20):
-            answer = page.saves(change("Fair", page.values()["name"]["version"], "name"))
-            if answer.get("refused") == "offline" or "saved" in str(answer):
-                break
-            time.sleep(0.1)
+        # The line comes a moment before the server has let go of her, and until then she counts.
+        self.server.expect("the inviter is out of the game", "list", r"players online(?!.*Mia)")
+        answer = page.saves(change("Fair", page.values()["name"]["version"], "name"))
         self.check("nothing while the inviter is away", answer.get("refused") == "offline" and "Mia" in answer["text"], answer)
         self.mia = mia = self.joins("Mia")
         self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "A browser on another system")

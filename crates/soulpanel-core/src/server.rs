@@ -76,6 +76,9 @@ pub trait Server: fmt::Debug + Send + Sync {
     /// The name of a player, if the server knows it.
     fn player_name(&self, player: u128) -> Option<String>;
 
+    /// The language a player who is in the game has set there.
+    fn locale(&self, player: u128) -> Option<String>;
+
     /// The name of this server, for the title of the page.
     fn name(&self) -> String;
 

@@ -8,19 +8,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulkit::command::Sender;
+use soulkit::message::Message;
 use soulkit_api::panel::{Asked, Asks, Person};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Reason, Refused, Value as _};
 
 use crate::Shared;
-use crate::data::{
-    Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sent, sum, text,
-};
+use crate::data::{Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sum, text};
 use crate::files::{Files, Way as Going};
 use crate::guests::Invited;
 use crate::limit::Bucket;
 use crate::pages::{Described, OTHERS};
+use crate::refusal::{self, Refusal};
 use crate::rights::{For, Grant, INVITE, Known, Of, Rights, Verb, page_name, way};
 use crate::roles::{ADMIN, Role, Roles};
 use crate::save::Saves;
@@ -65,10 +65,10 @@ impl Owner {
     }
 
     /// Their name with whoever has invited them, for the game.
-    pub fn full_name(&self) -> String {
+    pub fn full_name(&self) -> Message {
         match self.inviter() {
-            Some(by) => format!("{} (guest of {by})", self.shown()),
-            None => self.name.clone(),
+            Some(by) => Message::new("guest.of").arg(self.shown()).arg(by),
+            None => Message::text(self.name.clone()),
         }
     }
 
@@ -248,13 +248,26 @@ impl Desk {
     /// Refuses whatever comes after the end of the session.
     pub(crate) fn is_open(&self) -> Answer<()> {
         if self.is_closed.load(Ordering::Acquire) {
-            Err(Refused::new(
-                "over".into(),
-                "The session is over. Nothing was changed.",
-            ))
+            Err(Refusal::new("over".into(), Message::new("page.over")))
         } else {
             Ok(())
         }
+    }
+
+    /// A message in the language of the page. The one place that knows it.
+    pub(crate) fn words(&self, message: &Message) -> String {
+        let language = self.state().language.clone();
+        self.shared.server.words(message, language.as_deref())
+    }
+
+    /// A refusal as this page reads it.
+    pub(crate) fn told(&self, refusal: &Refusal) -> Refused {
+        refusal.told(&|message| self.words(message))
+    }
+
+    /// An answer or a refusal as it goes to the browser.
+    pub fn sent(&self, answer: Answer) -> Data {
+        refusal::sent(answer, &|message| self.words(message))
     }
 
     /// How the browser calls itself.
@@ -425,10 +438,7 @@ impl Desk {
         state
             .known
             .take(&asked, standing, level, is_for, inviter, away)
-            .map_err(|unsure| {
-                let text = server.words(&unsure.message(inviter), state.language.as_deref());
-                Refused::new(Reason::Offline, text)
-            })?;
+            .map_err(|unsure| Refusal::new(Reason::Offline, unsure.message(inviter)))?;
         Ok(then(&Rights::new(Some(&state.known), roles, guest)))
     }
 
@@ -484,19 +494,19 @@ impl Desk {
     }
 
     /// By what they are here, in a word or two.
-    pub(crate) fn role(&self) -> String {
+    pub(crate) fn role(&self) -> Message {
         if let Some(guest) = &self.owner.guest {
-            return guest.role.clone();
+            return Message::text(guest.role.clone());
         }
         if self.owner.player().is_none() {
-            return "Console".to_owned();
+            return Message::new("role.console");
         }
         let state = self.state();
         let held = state.known.roles(&self.roles);
         match &held[..] {
-            [] => "Player".to_owned(),
-            all if all.contains(&ADMIN) => "Operator".to_owned(),
-            all => all.join(", "),
+            [] => Message::new("role.player"),
+            all if all.contains(&ADMIN) => Message::new("role.operator"),
+            all => Message::text(all.join(", ")),
         }
     }
 
@@ -534,17 +544,17 @@ impl Desk {
             Ok(answer) if answer.field("refused").is_none() => Ok(answer),
             Ok(refused) => Err(crate::save::refusal(&refused)),
             Err(error) => match error.code() {
-                sdk::ErrorCode::NotFound | sdk::ErrorCode::Disabled => Err(Refused::new(
+                sdk::ErrorCode::NotFound | sdk::ErrorCode::Disabled => Err(Refusal::new(
                     Reason::Off,
-                    format!("{plugin} is switched off or does not offer this."),
+                    Message::new("plugin.off").arg(plugin),
                 )),
                 sdk::ErrorCode::Unclear | sdk::ErrorCode::Busy => Err(no_answer(plugin)),
                 _ => {
                     self.shared
                         .server
                         .warn(&format!("{plugin} cannot answer the panel: {error}"));
-                    let text = format!("{plugin} has made a mistake. The console says more.");
-                    Err(Refused::new("failed".into(), text))
+                    let text = Message::new("plugin.mistake").arg(plugin);
+                    Err(Refusal::new("failed".into(), text))
                 }
             },
         }
@@ -559,7 +569,7 @@ impl Desk {
     /// which the session takes. Waits for plugins.
     pub fn answer(&self, question: &Data) -> Data {
         let until = Instant::now() + READING;
-        sent(match text(question, "ask").unwrap_or_default() {
+        self.sent(match text(question, "ask").unwrap_or_default() {
             "start" => self.start(Instant::now() + DESCRIBING),
             "page" => Place::read(question).and_then(|place| self.page(&place, question, until)),
             "list" => Place::read(question).and_then(|place| self.list(&place, question, until)),
@@ -582,9 +592,9 @@ impl Desk {
             "proposals" => self.proposals(),
             "proposal" => self.proposal(question, until),
             // A newer site has asked although we have not named the ability.
-            _ => Err(Refused::new(
+            _ => Err(Refusal::new(
                 Reason::NotUnderstood,
-                "SoulPanel on this server is older than this page and does not know this.",
+                Message::new("page.older"),
             )),
         })
     }
@@ -603,7 +613,7 @@ impl Desk {
             self.shared
                 .server
                 .warn(&format!("secret.key cannot be used: {error}"));
-            Refused::new("failed".into(), "The console says more.")
+            Refusal::new("failed".into(), Message::new("page.console"))
         })?;
         let mut who = self
             .owner
@@ -676,7 +686,7 @@ impl Desk {
                 values.push(("news", "changed".into()));
                 (seen, values)
             }
-            Err(refused) if refused.reason == Reason::NotFound && place.object.is_some() => {
+            Err(refused) if refused.is(&Reason::NotFound) && place.object.is_some() => {
                 (String::new(), vec![("news", "gone".into())])
             }
             // The next question gets the truth.
