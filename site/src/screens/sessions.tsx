@@ -84,7 +84,7 @@ function Session({ one, onEnd }: { readonly one: Fields; readonly onEnd: () => v
               (by === undefined ? t('Guest') : t('Guest of {name}', { name: by })),
             kind === 'console' && t('From the console'),
             browserOf(one),
-            t('since {when}', { when: ago(number(one, 'since') ?? 0) }),
+            t('opened {when}', { when: ago(number(one, 'since') ?? 0) }),
             !flag(one, 'here') && text(one, 'browser') !== undefined && t('not connected just now'),
           ]
             .filter(Boolean)

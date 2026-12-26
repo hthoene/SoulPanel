@@ -696,7 +696,7 @@
   "This one": "Diese hier",
   "Guest": "Gast",
   "From the console": "Von der Konsole",
-  "since {when}": "seit {when}",
+  "opened {when}": "geöffnet {when}",
   "not connected just now": "gerade nicht verbunden",
   "End the session of {name}, {browser}": "Sitzung von {name} beenden, {browser}",
   "End …": "Beenden …",
