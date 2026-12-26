@@ -3,18 +3,21 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulkit_api::panel::{
-    Apply, Asked, At, Change, Changed, Check, Checked, End, List, Mark, Order, Outcome, Owner,
-    PageAsk, Press, Pressed, Progress, Read, Row, Rows, Stamped, State, Values, Would,
+    Apply, Asked, At, Block, Change, Changed, Check, Checked, End, List, Mark, Order, Outcome,
+    Owner, PageAsk, Press, Pressed, Progress, Read, Row, Rows, Stamped, State, Values, Would,
     not_understood,
 };
-use soulkit_api::sdk::calls::{Data, FromData};
+use soulkit_api::sdk::calls::{Data, FromData, PluginKind};
 use soulkit_api::sdk::{Error, ErrorCode, Result as SdkResult};
 use soulkit_api::{Reason, Refused, Value as _, Version};
+use soulkit_server::panel::Files;
 
+use crate::files;
 use crate::pages::{ANIMALS, COUNT, PASSWORD, SELL, SETTINGS, SUGGEST, WRITING, description, page};
 
 /// So many answers are kept for whoever asks what became of a request.
@@ -26,17 +29,19 @@ const COUNTING: Duration = Duration::from_secs(10);
 /// Values with the number of the change that made them.
 type Held = BTreeMap<String, (Data, u64)>;
 
+/// What there is.
 #[derive(Clone, Default)]
-struct Stock {
+pub struct Stock {
     /// The number of the last change.
-    count: u64,
+    pub count: u64,
     settings: Held,
-    animals: BTreeMap<String, Held>,
+    pub animals: BTreeMap<String, Held>,
 }
 
+/// Everything under the lock.
 #[derive(Default)]
-struct Inner {
-    state: Stock,
+pub struct Inner {
+    pub state: Stock,
     /// What was answered to each request, and the number of its change.
     answers: BTreeMap<String, (Data, u64)>,
     /// When the eggs were begun to be counted, by request; nothing if it was stopped.
@@ -60,10 +65,19 @@ impl Inner {
     }
 }
 
+/// What the buttons for files need as well.
+pub struct Shared {
+    pub inner: Mutex<Inner>,
+    /// Is called after each change.
+    pub changed: Mutex<Box<dyn Fn() + Send>>,
+}
+
 /// A shop with some animals.
 pub struct Shop {
-    inner: Mutex<Inner>,
-    changed: Mutex<Box<dyn Fn() + Send>>,
+    shared: Arc<Shared>,
+    files: Files,
+    /// The blocks for them.
+    blocks: Vec<Block>,
 }
 
 impl fmt::Debug for Shop {
@@ -72,7 +86,8 @@ impl fmt::Debug for Shop {
     }
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+/// What is behind a lock.
+pub fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -108,7 +123,7 @@ fn all(held: &Held, paths: Option<&[String]>) -> Result<BTreeMap<String, Stamped
 }
 
 /// Whether a value can be this. The place in the request is for the refusal.
-fn check(on: &str, path: &str, value: &Data, index: usize) -> Result<(), Refused> {
+pub fn check(on: &str, path: &str, value: &Data, index: usize) -> Result<(), Refused> {
     let at = At::new(index).path(path);
     let fields = page(on).map(|page| page.values()).unwrap_or_default();
     let block = fields
@@ -316,29 +331,42 @@ impl Stock {
 
 impl Shop {
     /// As it is at the first start.
-    pub fn new() -> Self {
-        Self::of(Inner {
+    /// `folder`: where files lie on their way, if that is not the folder of the plugin.
+    pub fn new(folder: Option<PathBuf>) -> Self {
+        let inner = Inner {
             state: Stock::new(),
             written: 1,
             ..Inner::default()
-        })
+        };
+        Self::of(inner, folder)
     }
 
-    fn of(inner: Inner) -> Self {
-        Self {
+    fn of(inner: Inner, folder: Option<PathBuf>) -> Self {
+        let shared = Arc::new(Shared {
             inner: Mutex::new(inner),
             changed: Mutex::new(Box::new(|| {})),
+        });
+        let (files, blocks) = files::buttons(&shared, folder);
+        Self {
+            shared,
+            files,
+            blocks,
         }
+    }
+
+    /// Deletes files a crash has left behind.
+    pub fn clean(&self) {
+        self.files.clean();
     }
 
     /// Calls this after each change, which then has to be written.
     pub fn when_changed(&self, call: impl Fn() + Send + 'static) {
-        *locked(&self.changed) = Box::new(call);
+        *locked(&self.shared.changed) = Box::new(call);
     }
 
     /// How long writing takes, as the settings say.
     pub fn writing_seconds(&self) -> u64 {
-        let inner = locked(&self.inner);
+        let inner = locked(&self.shared.inner);
         match inner.state.settings.get(WRITING) {
             Some((Data::Int(seconds), _)) => u64::try_from(*seconds).unwrap_or(0),
             _ => 0,
@@ -347,7 +375,7 @@ impl Shop {
 
     /// Everything, and the number of its last change for [`is_written`](Self::is_written).
     pub fn to_file(&self) -> (Vec<u8>, u64) {
-        let inner = locked(&self.inner);
+        let inner = locked(&self.shared.inner);
         let pair = |(name, (value, count)): (&String, &(Data, u64))| {
             let count = i64::try_from(*count).unwrap_or(i64::MAX);
             (
@@ -374,7 +402,7 @@ impl Shop {
     }
 
     /// Reads what [`to_file`](Self::to_file) has made.
-    pub fn from_file(file: &Data) -> SdkResult<Self> {
+    pub fn from_file(file: &Data, folder: Option<PathBuf>) -> SdkResult<Self> {
         fn number(data: &Data) -> SdkResult<u64> {
             let wrong = |_| Error::new(ErrorCode::Other, "a number in the file is wrong");
             u64::try_from(i64::from_data(data)?).map_err(wrong)
@@ -398,7 +426,7 @@ impl Shop {
         let count = number(part("count"))?;
         let animals = fields(part("animals"))?.iter();
         let animals = animals.map(|(name, one)| Ok((name.clone(), held(one)?)));
-        Ok(Self::of(Inner {
+        let inner = Inner {
             state: Stock {
                 count,
                 settings: held(part("settings"))?,
@@ -408,24 +436,25 @@ impl Shop {
             written: count,
             why: None,
             ..Inner::default()
-        }))
+        };
+        Ok(Self::of(inner, folder))
     }
 
     /// Everything up to this change is on the disk.
     pub fn is_written(&self, count: u64) {
-        let mut inner = locked(&self.inner);
+        let mut inner = locked(&self.shared.inner);
         inner.written = inner.written.max(count);
         inner.why = None;
     }
 
     /// What was changed cannot be written for now.
     pub fn is_not_written(&self, why: &impl fmt::Display) {
-        locked(&self.inner).why = Some(format!("Its file cannot be written: {why}."));
+        locked(&self.shared.inner).why = Some(format!("Its file cannot be written: {why}."));
     }
 
     /// Somebody types a setting in the game. Whether it can be that.
     pub fn set_by_hand(&self, path: &str, value: &str) -> bool {
-        let mut inner = locked(&self.inner);
+        let mut inner = locked(&self.shared.inner);
         let value = match (value, value.parse()) {
             ("true" | "false", _) => Data::Bool(value == "true"),
             (_, Ok(number)) => Data::Int(number),
@@ -441,7 +470,7 @@ impl Shop {
     }
 
     fn apply(&self, apply: Apply) -> Result<Data, Refused> {
-        let mut inner = locked(&self.inner);
+        let mut inner = locked(&self.shared.inner);
         // The same request again: it has happened already.
         if let Some((answer, _)) = inner.answers.get(&apply.id) {
             return Ok(answer.clone());
@@ -452,15 +481,25 @@ impl Shop {
         let answer = Outcome::done(done, false).into_data();
         inner.keep(apply.id, &answer, count);
         drop(inner);
-        locked(&self.changed)();
+        locked(&self.shared.changed)();
         Ok(answer)
     }
 
     /// Does what a button says. Only selling would do harm if it were done twice.
-    fn press(&self, press: Press) -> Result<Data, Refused> {
-        let mut inner = locked(&self.inner);
+    fn press(&self, press: Press, caller: &str) -> Result<Data, Refused> {
+        let mut inner = locked(&self.shared.inner);
         if let Some((answer, _)) = inner.answers.get(&press.id) {
             return Ok(answer.clone());
+        }
+        if press.file.is_some() {
+            drop(inner);
+            // It is used up by this, so nobody does it twice.
+            let done = self.files.press(&press, caller)?;
+            let answer = Outcome::done(done, false).into_data();
+            let mut inner = locked(&self.shared.inner);
+            let count = inner.state.count;
+            inner.keep(press.id, &answer, count);
+            return Ok(answer);
         }
         let done = match (&*press.page, &*press.button) {
             (SETTINGS, SUGGEST) => {
@@ -492,7 +531,7 @@ impl Shop {
     }
 
     fn order(&self, order: &Order) -> Result<Progress, Refused> {
-        let mut inner = locked(&self.inner);
+        let mut inner = locked(&self.shared.inner);
         if let Some(since) = inner.counts.get_mut(&order.id) {
             let share = since.map(|since| since.elapsed().as_secs_f64() / COUNTING.as_secs_f64());
             return Ok(match share {
@@ -526,18 +565,35 @@ impl Shop {
         })
     }
 
-    fn answered(&self, function: &str, request: &Data) -> Result<Data, Refused> {
+    /// Answers a function of the pages for this plugin.
+    pub fn answer_to(
+        &self,
+        (caller, kind): (&str, PluginKind),
+        function: &str,
+        request: &Data,
+    ) -> Data {
+        let answered = match function {
+            "import" => self.files.import(request, caller, kind),
+            "export" => self.files.export(request, caller, kind),
+            _ => self.answered(function, request, caller),
+        };
+        answered.unwrap_or_else(soulkit_api::panel::refused)
+    }
+
+    fn answered(&self, function: &str, request: &Data, caller: &str) -> Result<Data, Refused> {
         Ok(match function {
             "describe" => description().into_data(),
             "page" => {
                 let (_, PageAsk { page: name }) = Asked::read(request)?;
-                page(&name)
-                    .ok_or_else(|| Refused::not_found("page"))?
-                    .into_data()
+                let mut page = page(&name).ok_or_else(|| Refused::not_found("page"))?;
+                if name == ANIMALS {
+                    page.blocks.extend(self.blocks.clone());
+                }
+                page.into_data()
             }
             "read" => {
                 let (_, read): (_, Read) = Asked::read(request)?;
-                let inner = locked(&self.inner);
+                let inner = locked(&self.shared.inner);
                 let held = inner.state.held(&read.page, read.object.as_deref())?;
                 let mut values = Values::new(all(held, read.paths.as_deref())?);
                 values.version = read.object.is_some().then(|| whole(held));
@@ -559,18 +615,18 @@ impl Shop {
             }
             "list" => {
                 let (_, list) = Asked::read(request)?;
-                locked(&self.inner).state.list(&list)?.into_data()
+                locked(&self.shared.inner).state.list(&list)?.into_data()
             }
             "check" => {
                 let (_, Check { changes }) = Asked::read(request)?;
-                locked(&self.inner).state.after(&changes)?;
+                locked(&self.shared.inner).state.after(&changes)?;
                 let would = changes
                     .into_iter()
                     .map(|one| Would::new(one.page, one.object));
                 Checked::Fine(would.collect()).into_data()
             }
             "apply" => self.apply(Asked::read(request)?.1)?,
-            "do" => self.press(Asked::read(request)?.1)?,
+            "do" => self.press(Asked::read(request)?.1, caller)?,
             "order" => self.order(&Asked::read(request)?.1)?.into_data(),
             _ => return Err(Refused::not_found("function")),
         })
@@ -579,8 +635,7 @@ impl Shop {
 
 impl Owner for Shop {
     fn answer(&self, function: &str, request: &Data) -> Data {
-        let answered = self.answered(function, request);
-        answered.unwrap_or_else(soulkit_api::panel::refused)
+        self.answer_to(("panel", PluginKind::Native), function, request)
     }
 
     fn has(&self, function: &str) -> bool {
@@ -596,10 +651,12 @@ mod tests {
 
     #[test]
     fn a_panel_finds_nothing_wrong() {
-        let shop = Shop::new();
+        let folder = std::env::temp_dir().join(format!("shop-files-{}", std::process::id()));
+        let shop = Shop::new(Some(folder.clone()));
         let save = || {
             let (file, count) = shop.to_file();
-            let again = Shop::from_file(&Data::decode(&file).unwrap()).unwrap();
+            let again =
+                Shop::from_file(&Data::decode(&file).unwrap(), Some(folder.clone())).unwrap();
             assert_eq!(again.to_file(), (file, count));
             shop.is_written(count);
         };
@@ -609,5 +666,8 @@ mod tests {
             .by_hand(SETTINGS, None, "price", by_hand)
             .run();
         assert_eq!((tried.pages, tried.objects, tried.secrets), (2, 1, 1));
+        drop(shop);
+        // Of files nothing is left, not even an empty folder.
+        assert!(!folder.exists());
     }
 }

@@ -273,3 +273,22 @@ fn the_log_shows_only_what_the_session_reaches() {
     scene.town.denied.lock().unwrap().insert(denied);
     assert_eq!(count(Scope::default()), 1);
 }
+
+#[test]
+fn rows_with_people_bring_their_names() {
+    let scene = Scene::new("rows-names", &[("shop", Way::Fine)]);
+    let mia = "00000000-0000-0000-0000-000000000007";
+    let mut shops = scene.town.shops();
+    let shop = shops.get_mut("shop").unwrap();
+    shop.has_keepers = true;
+    shop.put(
+        "animals",
+        "leo",
+        &[("keepers", vec![Data::from(mia)].into())],
+    );
+    drop(shops);
+    let table = data!({ "ask": "page", "plugin": "shop", "page": "animals" });
+    let answer = scene.ask(&table);
+    let names = at(&answer, "rows/all/names");
+    assert_eq!(at(names, mia), &"Mia".into(), "{answer:?}");
+}

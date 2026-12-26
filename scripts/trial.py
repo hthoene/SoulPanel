@@ -112,9 +112,18 @@ class Player(Program):
 
     def __init__(self, server, name):
         super().__init__(PLAYER, str(server.port), name)
-        self.name = name
+        self.name, self.typed, self.since = name, 0, time.monotonic()
         if not self.wait_for(lambda line: line == "ready"):
             sys.exit(f"{name} does not get into the game: {self.lines}")
+
+    def say(self, line):
+        """Slower if it has to: the server sends away who types more than ten commands at once, and
+        forgets one in a second."""
+        now = time.monotonic()
+        self.typed, self.since = max(0, self.typed - (now - self.since)) + 1, now
+        if self.typed > 8:
+            time.sleep(self.typed - 8)
+        return super().say(line)
 
     def hears(self, pattern, start=0, seconds=SECONDS):
         def find(line):

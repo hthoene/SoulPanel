@@ -20,7 +20,7 @@ use crate::data::{
 };
 use crate::desk::{Desk, Owner};
 use crate::disk::{Item, NotKept, Proposal};
-use crate::pages::of_place;
+use crate::pages::{MOST_NAMES, of_place};
 use crate::record;
 use crate::rights::{For, Grant, Verb};
 
@@ -570,6 +570,7 @@ impl Desk {
         };
         all.push(("mark", mark.into_data()));
         let mut lacks = None;
+        let mut most_names = MOST_NAMES;
         match (&item.value, &*item.verb) {
             (Some(Value::Object(made)), "make") => {
                 let mut titles = BTreeMap::new();
@@ -587,6 +588,18 @@ impl Desk {
                     );
                     kept.insert(path.clone(), value.clone());
                 }
+                let names = kept.iter().filter_map(|(path, value)| {
+                    let shape = view.as_ref()?.fields.get(path)?.block.as_ref()?.shape();
+                    self.names_in(shape, [&from_json(value)].into_iter(), &mut most_names)
+                });
+                let names = names.filter_map(|names| match names {
+                    Data::Fields(names) => Some(names),
+                    _ => None,
+                });
+                let names: BTreeMap<_, _> = names.flatten().collect();
+                if !names.is_empty() {
+                    all.push(("names", Data::Fields(names)));
+                }
                 all.push(("value", from_json(&Value::Object(kept))));
                 all.push(("titles", Data::Fields(titles)));
             }
@@ -597,6 +610,12 @@ impl Desk {
         if is_seen {
             let block = field.and_then(|field| field.block.as_ref());
             let shape = block.and_then(Block::shape);
+            let kept = [&item.value, &item.was].into_iter().flatten();
+            let kept: Vec<_> = kept.map(from_json).collect();
+            let present = now.and_then(|now| now.value.as_ref());
+            let people = kept.iter().chain(present);
+            let names = self.names_in(shape.clone(), people, &mut most_names);
+            all.extend(names.map(|names| ("names", names)));
             all.extend(shape.map(|shape| ("shape", shape.into_data())));
             all.extend(now.and_then(|now| Some(("now", now.value.clone()?))));
             let version = if item.verb == "remove" {

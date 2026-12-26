@@ -12,8 +12,20 @@ use crate::pages::{Closed, Field, View};
 use crate::rights::Verb;
 use crate::settings::{Marks, fits};
 
-/// The rights that decide about a button.
-pub const OF_BUTTONS: [Verb; 2] = [Verb::Do, Verb::Power];
+/// The rights that decide about something that is done with a click: the first always, the others by
+/// its mark.
+fn rights_of(kind: Option<&str>) -> &'static [Verb] {
+    match kind {
+        Some(IMPORT) => &[Verb::Import, Verb::Power],
+        // What is in the file is seen by whoever has it.
+        Some(EXPORT) => &[Verb::Export, Verb::Power, Verb::Private],
+        _ => &[Verb::Do, Verb::Power],
+    }
+}
+
+const IMPORT: &str = "import";
+const EXPORT: &str = "export";
+
 /// The verbs that can be allowed for a single value.
 pub const OF_VALUES: [Verb; 6] = [
     Verb::See,
@@ -43,9 +55,17 @@ pub fn each_value(from: &Data, see: &mut impl FnMut(&str, &Data)) {
     }
 }
 
-/// Whether a block does something, after fields in it are filled in.
+/// Whether a block does something, after fields in it are filled in, or takes or gives a file.
 pub fn is_button(from: &Data) -> bool {
-    matches!(text(from, "kind"), Some("button" | "steps"))
+    matches!(
+        text(from, "kind"),
+        Some("button" | "steps" | IMPORT | EXPORT)
+    )
+}
+
+/// The rights that decide about a block that does something.
+pub fn rights_of_button(from: &Data) -> &'static [Verb] {
+    rights_of(text(from, "kind"))
 }
 
 /// Looks at every block of a description that does something, by its id.
@@ -73,6 +93,24 @@ pub struct Button {
 }
 
 impl Button {
+    /// The rights it needs.
+    pub fn needs(&self) -> impl Iterator<Item = Verb> + use<> {
+        let mark = self.mark.clone();
+        let all = rights_of(Some(self.block.kind())).iter().copied();
+        all.filter(move |verb| match verb {
+            Verb::Power => rank(&mark) == rank(&Mark::Power),
+            Verb::Private => mark == Mark::Private,
+            _ => true,
+        })
+    }
+
+    /// It gives at least this much power, too.
+    pub fn raise(&mut self, mark: &Mark) {
+        if rank(mark) > rank(&self.mark) {
+            self.mark = mark.clone();
+        }
+    }
+
     pub fn closed_by(&self, is_newer: bool, missing: Option<String>) -> Option<Closed> {
         if self.mark == Mark::Locked {
             Some(Closed::Locked)
@@ -89,14 +127,15 @@ pub fn nodes_of<'a>(
     plugin: &str,
     page: &str,
     paths: impl Iterator<Item = &'a String>,
-    buttons: impl Iterator<Item = &'a String>,
+    buttons: &BTreeMap<String, Button>,
 ) -> BTreeSet<String> {
     let mut nodes: BTreeSet<_> = Verb::ALL.map(|verb| verb.node(plugin, page, None)).into();
     for path in paths {
         nodes.extend(OF_VALUES.map(|verb| verb.node(plugin, page, Some(path))));
     }
-    for id in buttons {
-        nodes.extend(OF_BUTTONS.map(|verb| verb.node(plugin, page, Some(id))));
+    for (id, button) in buttons {
+        let rights = rights_of(Some(button.block.kind())).iter();
+        nodes.extend(rights.map(|verb| verb.node(plugin, page, Some(id))));
     }
     nodes
 }
