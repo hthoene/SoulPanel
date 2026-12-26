@@ -187,7 +187,7 @@ settings! {
     /// Changes of people who may only propose them, or which nobody could agree to in time. They are
     /// in proposals/ until somebody decides.
     pub struct Proposals {
-        /// Proposals at the same time, 20 of one person at most.
+        /// Proposals at the same time, 20 of one person and their guests at most.
         most: u32 = 100 => Whole(1, 1000); mark(careful),
         /// Days one is kept.
         keep_days: u32 = 30 => Whole(1, 365); mark(careful),

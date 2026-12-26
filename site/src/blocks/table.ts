@@ -4,6 +4,7 @@ import { readItem } from '../read/page.ts';
 import { flag, given, map, maps, readNoun, shapeOf, text, texts } from '../read/parts.ts';
 import { t } from '../text.ts';
 import type { Fields } from '../wire/news.ts';
+import type { ButtonBlock } from './button.ts';
 import { blockKind, heavy } from './kind.ts';
 
 export type Column = {
@@ -34,6 +35,8 @@ export type TableBlock = Block & {
    * order of their own.
    */
   readonly order?: { readonly path: string; readonly within?: string };
+  /** Buttons for the objects somebody has selected. */
+  readonly chosen: readonly ButtonBlock[];
   /** What to do while there is nothing. */
   readonly empty?: string;
 };
@@ -46,7 +49,7 @@ function readOrder(from: Fields | undefined): TableBlock['order'] {
 
 const tableAs = (look: Look) =>
   blockKind<TableBlock>({
-    read: (raw, base) => ({
+    read: (raw, base, read) => ({
       ...base,
       look,
       sort: maps(raw, 'sort').flatMap((one) => {
@@ -69,6 +72,7 @@ const tableAs = (look: Look) =>
         ];
       }),
       filters: texts(raw, 'filters'),
+      chosen: read(raw, 'chosen').filter((item): item is ButtonBlock => item.kind === 'button'),
       ...given({ empty: text(raw, 'empty'), order: readOrder(map(raw, 'order')) }),
     }),
     apart: true,

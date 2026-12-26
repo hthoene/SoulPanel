@@ -1,5 +1,6 @@
 import type {
   Done,
+  Fate,
   Hit,
   LogEntry,
   Names,
@@ -227,16 +228,28 @@ export function readStep(from: Fields): SaveStep | null {
   return null;
 }
 
+const readEach = (from: Fields): readonly Fate[] =>
+  maps(from, 'objects').flatMap((one) => {
+    const object = text(one, 'object');
+    if (object === undefined) return [];
+    // Whatever else it is, a refusal is none that it was done.
+    const refused = at(one, 'refused') === undefined ? undefined : (text(one, 'refused') ?? '');
+    return [
+      { object, ...given({ refused, text: text(one, 'text'), version: text(one, 'version') }) },
+    ];
+  });
+
 /** An answer to a button, but for the blocks in it. */
 export function readDone(from: Fields): Exclude<Done, { kind: 'done' }> | Omit<DoneFor, 'items'> {
   const id = text(from, 'order');
-  if (id !== undefined) return { kind: 'work', id };
+  if (id !== undefined) return { kind: 'work', id, each: readEach(from) };
   if (text(from, 'ask') !== undefined) return { kind: 'ask', text: text(from, 'text') ?? '' };
   const done = map(from, 'done') ?? {};
   const link = map(done, 'link');
   return {
     kind: 'done',
     values: map(done, 'values') ?? {},
+    each: readEach(done),
     ...given({
       text: text(done, 'text'),
       link: link && { ...readPlace(link), ...given({ path: text(link, 'block') }) },
@@ -255,6 +268,8 @@ export const readWork = (from: Fields): readonly Work[] =>
     const place = readPlace(one);
     const end = text(one, 'end');
     const share = number(one, 'share');
+    const answer = map(one, 'answer') ?? {};
+    const done = map(answer, 'done');
     const over: Work['end'] =
       end === undefined ? undefined : (ENDS.find((known) => known === end) ?? 'other');
     return [
@@ -263,6 +278,7 @@ export const readWork = (from: Fields): readonly Work[] =>
         plugin: place.plugin,
         title: text(one, 'title') ?? '',
         canStop: flag(one, 'cancel'),
+        each: done ? readEach(done) : [],
         ...(place.page && { place }),
         ...given({
           by: text(one, 'by'),
@@ -270,6 +286,7 @@ export const readWork = (from: Fields): readonly Work[] =>
           share: share === undefined ? undefined : Math.min(Math.max(share, 0), 1),
           text: text(one, 'text'),
           end: over,
+          said: text(done ?? answer, 'text'),
         }),
       },
     ];

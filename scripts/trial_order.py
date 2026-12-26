@@ -230,6 +230,8 @@ class Order(Safety):
         self.fill()
         self.table()
         self.reload()
+        # The groups have their ids as titles until the names of the categories are there.
+        self.browser.order(until="[...document.querySelectorAll('.sp-group-row th')].some((one) => one.firstChild.textContent === 'Ores')")
 
     def moved(self, item, category, place):
         """Another plugin moves something."""
@@ -469,6 +471,11 @@ class Order(Safety):
         run = lambda command, pattern="is a region now|place now": self.expect(command, pattern)
         run("rg define inn -w world -b 0,60,0,9,70,9")
         run("rg define park -w world -b 100,60,100,120,70,120")
+
+        # Whoever owns one is a player and no number.
+        run("rg addowner inn Mia -w world", "Mia|owner")
+        browser.go("soulguard", "regions")
+        self.check("a table names the people in it", browser.shows("Mia", "document.querySelector('main table')"), browser.text())
 
         def info(name):
             start = guard.say(f"rg info {name} -w world")

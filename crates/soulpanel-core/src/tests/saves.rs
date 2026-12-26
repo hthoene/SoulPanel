@@ -334,6 +334,40 @@ fn a_plugin_can_want_a_yes_of_its_own() {
 }
 
 #[test]
+fn what_was_agreed_to_is_not_asked_again() {
+    // One yes is there, and a second question would wait for ever.
+    let scene = Scene::new("asked-once", &[("shop", Way::Asks)]);
+    scene.town.shops().get_mut("shop").unwrap().doubts = Some("The lion is loose.".to_owned());
+    let answering = reply(&scene, Said::Yes, || {});
+    let wanted =
+        |id: &str, value: i64, version| save(id, vec![set("shop", "price", value, version)]);
+    assert_eq!(results(&scene.save(&wanted("a", 20, "1"))), ["saved"]);
+    answering.join().unwrap();
+    assert_eq!(scene.told().matches("The lion is loose.").count(), 1);
+    // Another question is another matter.
+    scene.town.shops().get_mut("shop").unwrap().doubts = Some("The ape is loose.".to_owned());
+    let (first, shared) = (reply(&scene, Said::Yes, || {}), Arc::clone(&scene.shared));
+    let second = std::thread::spawn(move || {
+        first.join().unwrap();
+        loop {
+            if let [number] = shared.questions.of(MIA)[..]
+                && shared.questions.say(MIA, number, Said::Yes)
+            {
+                return;
+            }
+            std::thread::yield_now();
+        }
+    });
+    assert_eq!(results(&scene.save(&wanted("b", 30, "5"))), ["saved"]);
+    second.join().unwrap();
+    let told = scene.told();
+    assert!(
+        told.contains("The ape is loose.") && told.contains("The lion is loose."),
+        "{told}"
+    );
+}
+
+#[test]
 fn a_secret_is_nowhere_but_in_its_plugin() {
     let scene = Scene::new("save-secret", &[("shop", Way::Fine)]);
     let answering = reply(&scene, Said::Yes, || {});

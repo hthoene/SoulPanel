@@ -5,6 +5,7 @@ import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
 import { TableOfContents } from '@slop2gether/react/table-of-contents';
 import {
+  type ComponentProps,
   type ReactNode,
   Suspense,
   useEffect,
@@ -13,6 +14,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Shape } from '../blocks/shape.tsx';
+import { FieldRows, inRuns } from '../blocks/field-rows.tsx';
 import { Items } from '../blocks/item.tsx';
 import { anchorOf } from '../fields/use-field.ts';
 import { LockIcon } from '../parts/icons.tsx';
@@ -217,7 +219,7 @@ function Content({
   }
   const main = (
     <div className="sp-blocks">
-      <Items items={items} {...parts} />
+      <Blocks items={items} {...parts} />
     </div>
   );
   const sections = items.flatMap((item) =>
@@ -255,7 +257,7 @@ function Content({
         <div className="sp-columns">
           {main}
           <aside className="sp-blocks">
-            <Items items={aside} {...parts} />
+            <Blocks items={aside} {...parts} />
           </aside>
         </div>
       ) : sections.length > 2 || sections.some((one) => entryOf(one).items) ? (
@@ -271,6 +273,19 @@ function Content({
         main
       )}
     </>
+  );
+}
+
+/** Fields in no section stand together in a card without a title. */
+function Blocks({ items, ...parts }: ComponentProps<typeof Items>) {
+  return inRuns(items).map((run, index) =>
+    run[0] && isField(run[0]) ? (
+      <div key={index} className="s2g-card sp-section sp-untitled">
+        <FieldRows fields={run.filter(isField)} {...parts} />
+      </div>
+    ) : (
+      <Items key={index} items={run} {...parts} />
+    ),
   );
 }
 

@@ -5,7 +5,7 @@ import './catalog.css';
 import { Button } from '@slop2gether/react/button';
 import { SegmentedControl } from '@slop2gether/react/segmented-control';
 import { SidebarItem } from '@slop2gether/react/sidebar-item';
-import { Suspense, use, useMemo, useState, useSyncExternalStore } from 'react';
+import { Suspense, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Items } from '../../blocks/item.tsx';
 import { choose, learn, offered, Spoken } from '../../language.tsx';
@@ -102,26 +102,59 @@ function Shown({ state }: { readonly state: State }) {
         </Button>
       </header>
       <Suspense fallback={null}>
-        <Set key={tries} coming={coming} />
+        <Set key={tries} coming={coming} presses={state.presses} />
       </Suspense>
     </section>
   );
 }
 
-function Set({ coming }: { readonly coming: Promise<Stage> }) {
+/** Presses one button after the other, each as soon as it is there. */
+async function pressAll(stage: Element, names: readonly string[]) {
+  for (const name of names) {
+    for (let left = 100; left; left--) {
+      const all = stage.querySelectorAll<HTMLElement>(
+        'button:enabled:not([type=submit]), input[type=checkbox], dialog[open] [type=submit]',
+      );
+      const nameOfIt = (one: HTMLElement) => one.getAttribute('aria-label') ?? one.textContent;
+      // What stands in a dialog comes first, since nothing else can be pressed then.
+      const found = [...all].findLast((one) => nameOfIt(one) === name);
+      if (found) {
+        found.click();
+        break;
+      }
+      await new Promise((done) => setTimeout(done, 30));
+    }
+    await new Promise((done) => setTimeout(done, 30));
+  }
+  scrollTo(0, 0);
+}
+
+function Set({
+  coming,
+  presses,
+}: {
+  readonly coming: Promise<Stage>;
+  readonly presses: State['presses'];
+}) {
   const { panel, place } = use(coming);
+  const stand = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stand.current && presses) void pressAll(stand.current, presses);
+  }, [presses]);
   const page = panel.state.pages[keyOf(place)];
   if (page?.state !== 'ready') return <p>This example cannot be read.</p>;
   const { answer } = page;
   return (
     <PanelContext value={panel}>
-      <Items
-        items={answer.page.items}
-        can={answer.can}
-        place={place}
-        home={place}
-        where="Example"
-      />
+      <div ref={stand} className="catalog-stand">
+        <Items
+          items={answer.page.items}
+          can={answer.can}
+          place={place}
+          home={place}
+          where="Example"
+        />
+      </div>
     </PanelContext>
   );
 }

@@ -194,6 +194,11 @@ class Safety(Trial):
         values = {name: pair[0] for name, pair in everything["settings"].items()}
         return values | {"animals": sorted(everything["animals"])}
 
+    def animals(self):
+        """What is on the disk of each animal, as {name: {path: value}}."""
+        everything = decoded((self.plugins / "shop/shop.cbor").read_bytes())
+        return {name: {path: pair[0] for path, pair in held.items()} for name, held in everything["animals"].items()}
+
     def journal(self):
         files = sorted((self.plugins / "soulpanel/log").glob("*.jsonl"))
         lines = [line for file in files for line in file.read_text().splitlines()]
@@ -348,6 +353,8 @@ class Safety(Trial):
             there = link.split("#")[0]
             browser.order(see=f"location.host.startsWith('localhost') ? location.reload() : (location.href = '{there}')")
         self.check(f"{way}: also while the service restarts", browser.shows("zoo"))
+        # A page that was loading when the service went lacks a part, and the browser says so.
+        browser.complaints = [one for one in browser.complaints if "module" not in one]
         browser.change("shop", "settings", price=price + 1)
         self.check(f"{way}: goes on after a restart of the service", browser.saves("shop"))
 
@@ -665,7 +672,7 @@ class Safety(Trial):
         self.expect("soulshale plugins enable shop", "enabled")
         self.check("the save that is lost is closed", self.closes(20), self.is_open())
         self.server.expect("the log says that it is lost", "soulpanel log shop", "never came to the disk.*price = 34")
-        self.check("the file counts", browser.value("shop", "settings", "name") == "Korner shop", browser.text())
+        self.check("the file counts", browser.becomes("shop", "settings", "name", value="Korner shop"), browser.text())
         report("    the page says:", browser.text()[-400:])
 
         self.at_once()

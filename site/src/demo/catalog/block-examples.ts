@@ -198,6 +198,79 @@ export const blocks: readonly Example[] = [
     rows,
   },
   {
+    kind: 'table',
+    also: 'buttons for several',
+    use: 'A button of the plugin for all objects somebody has selected. It says of each what became of it.',
+    block: {
+      kind: 'table',
+      id: 'animals',
+      noun: { one: 'animal', many: 'animals' },
+      columns: [{ path: 'weight', title: 'Weight', shape: { kind: 'whole' }, unit: 'kg' }],
+      chosen: [
+        {
+          kind: 'button',
+          id: 'feed',
+          title: 'Feed',
+          help: 'Each gains a kilogram.',
+          mark: 'normal',
+        },
+        {
+          kind: 'button',
+          id: 'sell',
+          title: 'Sell',
+          help: 'They leave the zoo for good.',
+          mark: 'careful',
+          blocks: [numberField('price', 'Price of each', { unit: 'coins', size: 'short' })],
+        },
+        { kind: 'button', id: 'free', title: 'Set free', help: 'Opens their cages.' },
+      ],
+    },
+    rows: {
+      paths: ['weight'],
+      rows: [
+        ['max', 'Max the lion', [190], { version: '1' }],
+        ['eve', 'Eve', [34], { version: '1' }],
+        ['tom', 'Tom', [9000], { version: '1' }],
+        ['ida', 'Ida', [260], { version: '1' }],
+      ],
+      total: 4,
+      all: 4,
+    },
+    answer: {
+      done: {
+        text: '1 was fed.',
+        objects: [
+          { object: 'max', version: '2' },
+          { object: 'eve', refused: 'conflict', version: '3' },
+          { object: 'tom', refused: 'invalid', text: 'It cannot get any heavier.' },
+          { object: 'ida', refused: 'not-found' },
+        ],
+      },
+    },
+    work: {
+      orders: [
+        {
+          id: 'feeding',
+          plugin: 'zoo',
+          title: 'Feeding 4 animals',
+          share: 0.5,
+          text: '2 of 4 animals',
+          since: now - 5,
+          cancel: true,
+        },
+      ],
+    },
+  },
+  {
+    kind: 'facts',
+    also: 'follows from others',
+    use: 'Any block that shows something can follow from what is typed.',
+    block: { kind: 'facts', id: 'means', title: 'What this means', with: ['price'] },
+    beside: numberField('price', 'Price of an egg', { unit: 'coins' }),
+    value: { facts: [{ title: 'A dozen', value: 120, unit: 'coins' }] },
+    around: values({ price: 10 }),
+  },
+  {
     kind: 'master-detail',
     use: 'The same. On a wide screen the list stays beside the object that is open.',
     block: { kind: 'master-detail', id: 'all', noun, columns },

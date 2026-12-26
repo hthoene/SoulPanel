@@ -39,6 +39,15 @@ impl From<IpAddr> for Source {
     }
 }
 
+/// What limits are counted for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    Source(Source),
+    /// The first 48 bits of an address of IPv6: what one customer gets at most, with 65,536 times
+    /// what is a [`Source`].
+    Network(u64),
+}
+
 /// An address or a range of them, such as `203.0.113.0/24`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Network {
@@ -124,7 +133,7 @@ impl Record {
     }
 }
 
-/// What one address may do.
+/// What one address or network may do.
 #[derive(Debug, Clone, Copy)]
 struct Limits {
     connections: u64,
@@ -137,12 +146,13 @@ struct Limits {
 impl Limits {
     fn new(settings: &Settings, times: u64) -> Self {
         let hourly = |amount: u64| Rate::new(amount * times, HOUR, amount * times);
+        let day = settings.address_day_mb.saturating_mul(times);
         Self {
             connections: settings.address_connections * times,
             rooms: settings.address_rooms * times,
             opened: hourly(settings.address_new_rooms),
             mistakes: hourly(settings.address_mistakes),
-            day: (settings.address_day_mb * times) << 20,
+            day: day.saturating_mul(1 << 20),
         }
     }
 }
@@ -150,105 +160,150 @@ impl Limits {
 /// The records of all addresses.
 #[derive(Debug)]
 pub struct Addresses {
-    records: HashMap<Source, Record>,
-    usual: Limits,
-    more: Limits,
+    records: HashMap<Key, Record>,
+    /// Of an address, and of the network it lies in.
+    usual: (Limits, Limits),
+    more: (Limits, Limits),
     known: Vec<Network>,
+    has_networks: bool,
 }
 
 impl Addresses {
     /// Nobody was here yet.
     pub fn new(settings: &Settings) -> Self {
+        let networks = settings.network_times;
+        let limits = |times| {
+            let network = Limits::new(settings, times * networks);
+            (Limits::new(settings, times), network)
+        };
         Self {
             records: HashMap::new(),
-            usual: Limits::new(settings, 1),
-            more: Limits::new(settings, settings.more_times),
+            usual: limits(1),
+            more: limits(settings.more_times),
             known: settings.more_for.clone(),
+            has_networks: networks > 0,
         }
     }
 
-    fn at(&mut self, address: IpAddr, now: Instant) -> (&mut Record, &Limits) {
+    /// What the address counts for, each with its limits.
+    fn counts_for(&self, address: IpAddr) -> impl Iterator<Item = (Key, Limits)> + use<> {
+        let is_known = self.known.iter().any(|network| network.contains(address));
+        let (own, network) = if is_known { self.more } else { self.usual };
+        let keys = self.keys(address).into_iter();
+        keys.zip([own, network])
+            .filter_map(|(key, limits)| Some((key?, limits)))
+    }
+
+    /// The address itself, and the network it lies in if that is limited.
+    fn keys(&self, address: IpAddr) -> [Option<Key>; 2] {
         let source = Source::from(address);
-        if self.records.len() >= REMEMBERED && !self.records.contains_key(&source) {
+        let network = match source {
+            Source::V6(half) if self.has_networks => Some(Key::Network(half >> 16)),
+            _ => None,
+        };
+        [Some(Key::Source(source)), network]
+    }
+
+    fn at(&mut self, key: Key, now: Instant) -> &mut Record {
+        if self.records.len() >= REMEMBERED && !self.records.contains_key(&key) {
             self.records.retain(|_, r| r.is_used() || !r.is_rested(now));
             if self.records.len() >= REMEMBERED {
                 self.records.retain(|_, r| r.is_used());
             }
         }
-        let known = self.known.iter().any(|network| network.contains(address));
-        let limits = if known { &self.more } else { &self.usual };
-        let record = self
-            .records
-            .entry(source)
-            .or_insert_with(|| Record::new(now));
-        (record, limits)
+        self.records.entry(key).or_insert_with(|| Record::new(now))
+    }
+
+    /// Whether everything the address counts for allows it.
+    fn allows(
+        &mut self,
+        address: IpAddr,
+        now: Instant,
+        does: impl Fn(&Record, &Limits) -> bool,
+    ) -> bool {
+        self.counts_for(address)
+            .all(|(key, limits)| does(self.at(key, now), &limits))
+    }
+
+    /// Changes what is there of everything the address counts for.
+    fn give_back(&mut self, address: IpAddr, change: impl Fn(&mut Record)) {
+        for key in self.keys(address).into_iter().flatten() {
+            if let Some(record) = self.records.get_mut(&key) {
+                change(record);
+            }
+        }
     }
 
     /// Counts a connection, if one more is allowed.
     pub fn connect(&mut self, address: IpAddr, now: Instant) -> bool {
-        let (record, limits) = self.at(address, now);
-        let free = record.connections < limits.connections;
-        record.connections += u64::from(free);
-        free
+        let is_free = self.allows(address, now, |r, limits| r.connections < limits.connections);
+        if is_free {
+            for (key, _) in self.counts_for(address) {
+                self.at(key, now).connections += 1;
+            }
+        }
+        is_free
     }
 
     /// A counted connection has ended.
     pub fn disconnect(&mut self, address: IpAddr) {
-        if let Some(record) = self.records.get_mut(&address.into()) {
-            record.connections = record.connections.saturating_sub(1);
-        }
+        self.give_back(address, |r| r.connections = r.connections.saturating_sub(1));
     }
 
-    /// Whether the address has made too many mistakes lately.
+    /// Whether the address has made too many mistakes lately. The others of its network have not.
     pub fn is_shut_out(&mut self, address: IpAddr, now: Instant) -> bool {
-        let (record, limits) = self.at(address, now);
-        !record.mistakes.allows(&limits.mistakes, now)
+        let own = self.counts_for(address).next();
+        own.is_some_and(|(key, limits)| !self.at(key, now).mistakes.allows(&limits.mistakes, now))
     }
 
     /// Counts what no proper game server or browser does often.
     pub fn mistake(&mut self, address: IpAddr, now: Instant) {
-        let (record, limits) = self.at(address, now);
-        record.mistakes.spend(&limits.mistakes, 1, now);
+        if let Some((key, limits)) = self.counts_for(address).next() {
+            self.at(key, now).mistakes.spend(&limits.mistakes, 1, now);
+        }
     }
 
     /// Counts a new room, if one more is allowed.
     pub fn open(&mut self, address: IpAddr, now: Instant) -> bool {
-        let (record, limits) = self.at(address, now);
-        let free = record.rooms < limits.rooms
-            && record.opened.allows(&limits.opened, now)
-            && record.day.used(now) < limits.day;
-        if free {
-            record.rooms += 1;
-            record.opened.spend(&limits.opened, 1, now);
+        let is_free = self.allows(address, now, |r, limits| {
+            r.rooms < limits.rooms
+                && r.opened.allows(&limits.opened, now)
+                && r.day.used(now) < limits.day
+        });
+        if is_free {
+            for (key, limits) in self.counts_for(address) {
+                let record = self.at(key, now);
+                record.rooms += 1;
+                record.opened.spend(&limits.opened, 1, now);
+            }
         }
-        free
+        is_free
     }
 
     /// A room goes on from another address, if that may have one more.
     pub fn move_room(&mut self, from: IpAddr, to: IpAddr, now: Instant) -> bool {
-        if Source::from(from) == Source::from(to) {
-            return true;
+        // Where it counts already it is not one more.
+        self.close(from);
+        let is_free = Source::from(from) == Source::from(to)
+            || self.allows(to, now, |r, limits| r.rooms < limits.rooms);
+        let at = if is_free { to } else { from };
+        for (key, _) in self.counts_for(at) {
+            self.at(key, now).rooms += 1;
         }
-        let (record, limits) = self.at(to, now);
-        let free = record.rooms < limits.rooms;
-        if free {
-            record.rooms += 1;
-            self.close(from);
-        }
-        free
+        is_free
     }
 
     /// A room has ended.
     pub fn close(&mut self, address: IpAddr) {
-        if let Some(record) = self.records.get_mut(&address.into()) {
-            record.rooms = record.rooms.saturating_sub(1);
-        }
+        self.give_back(address, |r| r.rooms = r.rooms.saturating_sub(1));
     }
 
     /// Counts what a room of this address passes on. `false`: that was too much for a day.
     pub fn pass(&mut self, address: IpAddr, amount: u64, now: Instant) -> bool {
-        let (record, limits) = self.at(address, now);
-        record.day.add(amount, now) <= limits.day
+        self.counts_for(address)
+            .fold(true, |is_free, (key, limits)| {
+                self.at(key, now).day.add(amount, now) <= limits.day && is_free
+            })
     }
 
     /// Forgets addresses about which there is nothing to know any more.
@@ -363,6 +418,50 @@ mod tests {
         assert_eq!((opened("192.0.2.1"), opened("198.51.100.1")), (3, 1));
     }
 
+    /// How many of 20 are allowed, each from another /64 of the same /48.
+    fn all_over(network: &str, mut allows: impl FnMut(IpAddr) -> bool) -> usize {
+        let from = (0..20).map(|half| ip(&format!("{network}:{half:x}::1")));
+        from.filter(|from| allows(*from)).count()
+    }
+
+    #[test]
+    fn a_network_of_ipv6_gets_what_a_few_addresses_do() {
+        let now = Instant::now();
+        let limited = |times| {
+            addresses(|s| {
+                s.network_times = times;
+                s.address_rooms = 2;
+                s.address_connections = 1;
+                s.address_new_rooms = 3;
+                s.address_day_mb = 1;
+            })
+        };
+        let mut all = limited(4);
+        assert_eq!(all_over("2001:db8:1", |from| all.connect(from, now)), 4);
+        assert!(all.connect(ip("2001:db8:2::1"), now));
+        all.disconnect(ip("2001:db8:1::1"));
+        assert!(all.connect(ip("2001:db8:1:99::1"), now));
+
+        assert_eq!(all_over("2001:db8:1", |from| all.open(from, now)), 8);
+        // One that is there may go on from its own network, but no other from there.
+        assert!(all.move_room(ip("2001:db8:1::1"), ip("2001:db8:1:77::1"), now));
+        assert!(all.open(ip("2001:db8:2::1"), now));
+        assert!(!all.move_room(ip("2001:db8:2::1"), ip("2001:db8:1:78::1"), now));
+        for half in 1..8 {
+            all.close(ip(&format!("2001:db8:1:{half:x}::1")));
+        }
+        all.close(ip("2001:db8:1:77::1"));
+        // Eight and four are what may be new in an hour.
+        assert_eq!(all_over("2001:db8:1", |from| all.open(from, now)), 4);
+
+        let half = |all: &mut Addresses, from| all.pass(from, 1 << 19, now);
+        assert_eq!(all_over("2001:db8:1", |from| half(&mut all, from)), 8);
+        assert!(half(&mut all, ip("2001:db8:2::1")));
+
+        let mut all = limited(0);
+        assert_eq!(all_over("2001:db8:1", |from| all.connect(from, now)), 20);
+    }
+
     #[test]
     fn more_addresses_than_fit_do_not_take_more_memory() {
         let mut all = addresses(|_| ());
@@ -372,7 +471,8 @@ mod tests {
             all.mistake(IpAddr::V6((net << 64).into()), now);
             assert!(all.len() <= REMEMBERED);
         }
-        assert!(all.records.contains_key(&ip("192.0.2.1").into()));
+        let first = Key::Source(ip("192.0.2.1").into());
+        assert!(all.records.contains_key(&first));
         all.sweep(now + HOUR);
         assert_eq!(all.len(), 1);
     }

@@ -1,4 +1,5 @@
 import type { Cbor } from '../wire/cbor.ts';
+import type { Size } from '../protocol.ts';
 import type { Fields } from '../wire/news.ts';
 import { given } from '../read/parts.ts';
 
@@ -10,7 +11,10 @@ export type Sketch = {
   readonly path: string;
   readonly title: string;
   readonly help?: string;
-  readonly mark?: 'power';
+  readonly mark?: 'power' | 'locked';
+  readonly size?: Size;
+  /** The values it is worked out of. */
+  readonly with?: readonly string[];
   readonly counts?: 'restart';
   readonly default?: Cbor;
 } & (
@@ -76,11 +80,13 @@ export function field(sketch: Sketch, missing?: string): Fields {
     default: sketch.default,
     shape: shapeOf(sketch),
     missing,
+    size: sketch.size,
+    with: sketch.with,
     unit: 'unit' in sketch ? sketch.unit : undefined,
     none: 'none' in sketch ? sketch.none : undefined,
     'none-title': 'noneTitle' in sketch ? sketch.noneTitle : undefined,
     // What has no default may be missing.
-    optional: sketch.default === undefined ? true : undefined,
+    optional: sketch.default === undefined && !sketch.with ? true : undefined,
     options: 'ask' in sketch || kind === 'people' ? true : undefined,
     secret: kind === 'secret' ? true : undefined,
   });

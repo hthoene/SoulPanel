@@ -303,3 +303,41 @@ fn whoever_decides_sees_people_by_their_names() {
     let names = at(&seen, "changes/0/names");
     assert_eq!(at(names, mia), &"Mia".into(), "{seen:?}");
 }
+
+#[test]
+fn proposals_of_guests_count_for_whoever_has_invited_them() {
+    let scene = Scene::new("propose-many", &[("shop", Way::Fine)]);
+    let roles = "[roles.idea]\nrights = ['see', 'propose']\n";
+    std::fs::write(scene.folder.join("roles.toml"), roles).unwrap();
+    scene.shared.read_roles().unwrap();
+    let guest = |name: &str| {
+        scene.desk_of(Owner {
+            guest: Some(Guest {
+                name: name.into(),
+                role: "idea".into(),
+            }),
+            ..super::owner()
+        })
+    };
+    let (lena, max) = (guest("Lena"), guest("Max"));
+    let tries = |desk: &Desk, id: String| {
+        does(desk, &propose(&id, vec![set("shop", "price", 20, "1")], ""))
+    };
+    for number in 0..10 {
+        for (name, desk) in [("l", &lena), ("m", &max)] {
+            let answer = tries(desk, format!("{name}{number}"));
+            assert!(
+                matches!(at(&answer, "proposal"), Data::Int(_)),
+                "{answer:?}"
+            );
+        }
+    }
+    let answer = tries(&guest("Eva"), "e".into());
+    assert_eq!(at(&answer, "refused"), &"limit".into(), "{answer:?}");
+    let text = format!("{:?}", at(&answer, "text"));
+    assert!(text.contains("of Mia and their guests"), "{text}");
+    // It is nobody else's limit.
+    let tom = scene.joins(8, Some(&PROPOSES));
+    let answer = tries(&tom, "t".into());
+    assert_eq!(at(&answer, "proposal"), &21.into(), "{answer:?}");
+}
