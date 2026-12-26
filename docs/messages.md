@@ -26,6 +26,7 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `save` | `id`, `changes` | section 5 |
 | `saved` | `id` | the answer of that `save`, once it is known. `not-found`: it never arrived, so nothing has happened |
 | `drop` | `question`: its number | none: nobody waits for that answer any more |
+| `language` | `language`: as in the greeting | none: from now on plugins are asked for their texts in it, and the news `pages` follows. Only with the ability `language-1` |
 | `end` | | none: the news `end` follows |
 
 Times (`at`) are seconds since 1970.
@@ -246,7 +247,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 ## 7. How it grows
 
-- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `do-2`, `read-1`, `read-2`, `file-1`, `settings-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1`, `map-1` and `proposals-1`.
+- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `do-2`, `read-1`, `read-2`, `file-1`, `settings-1`, `language-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1`, `map-1` and `proposals-1`.
 - **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.
@@ -258,6 +259,7 @@ The plugin names an ability in `open` once it has everything of it. `may` in the
 | Ability | |
 |---|---|
 | `sessions-1` | **there.** Everybody but guests sees their own sessions with those of their guests, or all of them with `soulpanel.sessions.others` |
+| `language-1` | **there.** The language can change while the session is open. Without it another one counts from the next connection on |
 | `guests-1` | **there.** Who may invite sees whom they have invited, or all with `soulpanel.sessions.others`. Inviting and removing is for the game alone, so that no page can let anybody in |
 
 | `ask` | With | Answer |

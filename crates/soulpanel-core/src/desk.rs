@@ -120,6 +120,9 @@ pub struct Desk {
     is_looking: AtomicBool,
 }
 
+/// Bytes of the name of a language, as in the greeting.
+const LANGUAGE: usize = 35;
+
 /// What a desk remembers.
 #[derive(Debug)]
 pub(crate) struct State {
@@ -138,6 +141,23 @@ pub(crate) struct State {
     /// Values that count after a restart, with what they are called.
     pub waiting: BTreeMap<(Place, String), String>,
     pub saves_left: Bucket,
+}
+
+impl State {
+    /// Takes the language for texts of plugins, and says whether it is another one. What is too long
+    /// for a language is none.
+    fn speaks(&mut self, language: &str) -> bool {
+        let language = Some(language).filter(|language| (1..=LANGUAGE).contains(&language.len()));
+        let is_new = self.language.as_deref() != language;
+        self.language = language.map(str::to_owned);
+        is_new
+    }
+
+    /// What plugins have said of their pages is not true any more, or in another language.
+    fn forget_pages(&mut self) {
+        self.plugins.clear();
+        self.pages.clear();
+    }
 }
 
 impl fmt::Debug for Desk {
@@ -206,8 +226,17 @@ impl Desk {
         let mut state = self.state();
         state.can_propose = can.iter().any(|can| can == "proposals-1");
         state.browser = (key.to_vec(), browser.to_owned());
-        state.language = Some(language.to_owned()).filter(|language| !language.is_empty());
         state.open.clear();
+        if state.speaks(language) {
+            state.forget_pages();
+        }
+    }
+
+    /// Its person wants to read another language from now on.
+    pub fn speaks(&self, language: &str) {
+        if self.state().speaks(language) {
+            self.plugins_changed();
+        }
     }
 
     /// Nobody sits at it any more, and with that nobody may do anything. A plugin that is at work on a
@@ -663,10 +692,7 @@ impl Desk {
 
     /// Plugins have come or gone.
     pub fn plugins_changed(&self) {
-        let mut state = self.state();
-        state.plugins.clear();
-        state.pages.clear();
-        drop(state);
+        self.state().forget_pages();
         self.tell(data!({ "news": "pages" }));
     }
 

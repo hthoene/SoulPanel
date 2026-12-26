@@ -142,7 +142,7 @@ Only `describe`, `page`, `read` and `apply` are needed for a settings page, and 
 |---|---|
 | `_by` | who asks: `kind` (`player`, `console`, `guest`, `agent`), `name`, `player?` (UUID), `for?` (who has invited or agreed). As with `:tools`, any plugin can write it; only the caller the server names is certain. Missing or unknown, `kind` counts as `guest` |
 | `_can` | what the asking side understands beyond the first version (6.2). **With every request,** not only with `describe`: an owner has several readers, forgets them with a reload, and must not have to remember what each of them can |
-| `_language` | the language for texts, also those of refusals; otherwise English |
+| `_language` | the language for texts, also those of refusals; otherwise English. It is the one the website is in: the one chosen there, or the first of the browser's that the website has. Only if it has none of them, the first of the browser's |
 | `_limits` | the asking side takes more than everybody has to (4.6) |
 
 ### 4.2 Blocks and shapes

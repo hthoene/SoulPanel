@@ -1,4 +1,4 @@
-import { type Offered, languages } from 'languages';
+import { languages } from 'languages';
 import {
   type ComponentType,
   Fragment,
@@ -6,26 +6,13 @@ import {
   type ReactNode,
   useSyncExternalStore,
 } from 'react';
-import { keep, kept } from './store.ts';
+import { keep } from './store.ts';
 import { ENGLISH, onSpeak, speak, spoken } from './text.ts';
+import { CHOSEN, wanted } from './wished.ts';
 
-const KEY = 'soulpanel.language';
 const ENGLISH_NAME = 'English';
 
 let Theme: ComponentType<PropsWithChildren> = Fragment;
-
-/** What the person has chosen, or else the first language of the browser that is here. */
-function wanted(): Offered | undefined {
-  const chosen = kept('localStorage', KEY);
-  const all = chosen === null ? navigator.languages : [chosen];
-  for (const tag of all) {
-    const [main = ''] = tag.toLowerCase().split('-');
-    if (main === ENGLISH.locale) return undefined;
-    const found = languages.find(({ locale }) => locale === main);
-    if (found) return found;
-  }
-  return undefined;
-}
 
 /** Fetches the texts, so that nothing is drawn in the wrong language first. */
 export async function learn(): Promise<void> {
@@ -52,7 +39,7 @@ export const offered = (): readonly (readonly [string, string])[] => [
 ];
 
 export function choose(locale: string): void {
-  keep('localStorage', KEY, locale);
+  keep('localStorage', CHOSEN, locale);
   void learn();
 }
 

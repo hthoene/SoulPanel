@@ -280,6 +280,7 @@ export class MadeUpServer {
           'undo-1',
           'file-1',
           'settings-1',
+          'language-1',
         ],
         answer: (question) => this.#reply(question),
         onCode: (code) => {
@@ -314,6 +315,9 @@ export class MadeUpServer {
     this.#revision++;
     for (const watcher of this.#watchers) watcher();
   }
+
+  /** The languages that were chosen since the start. */
+  readonly languages: string[] = [];
 
   #keep(): void {
     this.#data.session = this.isOver ? null : (this.#host?.kept ?? null);
@@ -418,6 +422,12 @@ export class MadeUpServer {
     if (ask === 'drop') return null;
     if (ask === 'leave') {
       this.#open.delete(keyOf(readPlace(question)));
+      return null;
+    }
+    if (ask === 'language') {
+      // Its plugins know only English, and all it does is to say that pages are different.
+      this.languages.push(text(question, 'language') ?? '');
+      this.host.tell({ news: 'pages' });
       return null;
     }
     if (ask === 'end') {

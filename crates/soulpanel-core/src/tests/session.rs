@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use soulkit_api::sdk::calls::Data;
@@ -52,10 +52,15 @@ fn read(channel: &mut Channel, all: &[Do], to: At) -> Vec<Data> {
 
 impl Game {
     fn new(name: &str) -> Self {
+        Self::with(name, Box::new(|_| {}))
+    }
+
+    /// Whose browser is told news this way.
+    fn with(name: &str, way: crate::Way) -> Self {
         let scene = Scene::new(name, &[("shop", Way::Fine)]);
         let now = Instant::now();
         let shared = Arc::clone(&scene.shared);
-        let session = Session::new(shared, 1, owner(), Scope::default(), Box::new(|_| {}), now);
+        let session = Session::new(shared, 1, owner(), Scope::default(), way, now);
         let session = session.unwrap();
         session.desk().learn();
         Self {
@@ -424,4 +429,32 @@ fn an_invitation_waits_and_ends_by_itself() {
     assert_eq!(game.session.stops(), [Do::Rest]);
     game.scene.shared.guests.remove("Lena").unwrap();
     assert!(Session::kept(&game.scene.shared).unwrap().is_empty());
+}
+
+#[test]
+fn another_language_counts_from_the_next_question_on() {
+    let news = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&news);
+    let way = Box::new(move |one| heard.lock().unwrap().push(one));
+    let mut game = Game::with("language", way);
+    let mut channel = game.enter(&Browser::new().unwrap(), 1);
+    let mut asked = |game: &mut Game, language: Option<&str>| {
+        if let Some(language) = language {
+            let question = data!({ "ask": "language", "language": language });
+            assert_eq!(game.ask(&mut channel, 1, &question), []);
+        }
+        let page = data!({ "ask": "page", "plugin": "shop", "page": "prices" });
+        let hash = at(&game.session.desk().answer(&page), "hash").clone();
+        (game.scene.town.language.lock().unwrap().clone(), hash)
+    };
+    let (language, english) = asked(&mut game, None);
+    assert_eq!(language, Some("en".into()));
+    let (language, german) = asked(&mut game, Some("de"));
+    assert_eq!(language, Some("de".into()));
+    assert_ne!(german, english);
+    assert_eq!(*news.lock().unwrap(), [data!({ "news": "pages" })]);
+    // The same one again is no news, and what cannot be a language is none.
+    asked(&mut game, Some("de"));
+    assert_eq!(news.lock().unwrap().len(), 1);
+    assert_eq!(asked(&mut game, Some(&"x".repeat(36))).0, None);
 }

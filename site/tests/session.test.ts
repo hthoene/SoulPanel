@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { maps } from '../src/read/parts.ts';
 import { takeOver } from '../src/settings-file.ts';
+import { ENGLISH, speak } from '../src/text.ts';
 import { transfersOf } from '../src/transfers.ts';
 import { keyOf } from '../src/values.ts';
 import { talking, until } from './talking.ts';
@@ -397,4 +398,21 @@ test('what_follows_from_something_typed_is_asked_for_once_and_never_older', asyn
   type(place, 'egg', 10);
   assert.equal(dozen(), undefined);
   leave();
+});
+
+test('another_language_asks_for_the_pages_anew_and_loses_nothing_typed', async () => {
+  const { panel, server, type, state, wish } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  const before = state().start;
+  wish('de');
+  speak({ locale: 'de', texts: {} });
+  try {
+    await until('the start in the other language', () => state().start !== before);
+  } finally {
+    speak(ENGLISH);
+  }
+  assert.deepEqual(server.languages, ['de']);
+  assert.equal(panel.valueOf(settings, 'history.steps'), 250);
+  assert.equal(state().drafts.size, 1);
 });
