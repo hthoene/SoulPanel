@@ -15,7 +15,7 @@ import type { BlockProps } from './kind.ts';
 import { Outcome, usePress } from './pressing.tsx';
 
 /** Why something cannot be pressed just now. */
-export function useBarred({ missing }: ButtonBlock) {
+export function useBarred({ missing }: Pick<ButtonBlock, 'missing'>, needs = 'do-1') {
   const { can } = usePanel().connection;
   const online = usePart((state) => state.online);
   if (missing !== undefined) {
@@ -30,7 +30,7 @@ export function useBarred({ missing }: ButtonBlock) {
       </>
     );
   }
-  if (!can.has('do-1')) return t('Your server needs a newer SoulPanel for this.');
+  if (!can.has(needs)) return t('Your server needs a newer SoulPanel for this.');
   return online ? undefined : t('This waits for the connection.');
 }
 

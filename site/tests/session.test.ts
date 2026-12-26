@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { maps } from '../src/read/parts.ts';
+import { takeOver } from '../src/settings-file.ts';
+import { transfersOf } from '../src/transfers.ts';
+import { keyOf } from '../src/values.ts';
 import { talking, until } from './talking.ts';
 
 const settings = { plugin: 'souledit', page: 'settings' };
@@ -249,4 +252,89 @@ test('what_is_only_proposed_waits_and_leaves_the_value_alone', async () => {
   );
   assert.equal(again.results[0]?.result, 'saved');
   await until('the agreed value', () => panel.valueOf(settings, 'history.steps') === 7);
+});
+
+const stalls = { plugin: 'shop', page: 'stalls' };
+const listed = { place: stalls, home: stalls, where: 'here' };
+
+/** Enough lines for several pieces, all of stalls that are not there yet. */
+const manyStalls = (rent: number) =>
+  Array.from({ length: 2000 }, (_, index) => `Stall ${index},food,${rent}`).join('\n');
+
+test('a_file_goes_on_after_a_lost_connection_and_changes_nothing_before_the_yes', async () => {
+  const { panel, server, state } = await talking();
+  const transfers = transfersOf(panel, () => undefined);
+  const up = () => transfers.uploads(keyOf(stalls, 'bring'))[0];
+  const query = { search: '', where: {}, sort: [], page: 1, size: 10 };
+  const count = async () =>
+    (await panel.connection.list(stalls, 'stalls', query, new AbortController().signal)).total;
+  const seen: number[] = [];
+  let wasLost = false;
+  transfers.subscribe(() => {
+    const now = up();
+    if (now?.stage.kind !== 'sending') return;
+    if (now.stage.at && seen.at(-1) === 0) server.host.restart();
+    if (now.stage.at !== seen.at(-1)) seen.push(now.stage.at);
+  });
+  panel.subscribe(() => (wasLost ||= !state().online));
+  const before = await count();
+  transfers.add(listed, 'bring', [new File([manyStalls(12)], 'stalls.csv')]);
+  await until('the preview', () => up()?.stage.kind === 'ready');
+  assert.ok(wasLost);
+  assert.deepEqual(
+    seen,
+    [...seen].sort((a, b) => a - b),
+  );
+  assert.equal(await count(), before);
+  transfers.decide(up()?.key ?? '', true);
+  await until('the end', () => up()?.stage.kind === 'done');
+  assert.equal(await count(), (before ?? 0) + 2000);
+  assert.equal(state().online, true);
+});
+
+test('a_no_in_the_game_leaves_the_file_to_be_agreed_to_again', async () => {
+  const { panel, server } = await talking();
+  const transfers = transfersOf(panel, () => undefined);
+  const up = () => transfers.uploads(keyOf(stalls, 'bring'))[0];
+  transfers.add(listed, 'bring', [new File(['Gold,rare,5000'], 'stalls.csv')]);
+  for (const yes of [false, true]) {
+    await until('the preview', () => up()?.stage.kind === 'ready');
+    transfers.decide(up()?.key ?? '', true);
+    await until('the question in the game', () => server.asked !== undefined);
+    server.answer(yes);
+    await until('the answer', () => up()?.stage.kind !== 'confirming');
+  }
+  assert.equal(up()?.stage.kind, 'done');
+});
+
+test('a_file_is_saved_only_whole', async () => {
+  const { panel } = await talking();
+  const saved: string[] = [];
+  let content = new Blob();
+  const transfers = transfersOf(panel, (name, file) => {
+    saved.push(name);
+    content = file;
+  });
+  transfers.fetch(listed, 'take');
+  transfers.drop(listed, 'take');
+  transfers.fetch(listed, 'take');
+  await until('the end', () => transfers.download(listed, 'take')?.stage.kind === 'done');
+  assert.deepEqual(saved, ['stalls.csv']);
+  assert.match(await content.text(), /^name,street,rent\n[^]*\n$/);
+});
+
+test('settings_from_a_file_wait_in_the_bar_until_they_are_saved', async () => {
+  const from = await talking();
+  await from.panel.load(settings);
+  from.type(settings, 'history.steps', 250);
+  await from.panel.save();
+  const { plugin } = settings;
+  const { text: sheet = '' } = await from.panel.connection.ask({ ask: 'settings', plugin });
+  const { panel, state } = await talking();
+  const answer = await panel.connection.ask({ ask: 'settings', plugin, text: sheet });
+  takeOver(panel, maps(answer, 'changes'), 'Taken over');
+  await until('the page', () => state().pages[keyOf(settings)]?.state === 'ready');
+  assert.deepEqual([state().drafts.size, panel.valueOf(settings, 'history.steps')], [1, 250]);
+  await panel.save();
+  assert.deepEqual([state().drafts.size, state().outcome?.problems], [0, []]);
 });

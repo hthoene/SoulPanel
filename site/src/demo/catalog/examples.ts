@@ -1,6 +1,15 @@
 import type { Cbor } from '../../wire/cbor.ts';
 import type { Fields } from '../../wire/news.ts';
 
+/** The `content` is made up if it does not matter. */
+export type ExampleFile = {
+  readonly name: string;
+  readonly bytes?: number;
+  readonly content?: Uint8Array;
+  /** What the plugin says it would do. */
+  readonly preview?: Fields;
+};
+
 /** One kind of field or block as a plugin would describe it, with values to show it with. */
 export type Example = {
   /** Its name in the register, and what to call it if there are several of it. */
@@ -20,6 +29,8 @@ export type Example = {
   readonly work?: Fields;
   readonly rows?: Fields;
   readonly object?: readonly Fields[];
+  /** What goes into a block for files, or comes out of it. */
+  readonly file?: ExampleFile;
   /** What it shows while there is nothing. */
   readonly none?: Cbor;
   /** Other values of the page. */

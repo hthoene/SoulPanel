@@ -6,7 +6,7 @@ import type { Place } from './protocol.ts';
  * bookmarks work without asking the service for anything.
  */
 /** What SoulPanel shows of itself, beside the pages of plugins: `#/log?search=…`. */
-const OWN = ['proposals', 'log', 'sessions'] as const;
+const OWN = ['proposals', 'log', 'sessions', 'settings-file'] as const;
 export type Own = (typeof OWN)[number];
 
 export type Route = {

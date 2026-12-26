@@ -629,6 +629,13 @@ export class Panel {
     if (text !== undefined) this.toast(text, () => this.#set({ drafts }));
   }
 
+  /** Changes that were made elsewhere, such as in a file, with one way back for all. */
+  putIn(changes: Drafts, text: string): void {
+    const { drafts } = this.#state;
+    this.#set({ drafts: new Map([...drafts, ...changes]), outcome: undefined });
+    this.toast(text, () => this.#set({ drafts }));
+  }
+
   /** A table says what is in it, so that a single move can be undone from anywhere. */
   knows(list: ByHand): void {
     this.#byHand.set(keyOf(list.place), list);
