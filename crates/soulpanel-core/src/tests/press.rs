@@ -181,6 +181,36 @@ fn power_and_what_the_plugin_doubts_are_asked_in_the_game() {
 }
 
 #[test]
+fn a_button_that_asks_by_itself_is_asked_about_once() {
+    let scene = scene("press-once", Way::Asks);
+    let says = Block::field("says", "Says", Shape::text(0, None));
+    let fire = Block::button("fire", "Fire").with("blocks", vec![says]);
+    let of_shop = |button: Block| {
+        scene.town.shops().get_mut("shop").unwrap().more = vec![button];
+    };
+    of_shop(fire.clone().with("asks", true));
+    let wanted = |id: &str| press(id, "fire", data!({ "says": "to Tom" }));
+    // All of it is in the one question, and a no is one to all of it.
+    let answering = super::saves::reply(&scene, crate::ask::Said::No, || {});
+    let answer = scene.save(&wanted("a"));
+    answering.join().unwrap();
+    assert_eq!(at(&answer, "refused"), &"not-agreed".into(), "{answer:?}");
+    let told = scene.told();
+    assert!(told.contains("to Tom") && told.contains(LION), "{told}");
+    let answering = super::saves::reply(&scene, crate::ask::Said::Yes, || {});
+    let answer = scene.save(&wanted("b"));
+    answering.join().unwrap();
+    assert!(at(&answer, "done/text") != &Data::Null, "{answer:?}");
+    // Without that word nobody knows whether its plugin will ask.
+    of_shop(fire);
+    let all = vec![crate::ask::Said::Yes, crate::ask::Said::Yes];
+    let answering = super::saves::replies(&scene, all, || {});
+    let answer = scene.save(&wanted("c"));
+    answering.join().unwrap();
+    assert!(at(&answer, "done/text") != &Data::Null, "{answer:?}");
+}
+
+#[test]
 fn what_is_typed_for_power_is_asked_about_as_it_is_or_not_at_all() {
     let scene = scene("press-power-typed", Way::Fine);
     let says = Block::field("says", "Says", Shape::text(0, None));

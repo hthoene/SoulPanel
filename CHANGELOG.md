@@ -17,6 +17,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Guests: `/soulpanel invite` lets somebody without an account of the game in, with a role, for a time, and never with more than the inviter may at that moment.
 - Proposals: who may only propose a change leaves it to somebody else, who agrees to all of it or to parts and sees what is there now. `/soulpanel proposals` lists them.
 - `confirm.power` lets somebody else, or the console, agree to what gives power over the server. For guests also those with the right to approve are asked.
+- A button that gives power over the server and whose plugin always asks by itself (`asks` in its description) is asked about once, with what was typed and the words of the plugin in one question.
 - `/soulpanel undo` takes a change back by its number in the log, unless somebody was there since. The log also has sessions, questions, invitations, proposals and refusals.
 - Files: a page can take files and give some, such as a list as CSV. They travel in pieces, go on after a lost connection, and change nothing before somebody has seen what the plugin makes of them. Each piece needs the right `import`; the section `files` has the limits. On the website a file can be paused, given up and goes on by itself; what is taken out is saved only once all of it is there and right.
 - All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change. The page “Settings as a file” does both.

@@ -21,7 +21,7 @@ SoulPanel draws pages that plugins describe. Your plugin says which values it ha
 
 ## Before you publish it
 
-- **Mark what gives power.** A value that runs commands of the console or gives rights gets the mark `power`; SoulPanel then asks in the game. What has no mark counts as `power`. Secrets get `secret` and are never shown.
+- **Mark what gives power.** A value that runs commands of the console or gives rights gets the mark `power`; SoulPanel then asks in the game. What has no mark counts as `power`. A button that never does anything without asking by itself first says `asks: true`, and then people are asked once instead of twice. Secrets get `secret` and are never shown.
 - **Say “saved” only when it is on the disk.** Somebody relies on it after a crash.
 - **Check every value yourself.** The page checks for comfort; what reaches your plugin can come from anywhere.
 - **Tell of changes** made by command or by hand, with the event `<plugin>:panel-changed`, so that open pages show them at once.

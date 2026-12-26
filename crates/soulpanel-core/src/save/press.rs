@@ -76,6 +76,9 @@ impl Orders {
 struct Said {
     title: String,
     asks: Vec<Message>,
+    /// It gives power, and nobody has been asked yet: its plugin always asks before it does anything,
+    /// and `asks` belongs to that question.
+    is_open: bool,
     /// Without secrets.
     detail: String,
     names: String,
@@ -141,8 +144,10 @@ impl Desk {
             said.add(file)?;
         }
         let has_power = rank(&button.mark) == rank(&Mark::Power);
+        let asks_itself = said.file.is_none() && button.block.get("asks") == Some(true);
+        said.is_open = has_power && asks_itself;
         let Some(wanted) = wanted else {
-            if has_power {
+            if has_power && !said.is_open {
                 self.agree_to_press(job, &place, &seen, name, &said)?;
                 // What its plugin has said of the file was in the question.
                 let preview = said.file.as_ref().and_then(|file| file.preview.as_ref());
@@ -166,7 +171,7 @@ impl Desk {
         said.name(&open, has_power)?;
         let part = chosen::part(&place, &open);
         said.chosen = Some(open);
-        if has_power {
+        if has_power && !said.is_open {
             self.agree_to_press(job, &place, &seen, name, &said)?;
         }
         let mut answer = self.send(job, (&place, &part), &seen, name, &typed, &said)?;
@@ -477,7 +482,18 @@ impl Desk {
         loop {
             let request = self.asked().sign(press.clone());
             let answer = self.ask_once(&place.plugin, "do", request, APPLYING);
-            let wants = match Outcome::<Pressed>::read(answer) {
+            let outcome = Outcome::<Pressed>::read(answer);
+            if said.is_open
+                && !press.asked
+                && matches!(outcome, Ok(Outcome::Done { .. } | Outcome::Order(_)))
+            {
+                self.shared.server.warn(&format!(
+                    "{} says that its button {} always asks first, and it has not",
+                    place.plugin,
+                    exactly(&press.button)
+                ));
+            }
+            let wants = match outcome {
                 Ok(Outcome::Done { done, saved, .. }) => {
                     return if saved {
                         Ended::Done(Box::new(done))
@@ -507,10 +523,11 @@ impl Desk {
                 break;
             }
             questions += 1;
-            let said = Said {
-                asks: vec![asked_by(part, seen, &wants)],
-                ..said.clone()
-            };
+            let mut said = said.clone();
+            if !said.is_open {
+                said.asks.clear();
+            }
+            said.asks.push(asked_by(part, seen, &wants));
             if let Err(no) = self.agree_to_press(job, &place, seen, &press.button, &said) {
                 return Ended::Refused(no);
             }
@@ -858,6 +875,7 @@ fn said(
     Said {
         title: format!("{plugin}: {title}"),
         asks,
+        is_open: false,
         detail: line(&|value| shown(Some(value))),
         names: typed.keys().map(name).collect::<Vec<_>>().join(", "),
         file: None,
