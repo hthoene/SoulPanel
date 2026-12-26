@@ -15,6 +15,7 @@ pub mod disk;
 mod limit;
 mod pages;
 pub mod rights;
+pub mod roles;
 mod save;
 mod server;
 mod session;
@@ -22,19 +23,20 @@ pub mod settings;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use soulkit::config::Current;
 
 pub use data::{Answer, plain};
-pub use desk::{Desk, Owner, Scope, Way};
+pub use desk::{Desk, Guest, Owner, Scope, Way};
 pub use save::Reply;
-pub use server::{Ask, Offers, Server, Standing};
+pub use server::{Ask, Away, Offers, Server, Standing};
 pub use session::{Browser, CAN, Do, Over, Session, Ticket};
 
 use ask::Questions;
 use disk::Disk;
+use roles::{Mistake, Roles};
 use settings::Settings;
 
 /// What all sessions share.
@@ -48,6 +50,7 @@ pub struct Shared {
     pub disk: Disk,
     /// Questions to people in the game.
     pub questions: Questions,
+    roles: Mutex<Arc<Roles>>,
     settled: save::Settled,
     is_stopping: AtomicBool,
 }
@@ -63,6 +66,20 @@ impl Shared {
         self.is_stopping.load(Ordering::Acquire)
     }
 
+    /// The roles that count now.
+    pub fn roles(&self) -> Arc<Roles> {
+        Arc::clone(&self.roles.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Reads `roles.toml`, or writes it at the first start. After a mistake the roles from before
+    /// count; at the start those are the ones that are ready from the beginning.
+    pub fn read_roles(&self) -> Result<(), WrongRoles> {
+        let text = self.disk.roles().map_err(WrongRoles::Unread)?;
+        let roles = Roles::parse(&text).map_err(WrongRoles::Mistake)?;
+        *self.roles.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(roles);
+        Ok(())
+    }
+
     /// Nothing is open yet, and nothing was read.
     pub fn new(settings: Current<Settings>, server: Arc<dyn Server>, disk: Disk) -> Self {
         Self {
@@ -70,10 +87,20 @@ impl Shared {
             server,
             disk,
             questions: Questions::default(),
+            roles: Mutex::default(),
             settled: save::Settled::default(),
             is_stopping: AtomicBool::new(false),
         }
     }
+}
+
+/// Why `roles.toml` does not count.
+#[derive(Debug)]
+pub enum WrongRoles {
+    /// It cannot be read or written.
+    Unread(std::io::Error),
+    /// Something in it is wrong.
+    Mistake(Mistake),
 }
 
 /// Seconds since 1970.

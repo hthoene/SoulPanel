@@ -11,6 +11,8 @@ use std::sync::{Mutex, PoisonError};
 
 use ring::rand::{SecureRandom as _, SystemRandom};
 
+use crate::roles;
+
 pub use journal::Journal;
 pub use open::{Care, Open, Opens};
 
@@ -55,6 +57,18 @@ impl Disk {
         match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
+        }
+    }
+
+    /// The text of `roles.toml`. The first time it is written with explanations and examples.
+    pub fn roles(&self) -> io::Result<String> {
+        let path = self.folder.join("roles.toml");
+        match fs::read_to_string(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                soulkit::files::write(&path, roles::FILE.as_bytes())?;
+                Ok(roles::FILE.to_owned())
+            }
+            text => text,
         }
     }
 

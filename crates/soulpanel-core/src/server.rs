@@ -37,8 +37,19 @@ pub struct Ask {
 pub struct Standing {
     /// The level as an operator, 0 for none.
     pub level: u8,
-    /// Of the nodes that were asked for, those that are denied, or of which nobody can say.
+    /// Of the nodes that were asked for, those that were allowed on purpose.
+    pub allowed: Vec<String>,
+    /// Those that are denied, or of which nobody can say.
     pub denied: Vec<String>,
+}
+
+/// What the server knows of a player who need not be in the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Away {
+    /// Whether they are an operator.
+    pub is_operator: bool,
+    /// Whether they could come back: neither banned nor missing on a whitelist that counts.
+    pub may_join: bool,
 }
 
 /// The game server. Nothing here waits for a tick.
@@ -53,8 +64,11 @@ pub trait Server: fmt::Debug + Send + Sync {
     /// What a player may do. `None`: they are not in the game, so nobody can say.
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing>;
 
-    /// Whether a player is an operator and not banned, also while they are not in the game.
-    fn is_operator(&self, player: u128) -> bool;
+    /// What is known of a player while they are not in the game.
+    fn away(&self, player: u128) -> Away;
+
+    /// Everybody who is in the game, with their names.
+    fn players(&self) -> Vec<(u128, String)>;
 
     /// The name of a player, if the server knows it.
     fn player_name(&self, player: u128) -> Option<String>;

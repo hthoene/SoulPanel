@@ -28,7 +28,11 @@ fn owner(call: &Call<'_, SoulPanel>) -> Owner {
             .unwrap_or_else(|| soulkit::uuid::write(id)),
         _ => "console".to_owned(),
     };
-    Owner { who, name }
+    Owner {
+        who,
+        name,
+        guest: None,
+    }
 }
 
 /// Opens a session and shows its link, off the tick.

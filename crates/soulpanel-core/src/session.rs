@@ -334,7 +334,8 @@ impl Session {
 
     fn open(&mut self, key: &[u8], details: &Details, now: Instant) {
         let name = plain(&details.browser);
-        self.desk.opened(key, &name, &details.language);
+        self.desk
+            .opened(key, &name, &details.language, &details.can);
         self.opened += 1;
         self.asked = 0;
         self.used = now;

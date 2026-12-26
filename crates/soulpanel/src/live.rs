@@ -16,7 +16,7 @@ use soulkit_server::sdk::{
 };
 use soulkit_server::texts::Texts;
 use soulkit_server::who;
-use soulpanel_core::{Ask, Offers, Server, Standing};
+use soulpanel_core::{Ask, Away, Offers, Server, Standing};
 
 /// The running server.
 pub struct Live {
@@ -245,24 +245,37 @@ impl Server for Live {
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing> {
         let player = Player::new(Uuid::from_u128(player));
         let level = player.info().ok()?.op_level;
-        // Whoever cannot answer has not allowed it.
-        let is_denied = |node: &str| {
-            !matches!(
-                player.permission_state(node),
-                Ok(Permission::Allow | Permission::Undefined)
-            )
-        };
-        let denied = nodes.iter().filter(|node| is_denied(node));
-        let denied = denied.map(|node| (*node).to_owned()).collect();
+        let (mut allowed, mut denied) = (Vec::new(), Vec::new());
+        for node in nodes {
+            match player.permission_state(node) {
+                Ok(Permission::Allow) => allowed.push((*node).to_owned()),
+                Ok(Permission::Undefined) => {}
+                // Whoever cannot answer has not allowed it.
+                Ok(Permission::Deny) | Err(_) => denied.push((*node).to_owned()),
+            }
+        }
         // Gone meanwhile: then the answers were about nobody.
         player.info().ok()?;
         let level = u8::try_from(level).unwrap_or(u8::MAX);
-        Some(Standing { level, denied })
+        Some(Standing {
+            level,
+            allowed,
+            denied,
+        })
     }
 
-    fn is_operator(&self, player: u128) -> bool {
+    fn away(&self, player: u128) -> Away {
         let player = OfflinePlayer::of(Uuid::from_u128(player));
-        player.is_op().unwrap_or(false) && !player.is_banned().unwrap_or(true)
+        let is_operator = player.is_op().unwrap_or(false);
+        Away {
+            is_operator,
+            may_join: !player.is_banned().unwrap_or(true),
+        }
+    }
+
+    fn players(&self) -> Vec<(u128, String)> {
+        let players = who::online().into_iter();
+        players.map(|player| (player.id, player.name)).collect()
     }
 
     fn player_name(&self, player: u128) -> Option<String> {

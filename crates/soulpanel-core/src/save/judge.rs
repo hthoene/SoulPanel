@@ -16,7 +16,7 @@ use super::{Part, at};
 use crate::data::{Answer, Place, asked, hidden, no_answer, nothing, plain, shown};
 use crate::desk::Desk;
 use crate::pages::{Described, View};
-use crate::rights::For;
+use crate::rights::{For, Of};
 use crate::server::Ask;
 
 /// What a plugin says of the places of a save, just before it.
@@ -30,14 +30,14 @@ pub struct Seen {
 }
 
 impl Seen {
-    fn view(&self, desk: &Desk, page: &str, is_for: For) -> Answer<View> {
+    fn view(&self, desk: &Desk, page: &str, of: Of<'_>, is_for: For) -> Answer<View> {
         let described = self.described.clone().unwrap_or_else(|| Err(hidden()))?;
         let raw = self
             .pages
             .get(page)
             .cloned()
             .unwrap_or_else(|| Err(hidden()))?;
-        desk.view(&described, page, &raw, is_for)
+        desk.view(&described, page, &raw, of, is_for)
     }
 
     pub fn has(&self, function: &str) -> bool {
@@ -65,6 +65,15 @@ impl Seen {
     pub fn known(&self) -> Option<&Arc<Described>> {
         self.described.as_ref()?.as_ref().ok()
     }
+}
+
+/// What is to become of changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Manner {
+    /// They are made.
+    Saves,
+    /// They wait for somebody else, so that it is enough if they may be proposed.
+    Proposes,
 }
 
 /// Changes nothing speaks against.
@@ -160,13 +169,28 @@ impl Desk {
     }
 
     /// Whether these changes are allowed now and fit what the plugin says of its values.
-    pub(super) fn judge(&self, part: &Part, seen: &Seen) -> Answer<Judged> {
+    pub(super) fn judge(&self, part: &Part, seen: &Seen, manner: Manner) -> Answer<Judged> {
         let mut judged = Judged::default();
         let mut wrong = Vec::new();
         for (index, (_, change)) in part.changes.iter().enumerate() {
             let place = part.place(change);
-            self.within(&place)?;
-            let view = seen.view(self, &change.page, For::Changing)?;
+            let of = change.object.as_deref().map_or(Of::Nothing, Of::Object);
+            let is_new = change.make.is_some();
+            // Whatever is refused here is refused before the plugin's own answers are looked at.
+            self.sees(
+                &if is_new { place.whole() } else { place.clone() },
+                For::Changing,
+            )?;
+            let view = match seen.view(self, &change.page, of, For::Changing) {
+                Err(no) if is_new && no.reason == Reason::NotFound => {
+                    seen.view(self, &change.page, Of::Any, For::Changing)?;
+                    let text =
+                        "You may make only some things here, by their names. This is none of them.";
+                    wrong.push(at(index, None, text));
+                    continue;
+                }
+                view => view?,
+            };
             let none = BTreeMap::new();
             let now = match seen.places.get(&place) {
                 Some(Ok(values)) => &values.values,
@@ -178,7 +202,7 @@ impl Desk {
                 Some(Err(refused)) => return Err(refused.clone()),
                 None => &none,
             };
-            let mut found = refusals(&view, index, change);
+            let mut found = refusals(&view, index, change, manner);
             found.append(&mut hardly_shown(&view, index, change));
             if found.is_empty()
                 && let Err(why) = Reader::verify(change, &view.said.values(), now)
@@ -273,13 +297,21 @@ pub fn touched(change: &Change) -> impl Iterator<Item = (&String, Option<Data>)>
 }
 
 /// What of a change this person may not do. A value they may not see does not exist for them.
-fn refusals(view: &View, index: usize, change: &Change) -> Vec<At> {
+fn refusals(view: &View, index: usize, change: &Change, manner: Manner) -> Vec<At> {
+    let is_open = |proposes: bool| !proposes || manner == Manner::Proposes;
     let mut wrong = Vec::new();
     for (path, _) in touched(change) {
-        match view.fields.get(path).map(|field| &field.closed) {
-            None => wrong.push(at(index, Some(path), hidden().text)),
-            Some(Some(closed)) => wrong.push(at(index, Some(path), closed.text())),
-            Some(None) => {}
+        let Some(field) = view.fields.get(path) else {
+            wrong.push(at(index, Some(path), hidden().text));
+            continue;
+        };
+        if let Some(closed) = &field.closed {
+            wrong.push(at(index, Some(path), closed.text()));
+        } else if !is_open(field.proposes) {
+            wrong.push(at(index, Some(path), "You may only propose this."));
+        } else if field.is_secret() && manner == Manner::Proposes {
+            let text = "This is a secret, and proposals are kept in a file. It cannot be proposed.";
+            wrong.push(at(index, Some(path), text));
         }
     }
     let verb = match change {
@@ -287,8 +319,17 @@ fn refusals(view: &View, index: usize, change: &Change) -> Vec<At> {
         change if change.remove.is_some() => "remove",
         _ => "change",
     };
+    let proposal = match verb {
+        "make" => "propose-make",
+        "remove" => "propose-remove",
+        _ => "propose",
+    };
     if wrong.is_empty() && !view.may(verb) {
-        wrong.push(at(index, None, format!("You may not {verb} this here.")));
+        match (view.may(proposal), manner) {
+            (false, _) => wrong.push(at(index, None, format!("You may not {verb} this here."))),
+            (true, Manner::Saves) => wrong.push(at(index, None, "You may only propose this.")),
+            (true, Manner::Proposes) => {}
+        }
     }
     wrong
 }
