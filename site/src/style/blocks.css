@@ -1,0 +1,399 @@
+/* Blocks that show or do something. */
+
+.sp-show {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-3);
+  align-content: start;
+
+  & > h3,
+  & > .sp-prose h4 {
+    margin: 0;
+    font-size: var(--s2g-font-size-md);
+    font-weight: var(--s2g-weight-semibold);
+  }
+
+  & p {
+    margin: 0;
+  }
+}
+
+/* In a card what follows something else needs room above it. */
+.sp-section,
+.sp-folded,
+.sp-group {
+  & * + .sp-show,
+  & .sp-fields:not(:first-child),
+  & * + .sp-way,
+  & * + .sp-folded {
+    margin-block-start: var(--s2g-space-4);
+  }
+}
+
+.sp-group {
+  padding-block-start: var(--s2g-space-4);
+  border-block-start: var(--s2g-border-width) solid var(--s2g-border);
+  margin-inline: calc(-1 * var(--s2g-card-padding, var(--s2g-space-4)));
+  padding-inline: var(--s2g-card-padding, var(--s2g-space-4));
+
+  & > .sp-fields > .sp-field:first-child {
+    border-block-start: 0;
+    padding-block-start: 0;
+  }
+}
+
+.sp-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-3);
+  align-content: start;
+  padding: var(--s2g-card-padding, var(--s2g-space-4));
+
+  & p {
+    margin: 0;
+  }
+}
+
+/* Its fields begin at the edge, since nothing stands above them. */
+.sp-untitled {
+  padding: var(--s2g-card-padding, var(--s2g-space-4));
+
+  & > .sp-fields:first-child {
+    margin-block-start: calc(-1 * var(--s2g-card-padding, var(--s2g-space-4)));
+
+    & > .sp-field:first-child {
+      border-block-start: 0;
+    }
+  }
+}
+
+/* A notice has a frame of its own. */
+.sp-tile:has(> .s2g-notice),
+.sp-tile:has(> .sp-do) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.sp-prose {
+  display: grid;
+  gap: var(--s2g-space-3);
+  max-inline-size: 65ch;
+  overflow-wrap: anywhere;
+
+  & :is(p, ul, ol, h4) {
+    margin: 0;
+  }
+
+  & p {
+    white-space: pre-line;
+  }
+
+  & :is(ul, ol) {
+    display: grid;
+    gap: var(--s2g-space-1);
+    padding-inline-start: var(--s2g-space-5);
+  }
+
+  & code {
+    font-family: var(--s2g-font-mono);
+    font-size: 0.93em;
+  }
+}
+
+.sp-address {
+  color: var(--s2g-text-muted);
+  font-size: var(--s2g-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.sp-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2g-space-2) var(--s2g-space-3);
+}
+
+.sp-metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--s2g-space-3);
+}
+
+/* ---- Ways to other pages */
+
+.sp-way {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2g-space-3);
+  min-block-size: 2.75rem;
+  padding: var(--s2g-space-3) var(--s2g-space-4);
+  border: var(--s2g-border-width) solid var(--s2g-border);
+  border-radius: var(--s2g-radius-md);
+  background: var(--s2g-surface);
+  color: var(--s2g-text);
+  font-weight: var(--s2g-weight-medium);
+  text-decoration: none;
+
+  & > span {
+    display: grid;
+    gap: var(--s2g-space-1);
+    min-inline-size: 0;
+  }
+
+  & :is(.sp-help, .sp-address) {
+    font-weight: var(--s2g-weight-normal);
+  }
+
+  &:hover {
+    background: var(--s2g-surface-sunken);
+  }
+
+  &:focus-visible {
+    outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+    outline-offset: var(--s2g-focus-offset);
+  }
+}
+
+/* ---- Beside each other */
+
+.sp-beside {
+  container-type: inline-size;
+
+  & > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2g-space-5);
+    align-items: start;
+  }
+}
+
+@container (inline-size >= 40rem) {
+  .sp-beside > div {
+    grid-template-columns: var(--sp-beside);
+  }
+}
+
+.sp-master {
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+  gap: var(--s2g-space-6);
+  align-items: start;
+
+  & > nav {
+    position: sticky;
+    inset-block-start: 0;
+    max-block-size: calc(100dvh - 10rem);
+    overflow: auto;
+  }
+}
+
+.sp-object-links {
+  display: grid;
+  gap: var(--s2g-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-object-link {
+  display: grid;
+  min-inline-size: 0;
+
+  & > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & .sp-help {
+    font-size: var(--s2g-font-size-sm);
+    font-weight: var(--s2g-weight-normal);
+  }
+}
+
+.sp-object-card {
+  & .sp-help + * {
+    margin-block-start: var(--s2g-space-3);
+  }
+
+  &:hover {
+    border-color: var(--s2g-border-strong, var(--s2g-text-muted));
+  }
+}
+
+.sp-tree {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-5);
+  align-items: start;
+
+  @media (width >= 60rem) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+/* ---- Buttons, forms and steps */
+
+.sp-do {
+  gap: var(--s2g-space-2);
+
+  & > div:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2g-space-2) var(--s2g-space-4);
+  }
+
+  & > div:first-child > .sp-help {
+    flex: 1 1 14rem;
+  }
+
+  & > [role='status']:empty {
+    display: none;
+  }
+}
+
+.sp-done {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2g-space-2);
+
+  & .sp-icon {
+    translate: 0 0.15em;
+  }
+}
+
+.sp-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-4);
+
+  & fieldset {
+    display: grid;
+    gap: var(--s2g-space-3);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  & legend {
+    padding: 0;
+    font-weight: var(--s2g-weight-semibold);
+  }
+}
+
+.sp-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2g-space-5);
+  max-inline-size: 48rem;
+  padding: var(--s2g-space-5);
+
+  & :is(h2, h3) {
+    margin: 0;
+    font-weight: var(--s2g-weight-semibold);
+  }
+
+  & h2 {
+    font-size: var(--s2g-font-size-lg);
+  }
+
+  & h3 {
+    font-size: var(--s2g-font-size-md);
+  }
+
+  & :is(h2, h3):focus {
+    outline: none;
+  }
+
+  & .sp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2g-space-3);
+
+    & > [type='submit'] {
+      margin-inline-start: auto;
+    }
+  }
+}
+
+.sp-over {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2g-space-4);
+  align-items: start;
+  padding-block-end: var(--s2g-space-4);
+  border-block-end: var(--s2g-border-width) solid var(--s2g-border);
+}
+
+.sp-work-list {
+  display: grid;
+  gap: var(--s2g-space-5);
+  margin-block-end: var(--s2g-space-8);
+
+  & h2 {
+    margin: 0;
+    font-size: var(--s2g-font-size-lg);
+    font-weight: var(--s2g-weight-semibold);
+  }
+
+  & > div {
+    display: grid;
+    justify-items: start;
+    gap: var(--s2g-space-2);
+  }
+
+  & .sp-work {
+    inline-size: 100%;
+  }
+}
+
+.sp-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--s2g-space-2);
+
+  & p {
+    margin: 0;
+  }
+
+  & .s2g-progress {
+    inline-size: 100%;
+  }
+}
+
+.sp-picture img {
+  max-inline-size: 100%;
+  max-block-size: 24rem;
+  block-size: auto;
+  border-radius: var(--s2g-radius-sm);
+}
+
+/* The heading says it already, and the marks can be read one by one: the rest is for those who listen. */
+.sp-show .s2g-line-chart > figcaption,
+.sp-show .s2g-line-chart :is(dl, table),
+.sp-show .s2g-heatmap caption {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sp-show .s2g-line-chart {
+  position: relative;
+}
+
+.sp-problem:has(> .s2g-button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2g-space-2) var(--s2g-space-3);
+}

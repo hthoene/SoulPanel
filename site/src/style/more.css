@@ -11,4 +11,19 @@
 @import '@slop2gether/theme/components/choice-card.css';
 @import '@slop2gether/theme/components/filter-editor.css';
 
+@import '@slop2gether/theme/components/tabs.css';
+@import '@slop2gether/theme/components/badge.css';
+@import '@slop2gether/theme/components/metric.css';
+@import '@slop2gether/theme/components/meter.css';
+@import '@slop2gether/theme/components/sparkline.css';
+@import '@slop2gether/theme/components/progress.css';
+@import '@slop2gether/theme/components/form-steps.css';
+@import '@slop2gether/theme/components/line-chart.css';
+@import '@slop2gether/theme/components/bar-chart.css';
+@import '@slop2gether/theme/components/heatmap.css';
+@import '@slop2gether/theme/components/figure.css';
+@import '@slop2gether/theme/components/text-diff.css';
+@import '@slop2gether/theme/components/tree-view.css';
+@import '@slop2gether/theme/components/responsive-grid.css';
 @import './fields.css';
+@import './blocks.css';

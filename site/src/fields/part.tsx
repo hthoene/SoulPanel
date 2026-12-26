@@ -42,16 +42,19 @@ type Props = {
   readonly set: (value: Value, names?: Names) => void;
   /** Mistakes are said only once something was typed. */
   readonly tell: boolean;
+  /** What somebody else has found wrong. */
+  readonly fault?: string | undefined;
   /** Where the title stands elsewhere. */
   readonly bare?: boolean;
   readonly id?: string | undefined;
 };
 
-export function Part({ field, place, value, names, set, tell, bare, id }: Props) {
-  const own = useId();
+export function Part({ field, place, value, names, set, tell, fault, bare, id }: Props) {
+  const newId = useId();
   const Control = kindOf(field)?.Control;
   // One made of parts says it at the part.
-  const error = tell && !MADE.has(field.kind) ? mistake(field, value) : undefined;
+  const own = tell && !MADE.has(field.kind) ? mistake(field, value) : undefined;
+  const error = own ?? fault;
   const props = {
     field,
     place,
@@ -59,8 +62,8 @@ export function Part({ field, place, value, names, set, tell, bare, id }: Props)
     names,
     set,
     now: undefined,
-    id: id ?? own,
-    ...(tell && { 'aria-invalid': true }),
+    id: id ?? newId,
+    ...((tell || fault !== undefined) && { 'aria-invalid': true }),
   };
   if (!Control) {
     return (

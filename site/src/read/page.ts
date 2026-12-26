@@ -89,6 +89,9 @@ export function readItem(raw: Fields, read: ReadItems = reader()): Item {
     : { ...readField(raw), kind: 'unknown' };
 }
 
+/** The blocks of an answer, which are described there and then. */
+export const readItems = (from: Fields): readonly Item[] => reader()(from, 'blocks');
+
 function readKnown(raw: Fields, read: ReadItems): Item | null {
   const kind = text(raw, 'kind') ?? '';
   if (text(raw, 'path') !== undefined) {

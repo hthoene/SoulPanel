@@ -1,6 +1,7 @@
 import { Button } from '@slop2gether/react/button';
 import { Dialog } from '@slop2gether/react/dialog';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { t } from '../text.ts';
 
 /** A dialog that is open as long as it is drawn. Escape and a press beside it close it. */
 export function Modal({
@@ -8,7 +9,7 @@ export function Modal({
   action,
   danger,
   wide,
-  back = 'Cancel',
+  back = t('Cancel'),
   onSubmit,
   onClose,
   children,

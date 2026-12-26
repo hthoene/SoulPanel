@@ -38,6 +38,16 @@ import {
   souledit,
 } from './pages.ts';
 import { stallFields, stalls, stallsPage } from './stalls.ts';
+import {
+  fieldsOfWorlds,
+  GROUP_COLUMNS,
+  type Start as Made,
+  startsOf,
+  WORLD_COLUMNS,
+  Worlds,
+  WORLDS,
+  worldsPage,
+} from './worlds.ts';
 
 /** What somebody trying the site can switch on. It stays until it is switched off. */
 export type Situation = 'offline' | 'slow' | 'silent' | 'empty' | 'look' | 'many' | 'newer';
@@ -53,6 +63,8 @@ type Data = {
   values: Record<string, Record<string, Kept>>;
   items: Item[];
   gone: string[];
+  /** What was made here in addition, by its page. */
+  made: Record<string, Omit<Made, 'values'>[]>;
   log: Log[];
   session: KeptSession | null;
   /** As the lasting secret of SoulPanel: what a browser keeps can be read in the next session. */
@@ -71,6 +83,7 @@ const TITLES: Readonly<Record<string, string>> = {
   souledit: 'SoulEdit',
   soulguard: 'SoulGuard',
   shop: 'Shop',
+  worlds: 'Worlds',
 };
 const ITEMS: Place = { plugin: 'shop', page: 'items' };
 const REGIONS: Place = { plugin: 'soulguard', page: 'regions' };
@@ -115,6 +128,13 @@ function fresh(): Data {
       Object.entries(own).map(([path, value]) => [path, { value }]),
     );
   }
+  for (const [page, all] of Object.entries(startsOf)) {
+    for (const { id, values: own } of all) {
+      values[keyOf({ plugin: WORLDS, page, object: id })] = Object.fromEntries(
+        Object.entries(own).map(([path, value]) => [path, { value }]),
+      );
+    }
+  }
   values[keyOf(NEWER)] = Object.fromEntries(
     Object.entries(newerValues).map(([path, value]) => [path, { value }]),
   );
@@ -139,6 +159,7 @@ function fresh(): Data {
     values,
     items: list,
     gone: [],
+    made: {},
     session: null,
     keep: [...crypto.getRandomValues(new Uint8Array(32))],
     log: [
@@ -177,6 +198,19 @@ export class MadeUpServer {
   readonly #open = new Map<string, Place>();
   /** What became of the saves, by their number. */
   readonly #orders = new Map<string, Promise<Fields>>();
+  readonly #worlds = new Worlds({
+    value: (page, object, path) =>
+      this.#data.values[keyOf({ plugin: WORLDS, page, object })]?.[path]?.value ?? null,
+    all: (page) => [...(startsOf[page] ?? []), ...(this.#data.made[page] ?? [])],
+    make: (page, { id, name, values }) => {
+      (this.#data.made[page] ??= []).push({ id, name });
+      for (const [path, value] of Object.entries(values)) {
+        this.#write({ plugin: WORLDS, page, object: id }, path, { value });
+      }
+      this.#keep();
+    },
+    changed: () => this.host.tell({ news: 'pages' }),
+  });
 
   private constructor(memory: Memory) {
     this.#memory = memory;
@@ -185,7 +219,7 @@ export class MadeUpServer {
     if (kept) {
       const data = JSON.parse(kept) as Data;
       // Kept by an older demo, it knows nothing of new pages.
-      this.#data = { ...data, values: { ...this.#data.values, ...data.values } };
+      this.#data = { ...this.#data, ...data, values: { ...this.#data.values, ...data.values } };
     }
   }
 
@@ -199,7 +233,7 @@ export class MadeUpServer {
     this.#host = await Host.start(
       {
         plugin: '0.1.0',
-        can: ['base-1', 'find-1', 'log-1'],
+        can: ['base-1', 'find-1', 'log-1', 'do-1', 'read-1'],
         answer: (question) => this.#reply(question),
         onCode: (code) => {
           this.code = code;
@@ -362,13 +396,21 @@ export class MadeUpServer {
         return this.#options(question);
       case 'find':
         return this.#find(text(question, 'text') ?? '');
+      case 'read':
+        return { values: this.#read(question) };
+      case 'orders':
+        return this.#worlds.orders();
+      case 'cancel':
+        return this.#worlds.cancel(text(question, 'order') ?? '');
+      case 'do':
       case 'save':
       case 'saved': {
         const id = text(question, 'id') ?? '';
         const known = this.#orders.get(id);
         if (known) return known;
         if (ask === 'saved') return refuse('not-found');
-        const order = this.#save(id, maps(question, 'changes'));
+        const order =
+          ask === 'do' ? this.#press(id, question) : this.#save(id, maps(question, 'changes'));
         this.#orders.set(id, order);
         return order;
       }
@@ -422,6 +464,17 @@ export class MadeUpServer {
           version: '1.1.2',
           help: 'Protected regions',
           pages: [{ id: 'regions', title: 'Regions', count: this.#regions().length }, settings],
+        },
+        {
+          id: WORLDS,
+          title: 'Worlds',
+          version: '2.1.0',
+          help: 'Many worlds on one server',
+          pages: [
+            { id: 'today', title: 'Today' },
+            { id: WORLDS, title: 'Worlds', count: this.#worlds.rows(WORLDS).length },
+            { id: 'groups', title: 'Groups', count: this.#worlds.rows('groups').length },
+          ],
         },
         {
           id: 'shop',
@@ -508,6 +561,7 @@ export class MadeUpServer {
     if (plugin === 'soulguard' && page === 'regions') return regionsPage(missing);
     if (plugin === 'shop' && page === 'items') return itemsPage;
     if (page === 'stalls') return stallsPage(missing);
+    if (plugin === WORLDS) return worldsPage(page, missing);
     if (plugin === NEWER.plugin) {
       const help = 'What the site does not know of this newer plugin, it shows and leaves alone.';
       return { title: 'Opening hours', help, description: newerPage };
@@ -525,7 +579,13 @@ export class MadeUpServer {
     const region = this.#regions().find(({ id }) => id === place.object);
     const stall =
       place.page === 'stalls' ? this.#stalls().find(({ id }) => id === place.object) : undefined;
-    if (!described || (place.object !== undefined && !region && !stall)) return refuse('not-found');
+    const world =
+      place.plugin === WORLDS
+        ? this.#worlds.rows(place.page).find(({ id }) => id === place.object)
+        : undefined;
+    if (!described || (place.object !== undefined && !region && !stall && !world)) {
+      return refuse('not-found');
+    }
     this.#open.set(keyOf(place), place);
     const { description, ...head } = described;
     const hash = versionOf(description);
@@ -544,6 +604,16 @@ export class MadeUpServer {
     if (stall) {
       const object = { title: stall.name, help: 'A stall of the market' };
       return { ...common, object, values: this.#values(place), version: this.#versionOf(place) };
+    }
+    if (place.plugin === WORLDS) {
+      const listed = place.page === 'today' ? undefined : { [place.page]: this.#list(question) };
+      return {
+        ...common,
+        ...(world
+          ? { object: { title: textOf(world.cells.name) }, version: this.#versionOf(place) }
+          : { rows: listed ?? {} }),
+        values: this.#worldValues(place),
+      };
     }
     if (place.page === 'stalls') {
       return { ...common, rows: { stalls: this.#list({ ...question, count: 25 }) } };
@@ -631,7 +701,9 @@ export class MadeUpServer {
         ? [this.#regionRows(), REGION_COLUMNS]
         : page === 'stalls'
           ? [this.#stallRows(), STALL_COLUMNS]
-          : [entries(), ENTRY_COLUMNS];
+          : text(question, 'plugin') === WORLDS
+            ? [this.#worlds.rows(page ?? ''), page === WORLDS ? WORLD_COLUMNS : GROUP_COLUMNS]
+            : [entries(), ENTRY_COLUMNS];
     const search = (text(question, 'search') ?? '').trim().toLowerCase();
     const where = Object.entries(map(question, 'where') ?? {});
     const found = all.filter(
@@ -712,6 +784,39 @@ export class MadeUpServer {
     return { hits };
   }
 
+  // ---- What a page shows, and its buttons
+
+  /** Only what is shown; the values of fields come with the page. */
+  #read(question: Fields): Fields {
+    const place = readPlace(question);
+    if (place.plugin !== WORLDS) return {};
+    const shown = this.#worlds.shown(place, map(question, 'with'));
+    const wanted = list(question, 'paths');
+    return Object.fromEntries(
+      Object.entries(shown)
+        .filter(([path]) => wanted.includes(path))
+        .map(([path, value]) => [path, { value, version: versionOf(value) }]),
+    );
+  }
+
+  async #press(id: string, question: Fields): Promise<Fields> {
+    if (this.on.has('look')) return refuse('no-right', 'You may not do this.');
+    await wait(this.delay ? 250 : 0);
+    return this.#worlds.press(id, readPlace(question), text(question, 'button') ?? '', question);
+  }
+
+  /** What the page of an object, or a page without rows, begins with. */
+  #worldValues(place: Place): Fields {
+    const above = fieldsOfWorlds(place.page).flatMap(({ path }): [string, Fields][] => {
+      const value = this.#worlds.above(place, path);
+      return value === undefined ? [] : [[path, { value, version: NOT_THERE, from: 'above' }]];
+    });
+    const shown = Object.entries(this.#worlds.shown(place)).map(
+      ([path, value]): [string, Fields] => [path, { value, version: versionOf(value) }],
+    );
+    return Object.fromEntries([...above, ...shown, ...Object.entries(this.#values(place))]);
+  }
+
   // ---- Saving
 
   #write(place: Place, path: string, kept: Kept): void {
@@ -719,6 +824,7 @@ export class MadeUpServer {
   }
 
   #field({ plugin, page }: Place, path: string): Sketch | undefined {
+    if (plugin === WORLDS) return fieldsOfWorlds(page).find((one) => one.path === path);
     if (plugin === 'shop' && page === 'items') return itemFields.find((one) => one.path === path);
     if (page === 'stalls') return stallFields.find((one) => one.path === path);
     if (page === 'regions') return regionFields.find((one) => one.path === path);

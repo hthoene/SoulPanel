@@ -217,6 +217,46 @@ export type SaveStep =
   /** The connection broke; whether the save arrived is not known yet. */
   | { readonly step: 'looking' };
 
+/** What a plugin answered to a button. */
+export type Done =
+  | {
+      readonly kind: 'done';
+      readonly text?: string;
+      /** For fields of the page, as proposals that nobody has saved. */
+      readonly values: Fields;
+      readonly link?: Place & { readonly path?: string };
+      readonly items: readonly Item[];
+    }
+  /** It goes on. How far it is stands in the list of work. */
+  | { readonly kind: 'work'; readonly id: string }
+  /** Nothing has happened: the person should agree first. */
+  | { readonly kind: 'ask'; readonly text: string };
+
+/** Something that takes longer than an answer. */
+export type Work = {
+  readonly id: string;
+  readonly plugin: string;
+  readonly title: string;
+  readonly place?: Place;
+  readonly by?: string;
+  /** Seconds since 1970. */
+  readonly since?: number;
+  /** From 0 to 1, if that is known. */
+  readonly share?: number;
+  readonly text?: string;
+  readonly canStop: boolean;
+  /** `other`: it is over, and a part may have happened. */
+  readonly end?: 'done' | 'unsaved' | 'refused' | 'other';
+};
+
+/** What is asked with a button: what was typed into its fields, and which step was finished. */
+export type Pressed = {
+  readonly values?: Fields;
+  readonly step?: string;
+  /** The person has agreed to what the plugin asked. */
+  readonly agreed?: boolean;
+};
+
 export type SaveResult = {
   readonly plugin: string;
   /**
