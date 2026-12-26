@@ -239,12 +239,15 @@ const readEach = (from: Fields): readonly Fate[] =>
     ];
   });
 
-/** An answer to a button, but for the blocks in it. */
-export function readDone(from: Fields): Exclude<Done, { kind: 'done' }> | Omit<DoneFor, 'items'> {
+/** An answer to a button, but for the blocks in it. `null`: it does not say that anything was done. */
+export function readDone(
+  from: Fields,
+): Exclude<Done, { kind: 'done' }> | Omit<DoneFor, 'items'> | null {
   const id = text(from, 'order');
   if (id !== undefined) return { kind: 'work', id, each: readEach(from) };
   if (text(from, 'ask') !== undefined) return { kind: 'ask', text: text(from, 'text') ?? '' };
-  const done = map(from, 'done') ?? {};
+  const done = map(from, 'done');
+  if (!done) return null;
   const link = map(done, 'link');
   return {
     kind: 'done',

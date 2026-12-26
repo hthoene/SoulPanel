@@ -92,6 +92,7 @@ const CAN = ['names-1', 'here-1', 'with-1', 'do-1', 'read-1', 'file-1'];
 export class StillServer implements Connection {
   readonly phase = { phase: 'open' } as const;
   online = true;
+  readonly isUnanswered = false;
   readonly can: ReadonlySet<string>;
   readonly #scene: Scene;
   readonly #ears = new Set<(news: News) => void>();
@@ -171,6 +172,7 @@ export class StillServer implements Connection {
     const { answer = {}, refusal } = this.#scene;
     if (refusal !== undefined) return Promise.reject(new NoAnswer(refusal));
     const done = readDone(answer);
+    if (!done) return Promise.reject(new NoAnswer('nothing was done'));
     if (done.kind !== 'done') return Promise.resolve(done);
     const inside = answer.done as Fields;
     return Promise.resolve({ ...done, items: readItems(inside) });

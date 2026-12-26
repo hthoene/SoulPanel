@@ -3,6 +3,7 @@ import { Heatmap } from '@slop2gether/react/heatmap';
 import { LineChart } from '@slop2gether/react/line-chart';
 import { list, maps, text } from '../read/parts.ts';
 import { locale, t } from '../text.ts';
+import { dayOf } from '../values.ts';
 import type { Fields } from '../wire/news.ts';
 import { display } from './shown.tsx';
 import { wordsOf } from './show-views.tsx';
@@ -48,7 +49,8 @@ export default display(({ has, block }) => {
   const nameAt = (index: number): string => {
     const [label, time] = [labels[index], times[index]];
     if (typeof label === 'string') return label;
-    return typeof time === 'number' ? when.format(time * 1000) : String(index + 1);
+    const day = typeof time === 'number' ? dayOf(time) : undefined;
+    return day ? when.format(day) : String(index + 1);
   };
 
   if (look === 'heatmap') {
@@ -80,7 +82,8 @@ export default display(({ has, block }) => {
     label,
     items: values.map((value, index) => {
       const time = times[index];
-      return { time: typeof time === 'number' ? time * 1000 : index, label: nameAt(index), value };
+      const day = typeof time === 'number' ? dayOf(time) : undefined;
+      return { time: day?.getTime() ?? index, label: nameAt(index), value };
     }),
   }));
   const [only] = lines;

@@ -1,11 +1,12 @@
 import { Badge } from '@slop2gether/react/badge';
 import { readPart } from '../fields/part.tsx';
 import { show } from '../fields/register.ts';
+import { plainly, wholly } from '../fields/wholly.ts';
 import { ArrowIcon } from '../parts/icons.tsx';
 import type { Names, Value } from '../protocol.ts';
 import { at, given, map, text } from '../read/parts.ts';
 import { listed, t } from '../text.ts';
-import { items, nameOf, textOf } from '../values.ts';
+import { items, textOf } from '../values.ts';
 import type { Fields } from '../wire/news.ts';
 
 export function namesOf(change: Fields): Names {
@@ -14,7 +15,10 @@ export function namesOf(change: Fields): Names {
   );
 }
 
-/** A change in the words of the server: what it was, what is wanted, and what it is now if that is something else. */
+/**
+ * A change in the words of the server: what it was, what is wanted, and what it is now if that is
+ * something else. Somebody decides about it, so nothing of it is left out.
+ */
 export function Change({ change }: { readonly change: Fields }) {
   const names = namesOf(change);
   const field = readPart(
@@ -22,10 +26,10 @@ export function Change({ change }: { readonly change: Fields }) {
     map(change, 'shape'),
     given({ title: text(change, 'title'), optional: true }),
   );
-  const words = (name: string) => show(field, at(change, name) ?? null, names);
+  const words = (name: string) => wholly(field, at(change, name) ?? null, names);
   const named = (value: Value | undefined) =>
-    listed(items(value).map((one) => nameOf(textOf(one), names)));
-  const told = (one: Value) => (Array.isArray(one) ? named(one) : nameOf(textOf(one), names));
+    listed(items(value).map((one) => plainly(one, names)));
+  const told = (one: Value) => (Array.isArray(one) ? named(one) : plainly(one, names));
   const value = at(change, 'value');
   const verb = text(change, 'verb');
   const state = text(change, 'state');

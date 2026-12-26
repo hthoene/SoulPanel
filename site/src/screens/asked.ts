@@ -48,20 +48,21 @@ export function useSending() {
   const { connection } = usePanel();
   const [step, setStep] = useState<SaveStep>();
   const [problem, setProblem] = useState<string>();
-  async function send(question: Fields): Promise<boolean> {
+  /** `needsResults`: without the word of a single plugin nothing has become of it. */
+  async function send(question: Fields, needsResults = true): Promise<boolean> {
     setProblem(undefined);
     setStep({ step: 'checking' });
     try {
       const { results } = await connection.send(question, setStep);
       const wrong = results.find(({ result }) => result !== 'saved' && result !== 'in-force');
-      if (!wrong) return true;
+      if (!wrong && (results.length > 0 || !needsResults)) return true;
       setProblem(
-        [wrong.at.find((one) => one.text)?.text, wrong.text].find(Boolean) ??
-          (wrong.result === 'conflict'
+        [wrong?.at.find((one) => one.text)?.text, wrong?.text].find(Boolean) ??
+          (wrong?.result === 'conflict'
             ? t('Somebody else has changed the same value.')
-            : wrong.result === 'unknown'
-              ? t('It is not certain whether this was saved. Look at the values again.')
-              : t('The plugin did not take it.')),
+            : wrong?.result === 'refused'
+              ? t('The plugin did not take it.')
+              : t('It is not certain whether this was saved. Look at the values again.')),
       );
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;

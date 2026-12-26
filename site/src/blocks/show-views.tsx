@@ -102,7 +102,7 @@ export const MetricView = display(
     const direction = DIRECTIONS.find((one) => before && one === text(before, 'direction'));
     const course = list(has, 'course')
       .slice(-500)
-      .map((one) => (typeof one === 'number' ? one : null));
+      .map((one) => (typeof one === 'number' && Number.isFinite(one) ? one : null));
     return (
       <div className="sp-metric">
         <Metric

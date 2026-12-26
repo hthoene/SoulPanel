@@ -2,6 +2,7 @@ import { type ComponentType, useEffect } from 'react';
 import { loadAhead } from './blocks/register.ts';
 import type { Connection } from './connection.ts';
 import { Panel, PanelContext, usePart } from './panel.ts';
+import { Boundary } from './parts/boundary.tsx';
 import { EndScreen } from './screens/end.tsx';
 import { loadPage } from './screens/page-late.ts';
 import { Frame } from './screens/frame.tsx';
@@ -10,7 +11,9 @@ import { Frame } from './screens/frame.tsx';
 export function Inside({ panel }: { readonly panel: Panel }) {
   return (
     <PanelContext value={panel}>
-      <Screen />
+      <Boundary>
+        <Screen />
+      </Boundary>
     </PanelContext>
   );
 }

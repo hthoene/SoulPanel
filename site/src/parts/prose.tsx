@@ -48,7 +48,7 @@ function blocksOf(text: string): ReactNode[] {
   return all;
 }
 
-const MARKS = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)/g;
+const MARKS = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^[\]\n]+)\]\((https?:\/\/[^\s()]+)\)/g;
 
 function inline(text: string): ReactNode[] {
   const all: ReactNode[] = [];
@@ -59,11 +59,16 @@ function inline(text: string): ReactNode[] {
     end = found.index + whole.length;
     if (bold !== undefined) all.push(<strong key={end}>{bold}</strong>);
     else if (code !== undefined) all.push(<code key={end}>{code}</code>);
-    else if (address !== undefined) {
+    else {
+      const outside = outsideOf(address ?? '');
       all.push(
-        <Outside key={end} address={address}>
-          {title}
-        </Outside>,
+        outside === undefined ? (
+          whole
+        ) : (
+          <Outside key={end} address={outside}>
+            {title ?? ''}
+          </Outside>
+        ),
       );
     }
   }
@@ -71,29 +76,35 @@ function inline(text: string): ReactNode[] {
   return all;
 }
 
-/** Only these two are followed. Anything else, such as a script, is no address. */
-export const isAddress = (text: string): boolean => {
+/**
+ * An address as the browser follows it, so that nothing in it is hidden or turned round. Only http
+ * and https are followed. One with a name before an `@` is none either: it is there to look like
+ * another website.
+ */
+export function outsideOf(text: string): string | undefined {
   try {
-    return /^https?:$/.test(new URL(text).protocol);
+    const { protocol, username, password, href } = new URL(text);
+    return /^https?:$/.test(protocol) && !username && !password ? href : undefined;
   } catch {
-    return false;
+    return undefined;
   }
-};
+}
 
 /** Leads away from the panel, so the whole address is there before anybody presses it. */
 export function Outside({
   address,
   children,
 }: {
+  /** As `outsideOf` gives it. */
   readonly address: string;
-  readonly children: ReactNode;
+  readonly children: string;
 }) {
   return (
     <>
       <TextLink href={address} target="_blank" rel="noopener noreferrer nofollow">
         {children}
       </TextLink>
-      {children !== address && <span className="sp-address"> ({address})</span>}
+      {outsideOf(children) !== address && <span className="sp-address"> ({address})</span>}
     </>
   );
 }

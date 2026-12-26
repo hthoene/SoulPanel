@@ -31,7 +31,10 @@ export default function MapView({ block, place }: BlockProps<MapBlock>) {
   const { shapes, facts } = useMemo(() => readContent(value), [value]);
   const own = shapes.find(({ id }) => id === place.object);
   if (!own) return null;
-  const size = [own.to[0] - own.from[0], own.to[1] - own.from[1]] as const;
+  const size = [
+    Math.max(own.to[0] - own.from[0], 1),
+    Math.max(own.to[1] - own.from[1], 1),
+  ] as const;
   const scale = Math.min(WIDTH / (size[0] * 1.6), HEIGHT / (size[1] * 1.6));
   const [wide, high] = [WIDTH / scale, HEIGHT / scale];
   const left = (own.from[0] + own.to[0] - wide) / 2;

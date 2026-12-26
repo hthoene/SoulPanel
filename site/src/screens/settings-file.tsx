@@ -14,7 +14,7 @@ import { at, flag, maps, number, text } from '../read/parts.ts';
 import { ownAddress, replace, useRoute } from '../route.ts';
 import { MOST_PLACES, placesIn, pluginOf, takeOver } from '../settings-file.ts';
 import { locale, plural, t } from '../text.ts';
-import { saveFile } from '../transfers.ts';
+import { nameToSave, saveFile } from '../transfers.ts';
 import type { Fields } from '../wire/news.ts';
 import { OwnHeader } from './own.tsx';
 import { Change } from './told-change.tsx';
@@ -80,8 +80,12 @@ function Save({ plugin, title }: { readonly plugin: string; readonly title: stri
     setSaved(undefined);
     try {
       const answer = await connection.ask({ ask: 'settings', plugin });
-      const name = text(answer, 'name') ?? `${plugin}.json`;
-      saveFile(name, new Blob([text(answer, 'text') ?? ''], { type: 'application/json' }));
+      const sheet = text(answer, 'text');
+      if (sheet === undefined) {
+        throw new NoAnswer(t('Your server gave an answer this site does not understand.'));
+      }
+      const name = nameToSave(`${(text(answer, 'name') ?? plugin).replace(/\.json$/i, '')}.json`);
+      saveFile(name, new Blob([sheet], { type: 'application/json' }));
       setSaved({ name, left: maps(answer, 'left') });
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;

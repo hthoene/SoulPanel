@@ -54,6 +54,8 @@ export interface Connection {
   readonly phase: Phase;
   /** Whether the game server hears just now. */
   readonly online: boolean;
+  /** The session is over, and something was sent that no answer has come to. */
+  readonly isUnanswered: boolean;
   /** What the game server can do besides the first set, such as `find-1`. */
   readonly can: ReadonlySet<string>;
   listen(hear: (news: News) => void): () => void;
