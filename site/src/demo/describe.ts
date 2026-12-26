@@ -81,7 +81,7 @@ export function field(sketch: Sketch, missing?: string): Fields {
     'none-title': 'noneTitle' in sketch ? sketch.noneTitle : undefined,
     // What has no default may be missing.
     optional: sketch.default === undefined ? true : undefined,
-    options: 'ask' in sketch ? true : undefined,
+    options: 'ask' in sketch || kind === 'people' ? true : undefined,
     secret: kind === 'secret' ? true : undefined,
   });
 }

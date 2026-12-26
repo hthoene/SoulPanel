@@ -94,6 +94,11 @@ const toggles: readonly { id: Situation; title: string; help: string }[] = [
     title: 'I may only look',
     help: 'The right to change things is taken away. Works at once.',
   },
+  {
+    id: 'propose',
+    title: 'I may only propose',
+    help: 'What you change waits until somebody else agrees.',
+  },
   { id: 'offline', title: 'No connection', help: 'Typing goes on, saving waits.' },
   {
     id: 'slow',

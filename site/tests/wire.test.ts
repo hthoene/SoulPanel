@@ -294,8 +294,9 @@ test('a_browser_comes_back_only_where_that_can_help', async () => {
   assert.deepEqual(await closed(true, [4001, 4004]), { heard: ['over'], waits: [500] });
   const missing = await closed(
     true,
-    Array.from({ length: 9 }, () => 4001),
+    Array.from({ length: 60 }, () => 4001),
   );
-  assert.deepEqual([missing.heard, missing.waits.length], [['expired'], 5]);
+  const waited = missing.waits.reduce((sum, ms) => sum + ms, 0) / 60_000;
+  assert.deepEqual([missing.heard, Math.round(waited)], [['expired'], 10]);
   assert.deepEqual((await after(4008, 4008, 4008, 4008, 4008, 4008)).heard, ['over']);
 });

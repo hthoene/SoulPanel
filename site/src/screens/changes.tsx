@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ArrowIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel } from '../panel.ts';
 import { isOrder } from '../fields/objects.ts';
+import type { Place } from '../protocol.ts';
 import { keyOf } from '../values.ts';
 import { plural, t } from '../text.ts';
 
@@ -20,10 +21,10 @@ function grouped(entries: readonly Entry[]) {
   }));
 }
 
-function placeName(entry: Entry): string {
+function placeName(entry: Entry, titleOf: (place: Place) => string): string {
   return isOrder(entry.draft.field) || !entry.draft.field.path.startsWith('@')
     ? entry.draft.where
-    : t('Items');
+    : titleOf(entry.draft.home);
 }
 
 export function changesAsText(entries: readonly Entry[]): string {
@@ -67,7 +68,7 @@ export function ChangeList({
           <h3>{panel.title(plugin)}</h3>
           {places.map(({ key, changes }) => (
             <div key={key}>
-              {changes[0] && <h4>{placeName(changes[0])}</h4>}
+              {changes[0] && <h4>{placeName(changes[0], (place) => panel.titleOf(place))}</h4>}
               <ul>
                 {changes.map((entry) => (
                   <li key={entry.key} data-issue={entry.issue}>

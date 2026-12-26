@@ -23,6 +23,7 @@ import { type Block, isField, type Item, type PageAnswer, type Place } from '../
 import { addressOf, go, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
 import { focusField } from './save-bar.tsx';
+import { saying } from './saying.ts';
 import { plural, rich, t } from '../text.ts';
 
 /** One page of a plugin, or one object of it, drawn from its description. */
@@ -88,7 +89,12 @@ export function PageScreen({ place }: { readonly place: Place }) {
             page?.state === 'ready' &&
             place.object !== undefined &&
             page.answer.can.has('remove') && (
-              <Remove place={place} title={name} text={page.answer.page.object?.removal} />
+              <Remove
+                place={place}
+                title={name}
+                text={page.answer.page.object?.removal}
+                isProposal={page.answer.proposes.has('remove')}
+              />
             )
           }
         />
@@ -193,7 +199,7 @@ function Content({
   readonly place: Place;
   readonly title: string;
 }) {
-  const { page, can } = answer;
+  const { page, can, proposes } = answer;
   const { items, aside } = place.object === undefined ? page : (page.object ?? page);
   const parts = { can, place, home: place, where: title };
   const { query } = useRoute();
@@ -237,6 +243,11 @@ function Content({
           </span>
         </p>
       )}
+      {proposes.has('change') && (
+        <p className="sp-look-only">
+          <span>{t('What you change here is proposed. Somebody else decides about it.')}</span>
+        </p>
+      )}
       {items.length === 0 && (
         <p className="sp-help">{t('There is nothing to set up on this page.')}</p>
       )}
@@ -247,12 +258,12 @@ function Content({
             <Items items={aside} {...parts} />
           </aside>
         </div>
-      ) : sections.length > 2 ? (
+      ) : sections.length > 2 || sections.some((one) => entryOf(one).items) ? (
         <TableOfContents
           className="sp-contents"
           // The address holds the page.
           onNavigate={(_, event) => event.preventDefault()}
-          items={sections.map(({ id, title: text }) => ({ href: `#${id}` as const, label: text }))}
+          items={sections.map(entryOf)}
         >
           {main}
         </TableOfContents>
@@ -262,6 +273,16 @@ function Content({
     </>
   );
 }
+
+const linkTo = ({ id, title }: Block) => ({ href: `#${id}` as const, label: title });
+/** Headings that stand above others have these below them. */
+const entryOf = (block: Block) => {
+  const inside = blockKinds.get(block.kind)?.items?.(block) ?? [];
+  const below = inside.flatMap((item) => (isField(item) ? [] : [item]));
+  const isChapter = inside.length > 0 && below.length === inside.length && below.every(isSection);
+  return { ...linkTo(block), ...(isChapter && { items: below.map(linkTo) }) };
+};
+const isSection = ({ kind }: Block) => kind === 'section';
 
 /** Also those in others. */
 const blocksIn = (items: readonly Item[]): readonly Block[] =>
@@ -273,41 +294,70 @@ function Remove({
   place,
   title,
   text = t('It is deleted at once.'),
+  isProposal,
 }: {
   readonly place: Place;
   readonly title: string;
   readonly text: string | undefined;
+  readonly isProposal: boolean;
 }) {
   const panel = usePanel();
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const step = usePart((state) => (state.removing === keyOf(place) ? state.saving : undefined));
+  const isBusy = step !== undefined;
   const unsaved = usePart(
     (state) => [...state.drafts.keys()].filter((key) => key.startsWith(`${keyOf(place)}\n`)).length,
   );
   return (
     <>
-      <Button onClick={() => setAsking(true)}>{t('Delete …')}</Button>
+      <Button onClick={() => setAsking(true)}>
+        {isProposal ? t('Propose to delete …') : t('Delete …')}
+      </Button>
       {asking && (
         <Modal
-          title={t('Delete {title}?', { title })}
-          action={t('Delete {title}', { title })}
+          title={
+            isProposal
+              ? t('Propose to delete {title}?', { title })
+              : t('Delete {title}?', { title })
+          }
+          action={
+            isBusy
+              ? isProposal
+                ? t('Being proposed …')
+                : t('Being deleted …')
+              : isProposal
+                ? t('Propose it')
+                : t('Delete {title}', { title })
+          }
           danger
           onClose={() => setAsking(false)}
           onSubmit={() => {
-            void panel.remove(place).then((reason) => {
+            if (isBusy) return;
+            setProblem(undefined);
+            void panel.remove(place).then(({ problem: reason, isProposed }) => {
               setProblem(reason);
               if (reason !== undefined) return;
+              if (isProposed) {
+                setAsking(false);
+                panel.toast(t('Proposed. Somebody else decides about it.'));
+                return;
+              }
               go(addressOf({ plugin: place.plugin, page: place.page }));
               panel.toast(t('{title} was deleted', { title }));
             });
           }}
         >
           <p>
-            {text}
-            {unsaved > 0 &&
+            {isProposal ? t('It stays until somebody who may do so agrees.') : text}
+            {!isProposal &&
+              unsaved > 0 &&
               ` ${plural(unsaved, 'Your unsaved change to it goes with it.', 'Your {n} unsaved changes to it go with it.')}`}
           </p>
-          {problem && <p className="sp-problem">{problem}</p>}
+          <div role="status">
+            {step && <p className="sp-remark">{saying(step, (plugin) => panel.title(plugin))}</p>}
+            {problem && <p className="sp-problem">{problem}</p>}
+          </div>
         </Modal>
       )}
     </>

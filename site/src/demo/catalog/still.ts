@@ -96,6 +96,7 @@ export class StillServer implements Connection {
       server: 'catalog',
       person: 'Alex',
       role: 'Admin',
+      may: new Set<string>(),
       plugins: [],
       waiting: [],
     });
@@ -110,6 +111,7 @@ export class StillServer implements Connection {
       // What is asked for later is not here yet.
       values: new Map([...(silent ? [] : readValues(values)), ...this.#news]),
       can: new Set(can),
+      proposes: new Set(),
       rows: new Map(),
     });
   }
@@ -158,17 +160,19 @@ export class StillServer implements Connection {
 
   find = () => Promise.resolve([]);
 
-  save() {
+  ask = () => this.#quiet<Fields>({});
+
+  send() {
     const { refusal } = this.#scene;
     if (refusal === undefined) return Promise.reject(new NoAnswer('Nothing is saved here.'));
-    return Promise.resolve([
-      {
-        plugin: 'catalog',
-        result: 'refused' as const,
-        text: refusal,
-        at: [{ change: 0, path: 'example', text: refusal }],
-      },
-    ]);
+    const result = {
+      plugin: 'catalog',
+      result: 'refused' as const,
+      text: refusal,
+      made: new Map(),
+      at: [{ change: 0, path: 'example', text: refusal }],
+    };
+    return Promise.resolve({ results: [result], isProposed: false });
   }
 
   end = () => undefined;

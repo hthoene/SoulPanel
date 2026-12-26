@@ -364,9 +364,9 @@ export const regionsPage = (missing?: string): Described => ({
           { path: 'owners', title: 'Owners', shape: TEXT, search: true },
           { path: 'size', title: 'Size', shape: TEXT },
           { path: 'flags', title: 'Flags set', shape: { kind: 'whole' }, sort: true },
-          { path: 'priority', title: 'Priority', shape: { kind: 'whole' }, sort: true },
+          { path: 'priority', title: 'Priority', shape: { kind: 'whole' }, sort: true, edit: true },
         ],
-        filters: ['world'],
+        filters: ['world', 'owners', 'priority'],
       },
     ],
     object: [

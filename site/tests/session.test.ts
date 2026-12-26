@@ -1,6 +1,7 @@
 // The site and a game server through a whole session, with everything sealed between them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { maps } from '../src/read/parts.ts';
 import { talking, until } from './talking.ts';
 
 const settings = { plugin: 'souledit', page: 'settings' };
@@ -45,6 +46,67 @@ test('nothing_typed_is_lost_when_somebody_else_is_faster', async () => {
   panel.keepMine(entry?.key ?? '');
   await panel.save();
   assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'greeting')], [0, 'Mine']);
+});
+
+test('the_value_somebody_has_seen_is_no_conflict_with_another_version', async () => {
+  const { panel, type, state } = await talking();
+  await panel.load(spawn);
+  const seen = panel.valueOf(spawn, 'priority');
+  type(spawn, 'priority', 77);
+  // Such as after the file was edited by hand and read again.
+  const cells = new Map([['priority', { value: seen, version: 'another' }]]);
+  panel.takeRows({ plugin: 'soulguard', page: 'regions' }, [
+    { id: 'world/spawn', title: 'spawn', cells },
+  ]);
+  const [entry] = panel.entries();
+  assert.deepEqual([entry?.issue, entry?.draft.version], [undefined, 'another']);
+  await panel.load(spawn);
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(spawn, 'priority')], [0, 77]);
+});
+
+test('what_is_typed_until_it_is_called_saved_is_not_lost', async () => {
+  const { panel, session, type, state } = await talking();
+  await panel.load(settings);
+  const before = panel.valueOf(settings, 'history.steps');
+  const states = new Set<boolean>();
+  const page = session.page.bind(session);
+  // The answer to the save is there, and the page is asked for the values.
+  session.page = async (place) => {
+    const answer = await page(place);
+    type(settings, 'history.steps', 252);
+    states.add(state().saving !== undefined);
+    return answer;
+  };
+  type(settings, 'history.steps', 250);
+  const saved = panel.save();
+  type(settings, 'history.steps', 251);
+  await saved;
+  assert.deepEqual([...states], [true]);
+  const [entry] = panel.entries();
+  assert.deepEqual([entry?.draft.value, entry?.draft.was, entry?.issue], [252, 250, undefined]);
+  session.page = page;
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(settings, 'history.steps')], [0, 252]);
+
+  // Going back while it is on its way is a change of what is saved by then.
+  type(settings, 'history.steps', before);
+  const again = panel.save();
+  type(settings, 'history.steps', 252);
+  await again;
+  assert.equal(panel.valueOf(settings, 'history.steps'), 252);
+  assert.equal(state().drafts.size, 1);
+});
+
+test('a_save_that_cannot_go_out_says_so', async () => {
+  const { panel, type, state } = await talking();
+  await panel.load(settings);
+  type(settings, 'history.steps', 250);
+  const making = panel.create({ plugin: 'shop', page: 'stalls' }, 'Bakery', {});
+  await panel.save();
+  assert.equal(state().outcome?.problems.length, 1);
+  assert.equal(state().drafts.size, 1);
+  await making;
 });
 
 test('a_refused_value_stays_with_its_reason', async () => {
@@ -130,9 +192,9 @@ test('an_object_is_removed_only_as_it_was_seen', async () => {
   const { panel } = await talking();
   const other = { ...spawn, object: 'world/arena' };
   await panel.load(other);
-  assert.equal(await panel.remove(other), undefined);
+  assert.equal((await panel.remove(other)).problem, undefined);
   // Nobody has looked at this one.
-  assert.equal(await panel.remove({ ...spawn, object: 'world/shops' }), CHANGED);
+  assert.equal((await panel.remove({ ...spawn, object: 'world/shops' })).problem, CHANGED);
 });
 
 test('an_ended_session_keeps_what_was_typed', async () => {
@@ -154,9 +216,37 @@ test('what_is_not_on_the_disk_yet_is_not_called_saved', async () => {
   assert.match(state().outcome?.waiting[0]?.title ?? '', /not on the disk yet/);
   await panel.load(spawn);
   server.setNextSave('disk-full');
-  assert.equal(await panel.remove(spawn), undefined);
+  assert.equal((await panel.remove(spawn)).problem, undefined);
   assert.match(state().outcome?.waiting[0]?.title ?? '', /SoulGuard.*not on the disk yet/);
   await server.host.end('stopping');
   await until('the end', () => panel.connection.phase.phase === 'ended');
   assert.equal(state().outcome?.waiting.length, 1);
+});
+
+test('what_is_only_proposed_waits_and_leaves_the_value_alone', async () => {
+  const { server, panel, state, type } = await talking((made) => made.on.add('propose'));
+  await panel.load(settings);
+  type(settings, 'history.steps', 7);
+  await panel.save('It is enough');
+  assert.equal(state().drafts.size, 0);
+  assert.equal(state().outcome?.proposed, 1);
+  assert.equal(state().outcome?.problems.length, 0);
+  assert.notEqual(panel.valueOf(settings, 'history.steps'), 7);
+
+  // Somebody who may do so agrees.
+  server.set('propose', false);
+  const [mine] = maps(await panel.connection.ask({ ask: 'proposals' }), 'proposals');
+  const decided = await panel.connection.send(
+    { ask: 'decide', proposal: mine?.id ?? null, yes: [{ index: 0, version: 'none' }], no: [] },
+    () => undefined,
+  );
+  assert.equal(decided.results[0]?.result, 'conflict');
+  const shown = await panel.connection.ask({ ask: 'proposal', proposal: mine?.id ?? null });
+  const version = maps(shown, 'changes')[0]?.version ?? null;
+  const again = await panel.connection.send(
+    { ask: 'decide', proposal: mine?.id ?? null, yes: [{ index: 0, version }], no: [] },
+    () => undefined,
+  );
+  assert.equal(again.results[0]?.result, 'saved');
+  await until('the agreed value', () => panel.valueOf(settings, 'history.steps') === 7);
 });

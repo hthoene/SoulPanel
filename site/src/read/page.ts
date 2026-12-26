@@ -1,6 +1,6 @@
 import { blockKinds } from '../blocks/register.ts';
 import { readField as readEditor } from '../fields/register.ts';
-import type { Block, Condition, Counts, Field, Item, Mark, Page } from '../protocol.ts';
+import type { Block, Condition, Field, Item, Mark, Page } from '../protocol.ts';
 import type { Cbor } from '../wire/cbor.ts';
 import type { Fields } from '../wire/news.ts';
 import {
@@ -13,6 +13,7 @@ import {
   map,
   maps,
   MOST_ELSE,
+  readCounts,
   text,
   texts,
 } from './parts.ts';
@@ -21,7 +22,6 @@ const MOST_ITEMS = 400;
 const MOST_LEVELS = 8;
 
 const MARKS: readonly Mark[] = ['normal', 'careful', 'private', 'power', 'locked'];
-const COUNTS: readonly Counts[] = ['now', 'reload', 'restart'];
 
 /** A description beyond the limits. It is named as wrong instead of being drawn slowly. */
 export class TooMuch extends Error {}
@@ -31,10 +31,16 @@ export type ReadItems = (from: Fields, name: string) => readonly Item[];
 
 export function readPage(raw: Fields): Page {
   const read = reader();
+  const making = map(raw, 'making') ?? {};
   return {
     ...columns(read(raw, 'blocks')),
     ...(isList(at(raw, 'object')) && {
       object: { ...columns(read(raw, 'object')), ...given({ removal: text(raw, 'removal') }) },
+    }),
+    making: given({
+      title: text(making, 'title'),
+      help: text(making, 'help'),
+      options: text(making, 'options'),
     }),
     gone: new Map(
       Object.entries(map(raw, 'gone') ?? {}).map(([path, why]) => [
@@ -130,13 +136,14 @@ export function readField(raw: Fields): Field {
     path: text(raw, 'path') ?? '',
     // Neither a missing nor an unknown word makes a change easier.
     mark: MARKS.find((known) => known === mark) ?? 'power',
-    counts: counts === undefined ? 'now' : (COUNTS.find((known) => known === counts) ?? 'unknown'),
+    counts: counts === undefined ? 'now' : readCounts(counts),
     ...given({
       default: at(raw, 'default'),
       none: at(raw, 'none'),
       noneTitle: text(raw, 'none-title'),
       missing: text(raw, 'missing'),
     }),
+    proposes: flag(raw, 'proposes'),
     optional: flag(raw, 'optional'),
     was: texts(raw, 'was'),
   };

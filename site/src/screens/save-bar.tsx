@@ -1,5 +1,7 @@
 import { Button } from '@slop2gether/react/button';
 import { FormSaveBar } from '@slop2gether/react/form-save-bar';
+import { FormField } from '@slop2gether/react/form-field';
+import { Textarea } from '@slop2gether/react/textarea';
 import { IconButton } from '@slop2gether/react/icon-button';
 import { useEffect, useState } from 'react';
 import { Conflict, COUNTS } from '../fields/row.tsx';
@@ -67,12 +69,13 @@ export function SaveBar() {
   const online = usePart((state) => state.online);
   const [open, setOpen] = useState(false);
 
+  const wanted = entries.filter(({ draft }) => panel.isProposal(draft)).length;
   const calm = outcome && !outcome.problems.length && !outcome.waiting.length;
   useEffect(() => {
-    if (!calm || entries.length) return;
+    if (!calm) return;
     const timer = setTimeout(() => panel.dismissOutcome(), 5000);
     return () => clearTimeout(timer);
-  }, [calm, entries.length, panel]);
+  }, [calm, panel]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -101,20 +104,29 @@ export function SaveBar() {
     !online && t('saving waits for the connection'),
   ].filter(Boolean);
 
+  // Without anything left to save it is over, and must not come back with the next letter.
+  if (open && !entries.length) setOpen(false);
+
   const places = [...new Set(entries.map(({ draft }) => panel.title(draft.place.plugin)))];
   const dirty = entries.length > 0;
 
   return (
     <>
       <div className="sp-bar-place" role="status">
-        {outcome && !calm && !saving && <Troubles outcome={outcome} />}
+        {outcome && (!calm || dirty) && !saving && <Troubles outcome={outcome} />}
         {(saving !== undefined || dirty || calm) && (
           <FormSaveBar
             dirty={dirty || saving !== undefined}
             saving={saving !== undefined}
             unsavedLabel={changesOf(entries.length)}
             savingLabel={saving && saying(saving, (plugin) => panel.title(plugin))}
-            savedLabel={t('Saved')}
+            savedLabel={
+              !outcome?.proposed
+                ? t('Saved')
+                : outcome.saved.length
+                  ? t('Saved and proposed')
+                  : t('Proposed')
+            }
             note={
               saving ? (
                 ''
@@ -126,10 +138,15 @@ export function SaveBar() {
                   )}
                 </>
               ) : (
-                outcome?.saved.join(', ')
+                [
+                  ...(outcome?.saved ?? []),
+                  ...(outcome?.proposed ? [t('Somebody else decides about it')] : []),
+                ].join(', ')
               )
             }
-            saveLabel={t('Review and save')}
+            saveLabel={
+              wanted && wanted === entries.length ? t('Review and propose') : t('Review and save')
+            }
             onDiscard={() => panel.discard()}
             onSave={() => setOpen(true)}
           />
@@ -141,7 +158,11 @@ export function SaveBar() {
 }
 
 /** What was not saved, or not completely, until somebody closes it. */
-function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome: Outcome }) {
+function Troubles({
+  outcome: { saved, waiting, problems, proposed },
+}: {
+  readonly outcome: Outcome;
+}) {
   const panel = usePanel();
   return (
     <div className="sp-troubles">
@@ -151,6 +172,14 @@ function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome:
             <CheckIcon />
             <span>
               <strong>{t('Saved')}</strong> {saved.join(', ')}
+            </span>
+          </p>
+        )}
+        {proposed > 0 && (
+          <p>
+            <CheckIcon />
+            <span>
+              <strong>{t('Proposed')}</strong> {t('Somebody else decides about it')}
             </span>
           </p>
         )}
@@ -186,19 +215,33 @@ function Summary({
 }) {
   const panel = usePanel();
   const online = usePart((state) => state.online);
+  const isBusy = usePart((state) => state.saving !== undefined);
   const [tried, setTried] = useState(false);
+  // Else Enter would undo the first change, whose button comes first.
+  useEffect(focusNext, []);
   const open = entries.filter(({ issue }) => issue === 'conflict' || issue === 'mistake');
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone');
   const ready = entries.length - stuck.length;
+  const [why, setWhy] = useState('');
+  const going = entries.filter((entry) => !stuck.includes(entry));
+  const proposals = going.filter(({ draft }) => panel.isProposal(draft)).length;
+  const saves = ready - proposals;
   const power = usePart(({ drafts }) =>
-    [...drafts.values()].some(({ field }) => field.mark === 'power'),
+    [...drafts.values()].some((draft) => draft.field.mark === 'power' && !panel.isProposal(draft)),
   );
+  const propose = plural(proposals, 'propose {n} change', 'propose {n} changes');
+  const save = plural(saves, 'Save {n} change', 'Save {n} changes');
+  const action = !proposals
+    ? save
+    : saves
+      ? t('{save}, {propose}', { save, propose })
+      : plural(proposals, 'Propose {n} change', 'Propose {n} changes');
 
   return (
     <Modal
       wide
-      title={plural(ready, 'Save {n} change?', 'Save {n} changes?')}
-      action={ready && online ? plural(ready, 'Save {n} change', 'Save {n} changes') : undefined}
+      title={`${action}?`}
+      action={ready && online && !isBusy ? action : undefined}
       back={t('Keep editing')}
       onClose={onClose}
       onSubmit={() => {
@@ -208,12 +251,17 @@ function Summary({
           return;
         }
         onClose();
-        void panel.save();
+        void panel.save(why.trim());
       }}
     >
       {!online && (
         <p className="sp-remark">
           {t('There is no connection right now. You can save as soon as it is back.')}
+        </p>
+      )}
+      {isBusy && (
+        <p className="sp-remark">
+          {t('Something else is being saved right now. Try again when it is done.')}
         </p>
       )}
       {open.length > 0 && (
@@ -232,6 +280,19 @@ function Summary({
           )}
         </p>
       )}
+      {proposals > 0 && (
+        <FormField
+          label={t('Why you propose it')}
+          hint={t('Whoever decides reads it. You can leave it empty.')}
+        >
+          <Textarea
+            rows={2}
+            maxLength={300}
+            value={why}
+            onChange={(event) => setWhy(event.currentTarget.value)}
+          />
+        </FormField>
+      )}
       <ChangeList
         entries={entries}
         extra={(entry) => (
@@ -245,6 +306,9 @@ function Summary({
                 <UndoIcon />
               </IconButton>
             </span>
+            {saves > 0 && panel.isProposal(entry.draft) && (
+              <span className="sp-change-note">{t('Is proposed; somebody else decides')}</span>
+            )}
             {entry.draft.field.counts !== 'now' && (
               <span className="sp-change-note">{t(COUNTS[entry.draft.field.counts])}</span>
             )}

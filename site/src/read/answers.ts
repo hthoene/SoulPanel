@@ -4,9 +4,11 @@ import type {
   LogEntry,
   Names,
   Option,
+  PageAnswer,
   Place,
   Row,
   Rows,
+  Saved,
   SaveResult,
   SaveStep,
   Stamped,
@@ -26,6 +28,7 @@ import {
   list,
   map,
   maps,
+  readCounts,
   number,
   text,
   texts,
@@ -47,6 +50,7 @@ export function readStart(from: Fields): Start {
     server: text(from, 'server') ?? 'your server',
     person: text(from, 'person') ?? '',
     role: text(from, 'role') ?? '',
+    may: new Set(texts(from, 'may')),
     plugins: maps(from, 'plugins').map((plugin) => ({
       id: text(plugin, 'id') ?? '',
       title: text(plugin, 'title') ?? text(plugin, 'id') ?? '',
@@ -71,7 +75,7 @@ export const readLog = (from: Fields): readonly LogEntry[] =>
     id: text(one, 'id') ?? String(index),
     at: number(one, 'at') ?? 0,
     text: text(one, 'text') ?? '',
-    ...given({ detail: text(one, 'detail') }),
+    ...given({ person: text(one, 'person'), detail: text(one, 'detail') }),
   }));
 
 export function readStamped(from: Fields): Stamped {
@@ -82,6 +86,7 @@ export function readStamped(from: Fields): Stamped {
   const stored = at(from, 'stored');
   const by = map(from, 'by');
   const names = map(from, 'names');
+  const counts = at(from, 'counts');
   return {
     value: stored ?? live,
     version: text(from, 'version') ?? NOT_THERE,
@@ -90,6 +95,7 @@ export function readStamped(from: Fields): Stamped {
       isSet,
       above: isAbove ? at(from, 'value') : at(from, 'above'),
       names: names && namesIn(names),
+      counts: counts === undefined ? undefined : readCounts(counts),
       by: by && {
         name: text(by, 'name') ?? 'Somebody',
         how: text(by, 'how') ?? '',
@@ -115,9 +121,17 @@ export function readValues(from: Fields | undefined): Values {
 
 const VERBS: readonly Verb[] = ['change', 'make', 'remove'];
 
-/** Verbs this site does not know allow nothing here. */
-export const readCan = (from: Fields): ReadonlySet<Verb> =>
-  new Set(VERBS.filter((verb) => texts(from, 'can').includes(verb)));
+const PROPOSED = { change: 'propose', make: 'propose-make', remove: 'propose-remove' } as const;
+
+/** What the person can do here, and what of it only as a proposal. Other words allow nothing. */
+export function readCan(from: Fields): Pick<PageAnswer, 'can' | 'proposes'> {
+  const said = new Set(texts(from, 'can'));
+  const proposes = VERBS.filter((verb) => !said.has(verb) && said.has(PROPOSED[verb]));
+  return {
+    can: new Set([...VERBS.filter((verb) => said.has(verb)), ...proposes]),
+    proposes: new Set(proposes),
+  };
+}
 
 /**
  * Rows name their columns once: `paths`, then for each row `[id, title, cells, more]`. In `more` are
@@ -126,6 +140,8 @@ export const readCan = (from: Fields): ReadonlySet<Verb> =>
  */
 export function readRows(from: Fields): Rows {
   const paths = texts(from, 'paths');
+  const named = map(from, 'names');
+  const names = named && namesIn(named);
   const rows = list(from, 'rows').flatMap((row): Row[] => {
     if (!isList(row)) return [];
     const [id, title, cells, rest] = row;
@@ -150,6 +166,7 @@ export function readRows(from: Fields): Rows {
               {
                 value: (isList(cells) ? cells[index] : undefined) ?? null,
                 version: typeof version === 'string' ? version : UNKNOWN,
+                ...given({ names }),
               },
             ];
           }),
@@ -266,6 +283,12 @@ export const readResults = (from: Fields): readonly SaveResult[] =>
       // Whatever a newer server means by another word, it did not say "saved".
       result: RESULTS.find((known) => known === word) ?? 'unknown',
       ...given({ text: text(one, 'text') }),
+      made: new Map(
+        maps(one, 'made').flatMap((made) => {
+          const [change, object] = [number(made, 'change'), text(made, 'object')];
+          return change === undefined || object === undefined ? [] : [[change, object]];
+        }),
+      ),
       at: maps(one, 'at').map((part) => {
         const now = map(part, 'now');
         return {
@@ -279,3 +302,8 @@ export const readResults = (from: Fields): readonly SaveResult[] =>
       }),
     };
   });
+
+export const readSaved = (from: Fields): Saved => ({
+  results: readResults(from),
+  isProposed: at(from, 'proposal') !== undefined,
+});

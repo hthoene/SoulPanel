@@ -77,6 +77,81 @@
   }
 }
 
+/* Above the link that covers the row. */
+.sp-choose-cell,
+.sp-above,
+.sp-edit {
+  position: relative;
+  z-index: 1;
+}
+
+.sp-choose-cell {
+  inline-size: 2.5rem;
+}
+
+.sp-link-row[data-state='removed'] {
+  & a,
+  & td {
+    text-decoration: line-through;
+    color: var(--s2g-text-secondary);
+  }
+}
+
+/* A value that can be changed where it stands. */
+.sp-edit {
+  min-inline-size: 5rem;
+
+  & > button {
+    inline-size: 100%;
+    min-block-size: 2rem;
+    padding: var(--s2g-space-1) var(--s2g-space-2);
+    border: var(--s2g-border-width) dashed var(--s2g-border);
+    border-radius: var(--s2g-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: text;
+
+    &:hover {
+      border-color: var(--s2g-text-secondary);
+      background: var(--s2g-page);
+    }
+
+    &:focus-visible {
+      outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+      outline-offset: 0;
+    }
+  }
+
+  &[data-changed] > button {
+    border-style: solid;
+    background: var(--s2g-accent-soft);
+  }
+
+  &[data-wrong] > button {
+    border-color: var(--s2g-error-text, currentcolor);
+  }
+}
+
+@media (pointer: coarse) {
+  .sp-edit > button {
+    min-block-size: var(--s2g-control-height);
+  }
+}
+
+.sp-between[popover] {
+  inline-size: min(18rem, 100vw - 2rem);
+
+  & > * + * {
+    margin-block-start: var(--s2g-space-3);
+  }
+}
+
+.sp-table-tools > .sp-filter {
+  flex: 0 1 12rem;
+}
+
 .sp-unsaved {
   margin-inline-start: var(--s2g-space-2);
   color: var(--s2g-attention-text);

@@ -9,7 +9,7 @@ import { Items } from './item.tsx';
 import type { BlockProps } from './kind.ts';
 import type { HoldingBlock } from './layout.ts';
 import { blockKinds, fieldsIn } from './register.ts';
-import { InCard } from './shown.tsx';
+import { InCard, InChapter } from './shown.tsx';
 
 const isApart = (item: Item): boolean =>
   !isField(item) && blockKinds.get(item.kind)?.apart === true;
@@ -25,8 +25,13 @@ function runsOf(items: readonly Item[]): readonly (readonly Item[])[] {
   return runs;
 }
 
+/** It has nothing of its own, and is only the heading of others. */
+export const holdsSections = ({ items }: HoldingBlock): boolean =>
+  items.length > 0 && items.every((item) => !isField(item) && item.kind === 'section');
+
 export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) {
   const isInside = use(InCard);
+  const isBelow = use(InChapter);
   const isFolded = flag(block.raw, 'folded');
   const isChanged = usePart(
     ({ drafts }) =>
@@ -65,6 +70,17 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
       </div>
     );
   }
+  if (block.title && holdsSections(block)) {
+    return (
+      <section id={block.id} className="sp-chapter" aria-labelledby={`${block.id}-title`}>
+        <h2 id={`${block.id}-title`}>{block.title}</h2>
+        {help}
+        <InChapter value={true}>
+          <Items items={block.items} can={can} {...where} />
+        </InChapter>
+      </section>
+    );
+  }
   const card = (
     <InCard value={true}>
       {help}
@@ -74,7 +90,12 @@ export function SectionView({ block, can, ...where }: BlockProps<HoldingBlock>) 
   return (
     <>
       {block.title ? (
-        <Card id={block.id} className="sp-section" heading={block.title} headingAs="h2">
+        <Card
+          id={block.id}
+          className="sp-section"
+          heading={block.title}
+          headingAs={isBelow ? 'h3' : 'h2'}
+        >
           {card}
         </Card>
       ) : (

@@ -2,9 +2,9 @@ import { Button } from '@slop2gether/react/button';
 import { SettingRow } from '@slop2gether/react/setting-row';
 import { memo, type ReactNode, useMemo } from 'react';
 import { LockIcon } from '../parts/icons.tsx';
-import { type Entry, usePanel } from '../panel.ts';
+import { type Entry, usePanel, usePart } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
-import { same } from '../values.ts';
+import { keyOf, same } from '../values.ts';
 import { kindOf, show, showOwn } from './register.ts';
 import { anchorOf, controlOf, useField, type Where } from './use-field.ts';
 import { later, t } from '../text.ts';
@@ -35,6 +35,12 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     [now?.names, draft?.names],
   );
   const panel = usePanel();
+  // If all of the page is, the page says so once.
+  const isAlone = usePart(({ pages }) => {
+    if (!field.proposes) return false;
+    const page = pages[keyOf(where.home)];
+    return page?.state !== 'ready' || !page.answer.proposes.has('change');
+  });
   const id = anchorOf(where.place, field.path);
   const kind = kindOf(field);
   const Control = kind?.Control;
@@ -45,6 +51,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const aboveTitle = text(field.raw, 'above-title');
   const inherits = now?.above !== undefined || aboveTitle !== undefined;
   const isInherited = inherits && value === null;
+  const counts = now?.counts ?? field.counts;
   const notes = [
     !bare && <code key="path">{field.path}</code>,
     field.default !== undefined && !entry && now && !same(now.value, field.default) && (
@@ -53,9 +60,11 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     now?.until !== undefined && !entry && (
       <span key="until" data-strong="">
         {t(
-          field.counts === 'reload'
+          counts === 'reload'
             ? 'Waits until the plugin is reloaded. Until then: {value}'
-            : 'Waits for a restart. Until then: {value}',
+            : counts === 'now'
+              ? 'Changed in the file, not read yet. In force: {value}'
+              : 'Waits for a restart. Until then: {value}',
           { value: show(field, now.until, names) },
         )}
       </span>
@@ -75,7 +84,10 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     !kind && !isBarred && (
       <span key="unknown">{t('Needs a newer SoulPanel site to be changed here')}</span>
     ),
-    isPower && !locked && <span key="mark">{t('Asks for your yes in the game')}</span>,
+    isPower && !locked && !field.proposes && (
+      <span key="mark">{t('Asks for your yes in the game')}</span>
+    ),
+    isAlone && !locked && <span key="proposes">{t('Is proposed; somebody else decides')}</span>,
   ].filter(Boolean);
   const problem = entry && (entry.issue === 'mistake' || entry.issue === 'refused');
   return (
@@ -129,7 +141,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
             title={field.title}
             words={now?.above === undefined ? undefined : show(field, now.above, names)}
             from={aboveTitle}
-            set={() => set(now?.above ?? field.default ?? startOf(field))}
+            set={() => set(now?.above ?? startOf({ ...field, optional: false }))}
           />
         ) : inherits ? (
           <Own field={field} clear={() => set(null)}>

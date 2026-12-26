@@ -6,14 +6,17 @@ import { SearchField } from '@slop2gether/react/search-field';
 import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { SkipLink } from '@slop2gether/react/skip-link';
 import { Toast } from '@slop2gether/react/toast';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { Shape } from '../blocks/shape.tsx';
+import { dress, fetched } from '../fetched.ts';
 import { Logo, SearchIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { chosenMode, type Mode, setMode } from '../parts/mode.ts';
 import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Place, Start } from '../protocol.ts';
-import { addressOf, useRoute } from '../route.ts';
+import { addressOf, ownAddress, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
+import { OWN_TITLES, ownPages } from './own-pages.ts';
 import { PageScreen } from './page-late.ts';
 import { SaveBar } from './save-bar.tsx';
 import { Search } from './search.tsx';
@@ -23,6 +26,11 @@ import { locale, number, plural, rich, t } from '../text.ts';
 
 /** How a session ends: `forget` also removes everything this browser has kept. */
 type Way = 'end' | 'forget';
+
+const OwnScreen = lazy(async () => {
+  const [file] = await Promise.all([fetched(() => import('./own.tsx')), dress('more')]);
+  return file;
+});
 
 /** With more plugins than this only the one at hand is unfolded, and a filter helps. */
 const FEW = 6;
@@ -34,7 +42,7 @@ export function Frame() {
   const toast = usePart((state) => state.toast);
   const unsaved = usePart((state) => state.drafts.size > 0);
   const kept = usePart((state) => state.kept);
-  const { place } = useRoute();
+  const { place, own } = useRoute();
   const search = useRef<HTMLDialogElement>(null);
   const [ending, setEnding] = useState<Way>();
   const canFind = panel.connection.can.has('find-1');
@@ -49,7 +57,7 @@ export function Frame() {
     return () => removeEventListener('keydown', press);
   }, [canFind]);
 
-  const key = place ? keyOf(place) : '';
+  const key = place ? keyOf(place) : (own ?? '');
   useEffect(() => {
     const main = document.getElementById('main');
     main?.scrollTo({ top: 0, behavior: 'instant' });
@@ -117,13 +125,21 @@ export function Frame() {
           <div className="sp-offline" role="alert">
             <strong>{t('The connection to your server is lost.')}</strong>{' '}
             {rich(
-              'You can go on typing. SoulPanel tries again by itself. If your server was restarted, type <code>/soulpanel</code> in the game and open the new link.',
+              'You can go on typing. SoulPanel tries again by itself, also after a restart of your server. If that takes longer than ten minutes, type <code>/soulpanel</code> in the game and open the new link.',
               { code: (inner) => <code>{inner}</code> },
             )}{' '}
             {unsaved && kept && <> {t('What you have typed is there again.')}</>}
           </div>
         )}
-        {place ? <PageScreen key={key} place={place} /> : <StartScreen />}
+        {place ? (
+          <PageScreen key={key} place={place} />
+        ) : own ? (
+          <Suspense fallback={<Shape />}>
+            <OwnScreen key={own} own={own} />
+          </Suspense>
+        ) : (
+          <StartScreen />
+        )}
       </AppShell>
       <Search dialog={search} />
       <Toast
@@ -246,7 +262,8 @@ function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () =
 const pageKey = ({ plugin, page }: Place) => `${plugin}\n${page}`;
 
 function Menu({ start }: { readonly start: Start }) {
-  const { place } = useRoute();
+  const { place, own } = useRoute();
+  const toDecide = usePart((state) => state.toDecide);
   // Its text only changes with the first change of a page, not with every key.
   const unsaved = usePart((state) =>
     [...new Set([...state.drafts.values()].map(({ place: at }) => pageKey(at)))].join('\t'),
@@ -264,9 +281,19 @@ function Menu({ start }: { readonly start: Start }) {
 
   return (
     <>
-      <SidebarItem href={addressOf()} aria-current={place ? undefined : 'page'}>
+      <SidebarItem href={addressOf()} aria-current={place || own ? undefined : 'page'}>
         {t('Overview')}
       </SidebarItem>
+      {ownPages(usePanel()).map((one) => (
+        <SidebarItem
+          key={one}
+          href={ownAddress(one)}
+          aria-current={own === one ? 'page' : undefined}
+          count={one === 'proposals' && toDecide ? number(toDecide) : undefined}
+        >
+          {t(OWN_TITLES[one])}
+        </SidebarItem>
+      ))}
       {many && (
         <SearchField
           aria-label={t('Find a plugin')}

@@ -8,7 +8,8 @@ import { TextLink } from '@slop2gether/react/text-link';
 import { lazy, Suspense, useEffect } from 'react';
 import { dress, fetched } from '../fetched.ts';
 import { usePanel, usePart } from '../panel.ts';
-import { addressOf } from '../route.ts';
+import { addressOf, ownAddress } from '../route.ts';
+import { ownPages } from './own-pages.ts';
 import { ago } from '../values.ts';
 import { number, plural, t } from '../text.ts';
 
@@ -24,6 +25,7 @@ export function StartScreen() {
   const log = usePart((state) => state.log) ?? [];
   const { waiting = [], plugins = [] } = start ?? {};
   const hasWork = usePart((state) => state.work.length > 0);
+  const toDecide = usePart((state) => state.toDecide);
   const isKnown = start !== undefined;
   useEffect(() => {
     if (isKnown) void panel.loadLog();
@@ -47,6 +49,18 @@ export function StartScreen() {
             : t('Asking your server …')
         }
       />
+      {toDecide > 0 && (
+        <Notice
+          variant="info"
+          label={plural(
+            toDecide,
+            '{n} proposal waits for your decision',
+            '{n} proposals wait for your decision',
+          )}
+        >
+          <TextLink href={ownAddress('proposals')}>{t('Look at them')}</TextLink>
+        </Notice>
+      )}
       {waiting.length > 0 && (
         <Notice
           variant="info"
@@ -104,14 +118,17 @@ export function StartScreen() {
           <section className="sp-log">
             <h2>{t('Last changes')}</h2>
             <ActivityTimeline
-              items={log.map(({ id, at, text, detail }) => ({
+              items={log.map(({ id, at, person, text, detail }) => ({
                 id,
                 dateTime: new Date(at * 1000).toISOString(),
                 time: ago(at),
-                event: text,
-                details: detail,
+                event: [person, text].filter(Boolean).join(' · '),
+                details: detail?.replaceAll('\n', '; '),
               }))}
             />
+            {ownPages(panel).includes('log') && (
+              <TextLink href={ownAddress('log')}>{t('The whole log')}</TextLink>
+            )}
           </section>
         )}
       </div>

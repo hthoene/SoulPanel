@@ -34,6 +34,8 @@ export type Stamped = {
   readonly version: string;
   /** What is in force until then. */
   readonly until?: Value;
+  /** What it waits for, if that is not what its field says: a file edited by hand waits for a reload. */
+  readonly counts?: Counts;
   /** For a secret, whose value is never sent. If there is one, `value` is `true`. */
   readonly isSet?: boolean;
   /** What counts while there is no value of its own, such as that of a group above. */
@@ -83,6 +85,8 @@ export type Field = Common & {
   readonly noneTitle?: string;
   /** The right somebody lacks to change it. */
   readonly missing?: string;
+  /** A change is only proposed, and somebody else decides about it. */
+  readonly proposes: boolean;
   /** Whether it may be missing. */
   readonly optional: boolean;
   /** Paths it had in older versions of the plugin. */
@@ -119,6 +123,8 @@ export type Page = {
     /** What it means to delete one. */
     readonly removal?: string;
   };
+  /** What the name of a new object is called and may be. `options`: only names of that path. */
+  readonly making: { readonly title?: string; readonly help?: string; readonly options?: string };
   /** Fields that are no more, with the reason. */
   readonly gone: ReadonlyMap<string, string>;
 };
@@ -146,6 +152,8 @@ export type Start = {
   readonly server: string;
   readonly person: string;
   readonly role: string;
+  /** Beside pages, such as `log` or `undo`. */
+  readonly may: ReadonlySet<string>;
   readonly plugins: readonly PluginInfo[];
   /** Settings that wait for a restart. */
   readonly waiting: readonly {
@@ -159,6 +167,7 @@ export type LogEntry = {
   readonly id: string;
   /** Seconds since 1970. */
   readonly at: number;
+  readonly person?: string;
   readonly text: string;
   readonly detail?: string;
 };
@@ -173,7 +182,9 @@ export type PageAnswer = {
   /** Of the whole object, for its removal. */
   readonly version?: string;
   readonly values: Values;
+  /** Also what is only proposed. */
   readonly can: ReadonlySet<Verb>;
+  readonly proposes: ReadonlySet<Verb>;
   /** The first rows of tables, by the id of their block. */
   readonly rows: ReadonlyMap<string, Rows>;
 };
@@ -265,6 +276,8 @@ export type SaveResult = {
    */
   readonly result: 'saved' | 'in-force' | 'refused' | 'conflict' | 'unknown';
   readonly text?: string;
+  /** New objects that got another name than was asked for. */
+  readonly made: ReadonlyMap<number, string>;
   /** What belongs to single changes: which one, a path in it, a reason, the present value. */
   readonly at: readonly {
     readonly change: number;
@@ -272,6 +285,13 @@ export type SaveResult = {
     readonly text?: string;
     readonly now?: Stamped;
   }[];
+};
+
+/** What became of changes. */
+export type Saved = {
+  readonly results: readonly SaveResult[];
+  /** They wait for somebody else, who decides about them. */
+  readonly isProposed: boolean;
 };
 
 export type Phase =
@@ -302,5 +322,7 @@ export type News =
       readonly order: boolean;
     }
   | { readonly kind: 'gone'; readonly place: Place }
+  /** Something about people is different, which the page that shows it asks for again. */
+  | { readonly kind: 'people'; readonly of: 'sessions' | 'guests' | 'proposals' }
   /** Rights or plugins are different now. */
   | { readonly kind: 'pages' };
