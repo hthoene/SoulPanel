@@ -145,6 +145,8 @@ export type PluginInfo = {
   /** Why it has no pages, such as "does not answer yet". */
   readonly state?: string;
   readonly pages: readonly PageInfo[];
+  /** What the person may do with all of its settings as a file. */
+  readonly settings: ReadonlySet<string>;
 };
 
 /** The short list: everything the frame needs, and nothing about single pages. */
@@ -161,6 +163,8 @@ export type Start = {
     readonly place: Place;
     readonly path: string;
   }[];
+  /** Bytes of one file and of a piece at most. Without it no files go in or out. */
+  readonly files?: { readonly most: number; readonly piece: number };
 };
 
 export type LogEntry = {
@@ -266,6 +270,8 @@ export type Pressed = {
   readonly step?: string;
   /** The person has agreed to what the plugin asked. */
   readonly agreed?: boolean;
+  /** The file whose preview the person has seen. */
+  readonly file?: string;
 };
 
 export type SaveResult = {

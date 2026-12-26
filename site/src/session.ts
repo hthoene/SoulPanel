@@ -42,6 +42,8 @@ import { later, t } from './text.ts';
 
 /** Longer than the game server waits for a plugin, so that its reason comes first. */
 const ANSWER_MS = 12_000;
+/** All settings of a plugin are asked for page by page. */
+const SETTINGS_MS = 20_000;
 const DRAFTS = 'drafts';
 
 /** Sentences for reasons, where the server gives none. */
@@ -221,6 +223,7 @@ export class Session implements Connection {
         said ?? t('Your server did not say why this is not possible.'),
         word === 'not-found' ? 'not-found' : 'other',
         readFaults(answer),
+        answer,
       ),
     );
   }
@@ -428,7 +431,8 @@ export class Session implements Connection {
   }
 
   ask(question: Fields, signal?: AbortSignal): Promise<Fields> {
-    return this.#ask(question, given({ signal }));
+    const limit = question.ask === 'settings' ? SETTINGS_MS : undefined;
+    return this.#ask(question, given({ signal, limit }));
   }
 
   send(question: Fields, tell: (step: SaveStep) => void): Promise<Saved> {
@@ -443,7 +447,7 @@ export class Session implements Connection {
   async press(
     place: Place,
     button: string,
-    { values, step, agreed }: Pressed,
+    { values, step, agreed, file }: Pressed,
     tell: (step: SaveStep) => void,
   ): Promise<Done> {
     const answer = await this.#once(
@@ -451,7 +455,7 @@ export class Session implements Connection {
         ask: 'do',
         ...placeFields(place),
         button,
-        ...given({ values, step, asked: agreed === true ? true : undefined }),
+        ...given({ values, step, file, asked: agreed === true ? true : undefined }),
       },
       tell,
       later('It did not reach your server. Nothing was done. Try again.'),

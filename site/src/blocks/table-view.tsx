@@ -198,8 +198,12 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
         const { object: _, ...list } = heard.place;
         if (keyOf(isGone ? list : heard.place) !== keyOf(place)) return;
         const fresh = heard.kind === 'rows' ? heard.rows : [];
-        // Whoever puts objects in order has to know at once if somebody else has moved the same.
-        if (byHand && (isGone || (heard.kind === 'rows' && heard.order))) {
+        // Whoever puts objects in order has to know at once if somebody else has moved the same, and
+        // whoever has pressed a button wants to see what it did.
+        if (
+          (byHand || panel.hasJustActed(place)) &&
+          (isGone || (heard.kind === 'rows' && heard.order))
+        ) {
           setAttempt((before) => before + 1);
         }
         setNews((before) => {
@@ -215,7 +219,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           };
         });
       }),
-    [connection, place, base, byHand],
+    [connection, panel, place, base, byHand],
   );
 
   /** All that fit. `null`: they are more than that. */

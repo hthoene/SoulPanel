@@ -1,5 +1,6 @@
 import type { Cbor } from '../wire/cbor.ts';
 import { type Described, field, type Sketch } from './describe.ts';
+import { fileBlocks } from './files.ts';
 import { words } from './pages.ts';
 
 /** A market whose stalls stand in an order people give, each with its area. */
@@ -114,6 +115,7 @@ export const stallsPage = (missing?: string): Described => ({
         filters: ['street', 'rent'],
         order: { path: 'place', within: 'street' },
       },
+      fileBlocks(missing),
     ],
     object: [
       {

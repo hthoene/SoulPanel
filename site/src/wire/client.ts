@@ -68,7 +68,13 @@ export function webSocket(address: string): (ear: Ear) => Wire {
       else socket.close();
     };
     socket.onclose = ({ code }) => ear.closed(code);
-    return socket;
+    return {
+      // While it closes, whoever asks hears so from `closed`.
+      send: (bytes) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(bytes);
+      },
+      close: () => socket.close(),
+    };
   };
 }
 

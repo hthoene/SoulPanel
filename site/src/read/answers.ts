@@ -46,6 +46,7 @@ export function readPlace(from: Fields): Place {
 }
 
 export function readStart(from: Fields): Start {
+  const files = map(from, 'files');
   return {
     server: text(from, 'server') ?? 'your server',
     person: text(from, 'person') ?? '',
@@ -61,14 +62,24 @@ export function readStart(from: Fields): Start {
         title: text(page, 'title') ?? text(page, 'id') ?? '',
         ...given({ count: number(page, 'count') }),
       })),
+      settings: new Set(texts(plugin, 'settings')),
     })),
     waiting: maps(from, 'waiting').map((one) => ({
       place: readPlace(one),
       path: text(one, 'path') ?? '',
       text: text(one, 'text') ?? text(one, 'path') ?? '',
     })),
+    ...(files && {
+      files: {
+        most: number(files, 'most') ?? 0,
+        piece: Math.max(number(files, 'piece') ?? PIECE, 1),
+      },
+    }),
   };
 }
+
+/** Of a file, if the server does not say how large. */
+const PIECE = 64 << 10;
 
 export const readLog = (from: Fields): readonly LogEntry[] =>
   maps(from, 'log').map((one, index) => ({
@@ -106,7 +117,7 @@ export function readStamped(from: Fields): Stamped {
   };
 }
 
-const namesIn = (from: Fields): Names =>
+export const namesIn = (from: Fields): Names =>
   new Map(
     Object.entries(from).flatMap(([id, name]) => (typeof name === 'string' ? [[id, name]] : [])),
   );

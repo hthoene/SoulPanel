@@ -58,7 +58,7 @@ export type Pressing = ReturnType<typeof usePress>;
 export function Outcome({
   pressing: { result, proposed, busy },
   ...where
-}: Where & { readonly pressing: Pressing }) {
+}: Where & { readonly pressing: Pick<Pressing, 'result' | 'proposed' | 'busy'> }) {
   if (busy !== undefined) return <p className="sp-help">{busy}</p>;
   if (!result) return null;
   if (result instanceof NoAnswer) return <p className="sp-problem">{result.message}</p>;
