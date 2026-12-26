@@ -103,7 +103,7 @@ fn it_can_leave_out_values_and_speak_on_the_console() {
         files.contains("Greeting") && !files.contains("Welcome"),
         "{files}"
     );
-    assert!(!files.contains("13,") && !files.contains("= 13"), "{files}");
+    assert!(!files.contains(":13") && !files.contains("= 13"), "{files}");
     let noted = scene.town.noted.lock().unwrap().join("\n");
     assert!(noted.contains("Mia · shop: saved · Greeting"), "{noted}");
 }

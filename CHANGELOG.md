@@ -22,3 +22,6 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change. The page “Settings as a file” does both.
 - Whoever decides about a proposal is told the names of the people in it, and rows with people bring their names.
 - Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.
+- The service also limits what a whole /48 of IPv6 gets, by default four times what one address does (`SOULPANEL_NETWORK_TIMES`).
+- Proposals of guests count for whoever has invited them: 20 of one person at most.
+- A session ends when its person is out of the game and could not come back, because of a ban or the whitelist.

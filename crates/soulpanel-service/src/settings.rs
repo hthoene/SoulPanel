@@ -89,6 +89,7 @@ numbers! {
     address_connections: "ADDRESS_CONNECTIONS" = 128, 1 to 100_000, "Connections from one address at the same time.";
     address_mistakes: "ADDRESS_MISTAKES" = 60, 5 to 1_000_000, "Mistakes of one address in an hour: a wrong or missing first message, a room that does not exist, being sent away by a game server, reading too slowly. Then it is not let in for a while.";
     address_day_mb: "ADDRESS_DAY_MB" = 5000, 1 to 100_000_000, "What the rooms of one address pass on in 24 hours, in MB.";
+    network_times: "NETWORK_TIMES" = 4, 0 to 1000, "How many times the limits for one address (rooms, new rooms, connections, amount) hold for a whole /48 of IPv6, which can be all of one customer. 0: without a limit of its own.";
     more_times: "MORE_TIMES" = 10, 1 to 1000, "How many times the limits for one address hold for those in `SOULPANEL_MORE_FOR`.";
     connections: "CONNECTIONS" = 5000, 10 to 1_000_000, "Connections at the same time.";
     mb_per_second: "MB_PER_SECOND" = 8, 1 to 10_000, "How fast all rooms together pass on, in MB a second. What is faster waits.";
@@ -277,16 +278,9 @@ mod tests {
             assert!((least..=most).contains(&number.default), "{name}");
             let mut set = read(&name, &format!(" {least} ")).unwrap();
             assert_eq!(set.number(number.name).map(|n| *n.0), Some(least));
-            for wrong in [
-                "",
-                "-1",
-                "many",
-                &(least - 1).to_string(),
-                &(most + 1).to_string(),
-            ] {
-                if wrong != "0" || least > 0 {
-                    assert_eq!(read(&name, wrong).unwrap_err().name, name);
-                }
+            let below = (i128::from(least) - 1).to_string();
+            for wrong in ["", "-1", "many", &below, &(most + 1).to_string()] {
+                assert_eq!(read(&name, wrong).unwrap_err().name, name);
             }
         }
         for (name, ..) in OTHERS {
