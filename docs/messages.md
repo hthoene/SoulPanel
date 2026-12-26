@@ -171,7 +171,7 @@ A field with `tell: true` tells its owner what was typed, like a button with its
 | Question | Answer | Ability |
 |---|---|---|
 | `do {id, place, button, values?: {path: value}, step?, asked?, objects?}` | `{done: {text?, values?, link?, blocks?}}`: `values` become changes on the page that nobody has saved, `link` is a place the site goes to, `blocks` are shown below the button. `{order: id}`: it goes on. `{ask, text}`: nothing has happened yet; with a yes the same comes again with `asked: true`. Refused with `at: [{path, text}]`. `saved` asks about it if the connection breaks | `do-1` |
-| `orders` | `{orders: [{id, plugin, title, page?, object?, by?, since, share?, text?, end?, cancel?}]}`: what goes on or has ended lately. `end`: `done`, `unsaved`, `refused`, any other means that a part may have happened. `cancel`: it can be stopped; `false`: its plugin says that it cannot | `do-1` |
+| `orders` | `{orders: [{id, plugin, title, page?, object?, by?, since, share?, text?, end?, cancel?}]}`: what goes on or has ended lately. `end`: `done`, `unsaved`, `refused`, any other means that a part may have happened. `cancel: true`: it can be stopped. With `false` or without the field the site offers no "Stop" and says that it cannot be stopped | `do-1` |
 | `cancel {order}` | an empty map | `do-1` |
 | `read {place, paths, with?: {path: value}}` | `{values}` | `read-1` |
 

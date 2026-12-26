@@ -25,7 +25,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - A button for several objects chosen in a table: pressed once, with rights and versions checked for each, and an answer for each. Values that follow from others can be shown with what is typed and not saved yet, unless that gives power or is secret. The website asks before such a button is pressed, says of each object what became of it and keeps the others selected; it marks what is not saved yet, and gives each field the room its plugin asks for.
 - What a plugin wants to be agreed to is asked about once in the game and not a second time while it is saved, unless it wants something else by then.
 - The website offers "Stop" only for work its plugin can stop, and otherwise says that it cannot be stopped. A page whose values are closed to somebody says only that, if they may still press buttons there.
-- Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.
+- Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is, and can be stopped if its plugin can do that.
 - The service also limits what a whole /48 of IPv6 gets, by default four times what one address does (`SOULPANEL_NETWORK_TIMES`).
 - Proposals of guests count for whoever has invited them: 20 of one person at most.
 - A session ends when its person is out of the game and could not come back, because of a ban or the whitelist.

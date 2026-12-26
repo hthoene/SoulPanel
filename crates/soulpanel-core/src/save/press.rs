@@ -680,8 +680,7 @@ impl Desk {
         all.extend(progress.text.map(|text| ("text", text.into())));
         match progress.end {
             Some(end) => all.push(("end", end.into_data())),
-            // A plugin that does not say it may stop when it is asked to.
-            None => all.push(("cancel", progress.cancel.unwrap_or(true).into())),
+            None => all.push(("cancel", (progress.cancel == Some(true)).into())),
         }
         let answer = progress
             .answer
