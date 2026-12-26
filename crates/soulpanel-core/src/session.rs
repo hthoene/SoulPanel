@@ -21,12 +21,13 @@ use crate::limit::Bucket;
 use crate::{Shared, digest_name};
 
 /// What this plugin can do beyond the first version of the messages.
-pub const CAN: [&str; 13] = [
+pub const CAN: [&str; 14] = [
     "do-1",
     "do-2",
     "file-1",
     "find-1",
     "guests-1",
+    "language-1",
     "log-1",
     "log-2",
     "proposals-1",
@@ -597,6 +598,11 @@ impl Session {
             "drop" => Vec::new(),
             "leave" => {
                 self.desk.leave(&question);
+                Vec::new()
+            }
+            "language" => {
+                self.desk
+                    .speaks(text(&question, "language").unwrap_or_default());
                 Vec::new()
             }
             "end" => self.end(Over::Browser),

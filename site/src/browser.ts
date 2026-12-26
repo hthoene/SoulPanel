@@ -1,3 +1,4 @@
+import { wished } from './wished.ts';
 import type { Details } from './wire/news.ts';
 
 /** Set by `build.mjs`. */
@@ -21,12 +22,12 @@ const SYSTEMS = [
 
 /** What the person sees in the game about this browser, such as "Firefox on Linux". */
 export function details(): Omit<Details, 'can'> {
-  const { userAgent, language } = navigator;
+  const { userAgent } = navigator;
   const name = (list: typeof BROWSERS | typeof SYSTEMS, other: string) =>
     list.find(([, sign]) => sign.test(userAgent))?.[0] ?? other;
   return {
     browser: `${name(BROWSERS, 'A browser')} on ${name(SYSTEMS, 'another system')}`,
-    language: language.slice(0, 35),
+    language: wished(),
     site: SITE_VERSION,
   };
 }

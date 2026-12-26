@@ -573,6 +573,8 @@ pub struct Town {
     pub told: Mutex<Vec<Message>>,
     pub warned: Mutex<Vec<String>>,
     pub noted: Mutex<Vec<String>>,
+    /// The language a plugin was asked in last.
+    pub language: Mutex<Option<Data>>,
 }
 
 impl fmt::Debug for Town {
@@ -616,6 +618,7 @@ impl Server for Town {
         let one = |ask: Ask| {
             // As it goes over the interface of the server.
             let request = Data::decode(&ask.request.encode().unwrap()).unwrap();
+            *self.language.lock().unwrap() = request.field("_language").cloned();
             if ask.function == "apply" {
                 let then = self.denied_then.lock().unwrap().take();
                 self.denied.lock().unwrap().extend(then);

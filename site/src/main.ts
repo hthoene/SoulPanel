@@ -6,6 +6,7 @@ import { details } from './browser.ts';
 import { dress, fetched } from './fetched.ts';
 import { dropLink, isBack, nowOpened, takeLink, wasOpened, watchLinks } from './link.ts';
 import { Session } from './session.ts';
+import { wished } from './wished.ts';
 import { browserKey } from './wire/browser-key.ts';
 import { webSocket } from './wire/client.ts';
 
@@ -21,6 +22,7 @@ const session = new Session({
   link: takeLink(),
   key: browserKey,
   details: details(),
+  wished,
   connect: webSocket(service.href),
   over: dropLink,
   opened: nowOpened,

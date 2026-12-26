@@ -22,11 +22,13 @@ export async function talking(before?: (server: MadeUpServer) => void) {
   server.delay = 0;
   before?.(server);
   const key = await makeBrowserKey();
+  let wished = 'en';
   const session = new Session({
     link: parseLink(await server.host.link()),
     key: () => Promise.resolve(key),
     details: { browser: 'Test', language: 'en', site: '0.0.0' },
     connect: server.host.connect,
+    wished: () => wished,
   });
   const panel = new Panel(session);
   await until('a code', () => server.code !== null);
@@ -43,6 +45,7 @@ export async function talking(before?: (server: MadeUpServer) => void) {
     server,
     session,
     panel,
+    wish: (language: string) => (wished = language),
     state: (): State => panel.state,
     type: (place: Place, path: string, value: Value) => {
       panel.change({ place, home: place, where: 'here', field: field(place, path), value });

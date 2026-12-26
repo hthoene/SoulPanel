@@ -38,7 +38,7 @@ import { type Cbor, decode, encode } from './wire/cbor.ts';
 import { Client, type Ear, type Heard, type Wire } from './wire/client.ts';
 import type { Link } from './wire/link.ts';
 import type { Details, Fields } from './wire/news.ts';
-import { later, t } from './text.ts';
+import { later, onSpeak, t } from './text.ts';
 
 /** Longer than the game server waits for a plugin, so that its reason comes first. */
 const ANSWER_MS = 12_000;
@@ -81,6 +81,8 @@ export type SessionSetup = {
   readonly key: () => Promise<CryptoKeyPair>;
   readonly details: Omit<Details, 'can'>;
   readonly connect: (ear: Ear) => Wire;
+  /** The language plugins are asked for by now. Without it, the one of the greeting for ever. */
+  readonly wished?: () => string;
   /** The session is over for good: the link is worth nothing any more. */
   readonly over?: () => void;
   /** The session is open. */
@@ -102,11 +104,13 @@ export class Session implements Connection {
   #client: Client | undefined;
   #isOpen = false;
   #number = 0;
+  /** The language the game server was told, for texts of plugins. */
+  #language = '';
   #store: KeptStore | undefined;
   /** Nothing is kept any more. */
   #isForgotten = false;
   isUnanswered = false;
-  /** Descriptions that were read already, by plugin and page. */
+  /** Descriptions that were read already, by plugin, page and language. */
   readonly #pages = new Map<string, { readonly hash: Cbor; readonly page: Page }>();
 
   constructor(setup: SessionSetup) {
@@ -117,6 +121,8 @@ export class Session implements Connection {
       return;
     }
     this.phase = { phase: 'connecting', again: false };
+    this.#language = setup.details.language;
+    onSpeak(() => this.#speak());
     const { key, details, connect, wasOpen = false } = setup;
     this.#client = new Client({
       link,
@@ -157,6 +163,9 @@ export class Session implements Connection {
         this.can = new Set(heard.can);
         this.#isOpen = true;
         this.#setup.opened?.();
+        // Each greeting names the one the page was loaded with.
+        this.#language = this.#setup.details.language;
+        this.#speak();
         if (this.phase.phase === 'open') this.#tell({ kind: 'online', online: true });
         else this.#enter({ phase: 'open' });
         const waiting = this.#waiting;
@@ -182,6 +191,15 @@ export class Session implements Connection {
         console.warn(heard.error.message);
         break;
     }
+  }
+
+  /** Tells the game server another language. It answers with the news that pages are different. */
+  #speak(): void {
+    const { wished } = this.#setup;
+    const language = wished?.() ?? this.#language;
+    if (!this.#isOpen || language === this.#language || !this.can.has('language-1')) return;
+    this.#language = language;
+    this.#say({ ask: 'language', language });
   }
 
   #lose(): void {
@@ -341,7 +359,7 @@ export class Session implements Connection {
 
   async page(place: Place): Promise<PageAnswer> {
     const { plugin, page: id } = place;
-    const name = `page ${plugin} ${id}`;
+    const name = `page ${plugin} ${id} ${this.#language}`;
     // It knows all kinds of fields and blocks, which the code can do without.
     const { readPage, TooMuch } = await import('./read/page.ts');
     let known = this.#pages.get(name);
