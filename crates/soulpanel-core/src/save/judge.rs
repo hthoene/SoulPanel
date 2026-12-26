@@ -190,6 +190,20 @@ impl Desk {
 
     /// Whether these changes are allowed now and fit what the plugin says of its values.
     pub(super) fn judge(&self, part: &Part, seen: &Seen, manner: Manner) -> Answer<Judged> {
+        self.judge_for(part, seen, manner, For::Changing)
+            .map_err(|refused| {
+                if refused.reason != Reason::Offline {
+                    return refused;
+                }
+                // Out of the game nothing is changed. What they may not do anyway is said to be that.
+                let anyway = self.judge_for(part, seen, manner, For::Showing);
+                let anyway = anyway.err().filter(|no| no.reason != Reason::Offline);
+                anyway.unwrap_or(refused)
+            })
+    }
+
+    /// For [`Showing`](For::Showing) only whether they are known not to be allowed.
+    fn judge_for(&self, part: &Part, seen: &Seen, manner: Manner, is_for: For) -> Answer<Judged> {
         let mut judged = Judged::default();
         let mut wrong = Vec::new();
         for (index, (_, change)) in part.changes.iter().enumerate() {
@@ -197,13 +211,10 @@ impl Desk {
             let of = change.object.as_deref().map_or(Of::Nothing, Of::Object);
             let is_new = change.make.is_some();
             // Whatever is refused here is refused before the plugin's own answers are looked at.
-            self.sees(
-                &if is_new { place.whole() } else { place.clone() },
-                For::Changing,
-            )?;
-            let view = match seen.view(self, &change.page, of, For::Changing) {
+            self.sees(&if is_new { place.whole() } else { place.clone() }, is_for)?;
+            let view = match seen.view(self, &change.page, of, is_for) {
                 Err(no) if is_new && no.reason == Reason::NotFound => {
-                    seen.view(self, &change.page, Of::Any, For::Changing)?;
+                    seen.view(self, &change.page, Of::Any, is_for)?;
                     let text =
                         "You may make only some things here, by their names. This is none of them.";
                     wrong.push(at(index, None, text));
@@ -211,6 +222,11 @@ impl Desk {
                 }
                 view => view?,
             };
+            let mut found = refusals(&view, index, change, manner);
+            if is_for == For::Showing {
+                wrong.append(&mut found);
+                continue;
+            }
             let none = BTreeMap::new();
             let now = match seen.places.get(&place) {
                 Some(Ok(values)) => &values.values,
@@ -222,7 +238,6 @@ impl Desk {
                 Some(Err(refused)) => return Err(refused.clone()),
                 None => &none,
             };
-            let mut found = refusals(&view, index, change, manner);
             found.append(&mut hardly_shown(&view, index, change));
             if found.is_empty()
                 && let Err(why) = Reader::verify(change, &view.said.values(), now)

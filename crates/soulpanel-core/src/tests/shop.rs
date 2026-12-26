@@ -654,10 +654,13 @@ impl Server for Town {
         })
     }
 
-    fn away(&self, _: u128) -> Away {
+    fn away(&self, _: u128, nodes: &[&str]) -> Away {
+        let denied = self.denied.lock().unwrap();
+        let denied = nodes.iter().filter(|node| denied.contains(**node));
         Away {
             is_operator: *self.is_operator.lock().unwrap(),
             may_join: !*self.is_unwanted.lock().unwrap(),
+            denied: denied.map(|node| (*node).to_owned()).collect(),
         }
     }
 
@@ -676,6 +679,11 @@ impl Server for Town {
 
     fn name(&self) -> String {
         "Town".into()
+    }
+
+    fn words(&self, message: &Message, language: Option<&str>) -> String {
+        let english = message.render(&|key| Some(key.to_owned()));
+        format!("{} {english}", language.unwrap_or("en"))
     }
 
     fn tell(&self, _: Sender, lines: Vec<Message>) {

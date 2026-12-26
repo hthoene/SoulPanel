@@ -98,7 +98,13 @@ impl Desk {
         let typed = map(question, "values").cloned().unwrap_or_default();
         let wanted = chosen::read(question, &place)?;
         // Whether there is anything at all comes first.
-        self.sees(&place, For::Changing)?;
+        let absent = match self.sees(&place, For::Changing) {
+            Err(absent) if absent.reason == Reason::Offline => {
+                self.sees(&place, For::Showing)?;
+                Some(absent)
+            }
+            seen => seen.map(|()| None)?,
+        };
         self.work(job.id, "checking", None);
         let part = Part {
             plugin: place.plugin.clone(),
@@ -110,7 +116,14 @@ impl Desk {
         if !seen.has("do") {
             return Err(hidden());
         }
-        let view = self.pressed_view(&place, &seen)?;
+        if let Some(absent) = absent {
+            // Out of the game nothing is done. What they may not do anyway is said to be that.
+            let view = self.pressed_view(&place, &seen, For::Showing)?;
+            let closed = view.buttons.get(name).and_then(|own| own.closed.as_ref());
+            let refuse = |closed: &Closed| Refused::new(Reason::NotAllowed, closed.text());
+            return Err(closed.map_or(absent, refuse));
+        }
+        let view = self.pressed_view(&place, &seen, For::Changing)?;
         if place.object.is_some()
             && let Some(Err(refused)) = seen.places.get(&place)
         {
@@ -193,11 +206,11 @@ impl Desk {
     }
 
     /// The page as this person has it at this moment.
-    fn pressed_view(&self, place: &Place, seen: &Seen) -> Answer<View> {
+    fn pressed_view(&self, place: &Place, seen: &Seen, is_for: For) -> Answer<View> {
         let known = seen.known().ok_or_else(hidden)?;
         let info = known.page(&place.page).ok_or_else(hidden)?;
         let of = of_place(info, place.object.as_deref());
-        seen.view(self, &place.page, of, For::Changing)
+        seen.view(self, &place.page, of, is_for)
     }
 
     /// Whether they may do it, and the fields that are typed before. A field that tells its plugin
@@ -284,7 +297,8 @@ impl Desk {
     ) -> Answer<()> {
         let file = said.file.as_ref();
         let may = |desk: &Self| -> Answer<()> {
-            let (button, _) = desk.may_press(&desk.pressed_view(place, seen)?, name, file)?;
+            let (button, _) =
+                desk.may_press(&desk.pressed_view(place, seen, For::Changing)?, name, file)?;
             let chosen = said.chosen.as_deref().unwrap_or_default();
             let closed = desk.closed_for(place, &button, chosen)?;
             closed.into_values().next().map_or(Ok(()), Err)
@@ -441,7 +455,7 @@ impl Desk {
         }
         match ended {
             Ended::Done(pressed) | Ended::Unsaved(pressed) => {
-                let view = self.pressed_view(place, seen);
+                let view = self.pressed_view(place, seen, For::Changing);
                 Ok(data!({ "done": self.shown_end(place, view.ok().as_ref(), *pressed) }))
             }
             Ended::Works(order) => {

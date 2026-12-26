@@ -19,7 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import java
-from project import ROOT
+from project import ROOT, WASM_WAITS
 from server import Server, build, report
 
 KILLS = int(os.environ.get("KILLS", "5"))
@@ -81,7 +81,7 @@ def trial(kind, shop):
 
 
 def main():
-    kinds = sys.argv[1:] or ["java", "wasm"]
+    kinds = sys.argv[1:] or (["java"] if WASM_WAITS else ["java", "wasm"])
     if not set(kinds) <= {"java", "wasm"}:
         sys.exit(__doc__)
     # Side by side, since the one for the sandbox takes longest.

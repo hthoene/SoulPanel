@@ -4,7 +4,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
-- **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start.
+- **Needs the version of Soulshale after 0.1.0-beta.40.** On beta.40 this version does not start.
+- Whoever is not in the game reads that changes are only possible there, in German as well, and that a right is missing where the permission plugin denies it. What it denies meanwhile disappears from the page at once.
 - The protocol between browser and game server, in Rust and TypeScript ([docs/protocol.md](docs/protocol.md)). Later versions can add to it without breaking it.
 - The website: opens with a link and a code, draws the pages of plugins from their descriptions, collects changes and saves them together, shows conflicts and refusals, and loses nothing that was typed ([docs/messages.md](docs/messages.md)). `scripts/site.sh` shows it with a made-up game server.
 - Pages can hold many more kinds of values: ranges, durations, dates, colours, texts with the colours of the game and what they will look like, code, positions, lists, records, tables of values, conditions, and values that come from above. They can show numbers that live, charts, lists of what happened, trees and cards, and have buttons, forms in steps and work that goes on in the background. The demo shows each building block in all its states (`catalog.html`).

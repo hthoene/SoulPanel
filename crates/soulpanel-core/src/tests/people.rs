@@ -285,13 +285,19 @@ fn a_guest_has_what_the_role_and_the_inviter_have_now() {
     let wanted = save("a", vec![set("shop", "price", 20, "1")]);
     desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
     assert_eq!(results(&take.recv().unwrap()), ["refused"]);
+    // Not even while the inviter is away, and what nobody denies is refused for that.
     *scene.town.is_away.lock().unwrap() = true;
     let (send, take) = std::sync::mpsc::channel();
     let wanted = save("b", vec![set("shop", "price", 20, "1")]);
     desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
+    assert_eq!(results(&take.recv().unwrap()), ["refused"]);
+    scene.town.denied.lock().unwrap().clear();
+    let desk = scene.desk_of(guest("shop"));
+    let (send, take) = std::sync::mpsc::channel();
+    desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
     let answer = take.recv().unwrap();
     assert_eq!(at(&answer, "refused"), &Data::from("offline"));
-    assert!(format!("{answer:?}").contains("Mia, who has invited you, is not in the game"));
+    assert!(format!("{answer:?}").contains("away.inviter"));
     *scene.town.is_away.lock().unwrap() = false;
     scene
         .town

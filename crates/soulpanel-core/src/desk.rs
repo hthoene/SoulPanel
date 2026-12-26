@@ -412,18 +412,23 @@ impl Desk {
         let server = &self.shared.server;
         let names: Vec<_> = asked.iter().map(String::as_str).collect();
         let standing = server.standing(player, &names);
-        let away = standing.is_none().then(|| server.away(player));
+        let away = standing.is_none().then(|| server.away(player, &names));
         let mut state = self.state();
         let away = || {
             away.unwrap_or(Away {
                 is_operator: true,
                 may_join: true,
+                denied: Vec::new(),
             })
         };
         let inviter = self.owner.inviter();
         state
             .known
-            .take(&asked, standing, level, is_for, inviter, away)?;
+            .take(&asked, standing, level, is_for, inviter, away)
+            .map_err(|unsure| {
+                let text = server.words(&unsure.message(inviter), state.language.as_deref());
+                Refused::new(Reason::Offline, text)
+            })?;
         Ok(then(&Rights::new(Some(&state.known), roles, guest)))
     }
 

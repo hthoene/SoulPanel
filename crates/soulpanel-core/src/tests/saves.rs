@@ -214,13 +214,25 @@ fn out_of_the_game_nothing_is_changed_and_the_reason_is_said() {
     *scene.town.is_away.lock().unwrap() = true;
     let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
     assert_eq!(at(&answer, "refused"), &Data::from("offline"));
-    assert!(format!("{answer:?}").contains("not in the game"));
+    assert_eq!(at(&answer, "text"), &Data::from("en away.you"));
+    scene.desk.speaks("de");
+    let answer = scene.save(&save("c", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(at(&answer, "text"), &Data::from("de away.you"));
     assert_eq!(applied(&scene, "shop"), 0);
+    // What is denied is said to be denied, and is one no for this plugin.
+    let right = "soulpanel.edit.shop.prices.price";
+    scene.town.denied.lock().unwrap().insert(right.to_owned());
+    let answer = scene.save(&save("d", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["refused"]);
+    assert!(format!("{answer:?}").contains("You may only propose this."));
+    assert_eq!(applied(&scene, "shop"), 0);
+    scene.town.denied.lock().unwrap().clear();
     *scene.town.is_away.lock().unwrap() = false;
-    assert_eq!(
-        results(&scene.save(&save("b", vec![set("shop", "price", 20, "1")]))),
-        ["saved"]
-    );
+    // This session does not get back what it has lost.
+    let answer = scene.save(&save("b", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["refused"]);
+    let answer = scene.save(&save("e", vec![set("shop", "motd", "Fair", "1")]));
+    assert_eq!(results(&answer), ["saved"]);
 }
 
 #[test]

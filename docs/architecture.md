@@ -434,7 +434,7 @@ Open saves stand in `open.jsonl` before anything else is written, and until thei
 - **Ceiling:** at the opening everything there is, is asked for once. From then on an answer can only become less, and once any right has changed, what was never asked for counts as not allowed on purpose. Roles count as they were at the opening **and** as they are now.
 - Guests: their role, joined with a table of the inviter. If the inviter is not in the game: nothing can be changed (specification 6.9).
 - Operators: level from `Player::state` in the world of the player [R], taken at the command and renewed with the event for a changed level.
-- **Somebody who is not in the game changes nothing.** What the server said last, joined with `OfflinePlayer::is_op` [R], only decides what the page shows. A save needs an answer of now, and nobody gives one: "not set" and "player unknown" are the same answer (SL2), so both are a no with this reason.
+- **Somebody who is not in the game changes nothing.** What the server said last, joined with `OfflinePlayer::is_op` [R], only decides what the page shows. A denial of now takes it away there, too, and a save of it is refused as a missing right. Every other save is refused because they are not in the game, whatever the permission plugin answers (specification 6.9).
 - Reasons ("who says no") are kept beside the answer, for `/soulpanel test` and the hint in the page.
 
 ### 7.4 Files
@@ -616,10 +616,8 @@ None stops the work.
 | | Missing | Needed for | Weight |
 |---|---|---|---|
 | **SL1** | settings and schedule of the server as data | a page for the server. Best as `soulshale:panel` in the same form | middle |
-| **SL2** | whether a permission provider answers for a player who is offline, or cannot tell. Today both are "not set" (`UNDEFINED`) [R] | rights of somebody who has just left the game; Soul2Web has the same problem | medium: until then nobody can change anything after leaving the game. The last answers only decide what is shown |
+| **SL2** | whether a permission provider answers for a player who is offline, or cannot tell. **There since the version after Beta 40** (`permission_flag::KNOWN`, `UNKNOWN`) | not used: `UNDEFINED` can still mean that the provider does not make the difference, so nobody changes anything after leaving the game (specification 6.9) | none |
 | **SL3** | a call that is given up after a time of our choice; today 30 s | slow plugins (specification 18.4) | low; helpers wait instead |
-
-**SL2, proposal:** `permission_states` with a flag `known`, which adds the answer `UNKNOWN` if the provider does not know the player; providers that do not say anything count as today.
 
 ## 14. What is shared with SoulMCP
 

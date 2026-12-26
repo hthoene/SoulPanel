@@ -112,6 +112,7 @@ impl Shared {
         let nobody = || Away {
             is_operator: false,
             may_join: false,
+            denied: Vec::new(),
         };
         known
             .take(&asked, Some(standing), level, For::Changing, None, nobody)
