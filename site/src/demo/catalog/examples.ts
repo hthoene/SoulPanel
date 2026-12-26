@@ -33,6 +33,8 @@ export type Example = {
   readonly file?: ExampleFile;
   /** What it shows while there is nothing. */
   readonly none?: Cbor;
+  /** Another field, from which this one follows as twelve times as much. */
+  readonly beside?: Fields;
   /** Other values of the page. */
   readonly around?: Fields;
   readonly names?: Readonly<Record<string, string>>;
@@ -92,6 +94,43 @@ export const fields: readonly Example[] = [
     typed: 50_000_000,
     theirs: 1_000_000,
     wrong: 'many',
+  },
+  {
+    kind: 'number',
+    also: 'short',
+    use: 'The plugin says how much room it needs: short, for a few letters.',
+    block: field('Days open', { kind: 'whole', from: 1, to: 7 }, { size: 'short', unit: 'days' }),
+    value: 5,
+    typed: 6,
+    theirs: 7,
+    wrong: 9,
+  },
+  {
+    kind: 'text',
+    also: 'full',
+    use: 'The plugin says that it needs the whole width.',
+    block: field('Words above the door', { kind: 'text', most: 120 }, { size: 'full' }),
+    value: 'Fresh bread every morning, and cake on Sundays',
+    typed: 'Fresh bread every morning, cake on Sundays, and soup in winter',
+    theirs: 'Closed',
+    wrong: 'x'.repeat(121),
+  },
+  {
+    kind: 'number',
+    also: 'follows from others',
+    use: 'Worked out of others. While those are typed it says what it would be.',
+    block: field(
+      'Price of a dozen',
+      { kind: 'whole', from: 12, to: 12_000 },
+      { mark: 'locked', with: ['price'], unit: 'coins', size: 'half' },
+    ),
+    value: 120,
+    beside: field(
+      'Price of an egg',
+      { kind: 'whole', from: 1, to: 1000 },
+      { path: 'price', id: 'price', unit: 'coins', size: 'half' },
+    ),
+    around: { price: { value: 10, version: '1' } },
   },
   {
     kind: 'number',

@@ -447,7 +447,7 @@ export class Session implements Connection {
   async press(
     place: Place,
     button: string,
-    { values, step, agreed, file }: Pressed,
+    { values, step, agreed, file, objects }: Pressed,
     tell: (step: SaveStep) => void,
   ): Promise<Done> {
     const answer = await this.#once(
@@ -455,7 +455,7 @@ export class Session implements Connection {
         ask: 'do',
         ...placeFields(place),
         button,
-        ...given({ values, step, file, asked: agreed === true ? true : undefined }),
+        ...given({ values, step, file, objects, asked: agreed === true ? true : undefined }),
       },
       tell,
       later('It did not reach your server. Nothing was done. Try again.'),

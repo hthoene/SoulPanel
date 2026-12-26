@@ -86,7 +86,7 @@
 }
 
 .sp-choose-cell {
-  inline-size: 2.5rem;
+  inline-size: 1px;
 }
 
 .sp-link-row[data-state='removed'] {
@@ -247,6 +247,48 @@
 
   .sp-wide-only {
     display: block;
+  }
+}
+
+/* What became of the objects a button was pressed for. */
+.sp-told {
+  display: grid;
+  gap: var(--s2g-space-2);
+
+  &:empty {
+    display: none;
+  }
+
+  &:focus-visible {
+    border-radius: var(--s2g-radius-sm);
+    outline: var(--s2g-focus-width) solid var(--s2g-accent-text);
+    outline-offset: var(--s2g-space-2);
+  }
+
+  & p {
+    margin: 0;
+  }
+
+  & > ul {
+    display: grid;
+    gap: var(--s2g-space-1);
+    margin: 0;
+    padding-inline-start: var(--s2g-space-5);
+    color: var(--s2g-text-secondary);
+    overflow-wrap: anywhere;
+
+    & strong {
+      color: var(--s2g-text);
+      font-weight: var(--s2g-weight-medium);
+    }
+  }
+}
+
+.sp-chosen {
+  overflow-wrap: anywhere;
+
+  & strong {
+    font-weight: var(--s2g-weight-medium);
   }
 }
 

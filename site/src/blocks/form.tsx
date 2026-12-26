@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
-import { mistake, show } from '../fields/register.ts';
+import { isWide, mistake, show } from '../fields/register.ts';
 import { kindOf } from '../fields/register.ts';
 import { Part, startOf } from '../fields/part.tsx';
 import type { Form } from '../drafts.ts';
@@ -148,7 +148,11 @@ export function FormItems({
         }
         if (!shown.has(item)) return null;
         return (
-          <div key={item.path} id={partId(item.path)}>
+          <div
+            key={item.path}
+            id={partId(item.path)}
+            data-size={isWide(item) ? undefined : item.size}
+          >
             <Part
               field={item}
               place={place}

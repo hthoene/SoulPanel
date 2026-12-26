@@ -338,3 +338,63 @@ test('settings_from_a_file_wait_in_the_bar_until_they_are_saved', async () => {
   await panel.save();
   assert.deepEqual([state().drafts.size, state().outcome?.problems], [0, []]);
 });
+
+test('a_button_for_several_says_of_each_what_became_of_it', async () => {
+  const { panel, session, server } = await talking();
+  const place = { plugin: 'shop', page: 'stalls' };
+  await panel.load(place);
+  const query = { search: '', where: {}, sort: [], page: 1, size: 25 };
+  const { rows } = await session.list(place, 'stalls', query, new AbortController().signal);
+  const seen = (id: string) => rows.find((row) => row.id === id)?.version ?? '';
+  const objects = ['smithy', 'quarry', 'bakery', 'nobody'].map((object) => ({
+    object,
+    version: seen(object),
+  }));
+  server.changeFromOutside({ ...place, object: 'quarry' }, { rent: 99 }, 'Steve');
+  const done = await panel.press(place, 'collect', { objects }, () => undefined);
+  assert.ok(!(done instanceof Error) && done.kind === 'done');
+  assert.deepEqual(
+    done.each.map(({ object, refused }) => [object, refused]),
+    [
+      ['smithy', undefined],
+      ['quarry', 'conflict'],
+      ['bakery', 'nobody'],
+      ['nobody', 'not-found'],
+    ],
+  );
+});
+
+test('what_follows_from_something_typed_is_asked_for_once_and_never_older', async () => {
+  const { panel, session, type, state } = await talking();
+  const place = { plugin: 'shop', page: 'settings' };
+  await panel.load(place);
+  const read = session.read.bind(session);
+  const asked: unknown[] = [];
+  let holds: (() => void) | undefined;
+  session.read = async (at, paths, others) => {
+    asked.push(others);
+    const answer = await read(at, paths, others);
+    // The first answer comes after the second one.
+    if (asked.length === 1) await new Promise<void>((done) => (holds = done));
+    return answer;
+  };
+  const leave = panel.following.watch(place, 'dozen', ['egg']);
+  const dozen = () => state().followed[keyOf(place, 'dozen')];
+  type(place, 'egg', 1);
+  type(place, 'egg', 12);
+  await until('the first question', () => holds !== undefined);
+  type(place, 'egg', 20);
+  await until('the second answer', () => dozen()?.now?.value === 240);
+  holds?.();
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([dozen()?.now?.value, asked], [240, [{ egg: 12 }, { egg: 20 }]]);
+  // Nothing of it is taken for what the server has.
+  assert.equal(panel.valueOf(place, 'dozen'), 120);
+
+  type(place, 'egg', 5000);
+  await until('the mistake', () => dozen()?.problem !== undefined);
+  assert.deepEqual([dozen()?.now, asked.length], [undefined, 2]);
+  type(place, 'egg', 10);
+  assert.equal(dozen(), undefined);
+  leave();
+});

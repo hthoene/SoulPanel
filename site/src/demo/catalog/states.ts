@@ -1,6 +1,7 @@
 import { Panel } from '../../panel.ts';
 import { fieldsOf } from '../../panel.ts';
 import type { Place, Value } from '../../protocol.ts';
+import { list, map, maps } from '../../read/parts.ts';
 import type { Fields } from '../../wire/news.ts';
 import { keyOf } from '../../values.ts';
 import type { Example, ExampleFile } from './examples.ts';
@@ -13,13 +14,15 @@ export type State = {
   readonly title: string;
   readonly scene: Scene;
   readonly play?: (stage: Stage) => void | Promise<void>;
+  /** Buttons that are pressed as soon as it is drawn, by how their names begin. */
+  readonly presses?: readonly string[];
 };
 
 export type Stage = {
   readonly panel: Panel;
   readonly server: StillServer;
   readonly place: Place;
-  readonly type: (value: Value) => void;
+  readonly type: (value: Value, path?: string) => void;
 };
 
 /** Everything that can be so with a field, as far as the example says enough for it. */
@@ -33,6 +36,7 @@ export function statesOf(example: Example): readonly State[] {
     values: { ...around, example: stamped },
     can,
   });
+  if (example.beside) return followingStates(example, example.beside);
   if (block.path === undefined) {
     return example.file ? fileStates(example, example.file) : blockStates(example);
   }
@@ -205,9 +209,110 @@ function fileStates({ block, answer }: Example, file: ExampleFile): readonly Sta
 
 type Transfers = ReturnType<typeof transfersOf>;
 
+/** What a value shows while somebody types the one it follows from. */
+function followingStates(
+  { block, value = null, around }: Example,
+  beside: Fields,
+): readonly State[] {
+  const isField = block.path !== undefined;
+  const whole = isField ? block : { ...block, content: 'example' };
+  const scene = (more: Partial<Scene> = {}, own: Fields = {}): Scene => ({
+    blocks: [
+      { kind: 'section', id: 'one', title: 'Example', blocks: [beside, { ...whole, ...own }] },
+    ],
+    values: { ...around, example: { value, version: '1' } },
+    can: ['change'],
+    follows: ({ price }) => {
+      const dozen = Number(price) * 12;
+      return isField ? dozen : { facts: [{ title: 'A dozen', value: dozen, unit: 'coins' }] };
+    },
+    ...more,
+  });
+  const typing = (value: Value) => (stage: Stage) => stage.type(value, 'price');
+  const states: (State | false)[] = [
+    { id: 'plain', title: 'As it is', scene: scene() },
+    { id: 'typed', title: 'The other one is typed', scene: scene(), play: typing(15) },
+    isField && {
+      id: 'open',
+      title: 'It could be changed as well',
+      scene: scene({}, { mark: 'normal' }),
+      play: typing(15),
+    },
+    {
+      id: 'loading',
+      title: 'On its way',
+      scene: scene({ silent: 'waiting' }),
+      play: typing(15),
+    },
+    { id: 'wrong', title: 'Typed something wrong', scene: scene(), play: typing(5000) },
+    {
+      id: 'refused',
+      title: 'The owner does not take it',
+      scene: scene({ refusal: 'A price ends with 0 or 5.' }),
+      play: typing(17),
+    },
+    { id: 'error', title: 'No answer', scene: scene({ silent: 'failing' }), play: typing(15) },
+    {
+      id: 'older',
+      title: 'An older server cannot say it',
+      scene: scene({ isOlder: true }),
+      play: typing(15),
+    },
+  ];
+  return states.filter((state) => state !== false);
+}
+
+/** What can be so with buttons for several objects of a table. */
+function chosenStates({ block, rows = {}, answer = {}, work }: Example): readonly State[] {
+  const scene = (more: Partial<Scene> = {}): Scene => ({
+    blocks: [block],
+    values: {},
+    can: [],
+    rows,
+    answer,
+    ...more,
+  });
+  const select = ['Select', 'Select all on this page'];
+  const presses = [...select, 'Feed …', 'Feed'];
+  const all = maps(map(answer, 'done') ?? {}, 'objects');
+  const ends = (text: string, objects: readonly Fields[]): Fields => ({ done: { text, objects } });
+  const good = all.map(({ object = null }) => ({ object, version: '2' }));
+  const not = all.map(({ object = null }) => ({ object, refused: 'conflict', version: '2' }));
+  const missing = list(block, 'chosen').map((one) => ({
+    ...(one as Fields),
+    missing: 'soulpanel.do.zoo.animals.feed',
+  }));
+  return [
+    { id: 'plain', title: 'As it is', scene: scene() },
+    { id: 'selected', title: 'Some are selected', scene: scene(), presses: select },
+    { id: 'mixed', title: 'Done to some of them', scene: scene(), presses },
+    {
+      id: 'done',
+      title: 'Done to all',
+      scene: scene({ answer: ends('4 were fed.', good) }),
+      presses,
+    },
+    { id: 'none', title: 'Done to none', scene: scene({ answer: ends('', not) }), presses },
+    {
+      id: 'work',
+      title: 'It goes on for longer',
+      scene: scene({ answer: { order: 'feeding' }, ...(work && { work }) }),
+      presses,
+    },
+    {
+      id: 'missing',
+      title: 'A right is missing',
+      scene: scene({ blocks: [{ ...block, chosen: missing }] }),
+      presses: select,
+    },
+    { id: 'older', title: 'An older server cannot do it', scene: scene({ isOlder: true }) },
+  ];
+}
+
 /** What can be so with a block. */
 function blockStates(example: Example): readonly State[] {
   const { block, around = {}, answer, work, rows, object, none, value } = example;
+  if (Array.isArray(block.chosen)) return chosenStates(example);
   const isShown = value !== undefined;
   const own = isShown ? { ...block, content: 'shown' } : block;
   const scene = (more: Partial<Scene> = {}): Scene => ({
@@ -284,9 +389,9 @@ export async function stage({ id, scene, play }: State): Promise<Stage> {
   const place: Place = { plugin: 'catalog', page: id };
   panel.visit(place);
   await panel.load(place);
-  const type = (value: Value) => {
+  const type = (value: Value, path = 'example') => {
     const page = panel.state.pages[keyOf(place)];
-    const field = page?.state === 'ready' ? fieldsOf(page.answer, place).get('example') : undefined;
+    const field = page?.state === 'ready' ? fieldsOf(page.answer, place).get(path) : undefined;
     if (field) panel.change({ place, home: place, where: 'Example', field, value });
   };
   const made = { panel, server, place, type };

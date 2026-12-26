@@ -8,13 +8,18 @@ import { Part, startOf } from '../fields/part.tsx';
 import { mistake } from '../fields/register.ts';
 import { Modal } from '../parts/modal.tsx';
 import { usePanel } from '../panel.ts';
-import type { Field, Names, Noun, Place, Row, Value } from '../protocol.ts';
+import type { Fate, Field, Names, Noun, Place, Row, Value } from '../protocol.ts';
 import { count, keyOf, same } from '../values.ts';
 import { t } from '../text.ts';
+import type { ButtonBlock } from './button.ts';
+import { useForChosen } from './for-chosen.tsx';
 
 const NO_NAMES: Names = new Map();
 
-/** What can be done with several objects at once. It waits with all other changes until it is saved. */
+/**
+ * What can be done with several objects at once. Changes wait with all others until they are saved;
+ * the buttons of the plugin do something at once.
+ */
 export function Several({
   chosen,
   total,
@@ -23,8 +28,10 @@ export function Several({
   place,
   noun,
   canRemove,
+  buttons,
   onAll,
   onDone,
+  onEnd,
 }: {
   readonly chosen: ReadonlyMap<string, Row>;
   /** How many the search has found, if that is known. */
@@ -35,13 +42,18 @@ export function Several({
   readonly place: Place;
   readonly noun: Noun;
   readonly canRemove: boolean;
+  /** Those of the plugin. */
+  readonly buttons: readonly ButtonBlock[];
   readonly onAll: () => Promise<void>;
   readonly onDone: () => void;
+  /** What became of some of them after one of the buttons. */
+  readonly onEnd: (each: readonly Fate[]) => void;
 }) {
   const panel = usePanel();
   const [isChanging, setChanging] = useState(false);
   const [isFetching, setFetching] = useState(false);
   const rows = [...chosen.values()];
+  const own = useForChosen({ buttons, rows, place, noun, onEnd });
   const at = (row: Row) => ({
     place: { ...place, object: row.id },
     home: place,
@@ -80,11 +92,13 @@ export function Several({
             {t('Select all {n}', { n: total })}
           </Button>
         )}
+        {own.buttons}
         {fields.length > 0 && <Button onClick={() => setChanging(true)}>{t('Change …')}</Button>}
         {canRemove && rows.some(({ version }) => version !== undefined) && (
           <Button onClick={remove}>{t('Remove')}</Button>
         )}
       </SelectionActions>
+      {own.below}
       {isChanging && (
         <ChangeSeveral
           fields={fields}
