@@ -415,4 +415,6 @@ test('another_language_asks_for_the_pages_anew_and_loses_nothing_typed', async (
   assert.deepEqual(server.languages, ['de']);
   assert.equal(panel.valueOf(settings, 'history.steps'), 250);
   assert.equal(state().drafts.size, 1);
+  // Typed on the page "Settings" of another language, it is told under the title of now.
+  assert.equal(panel.entries()[0]?.where, panel.titleOf(settings));
 });

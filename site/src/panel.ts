@@ -105,6 +105,8 @@ export type Issue = 'conflict' | 'mistake' | 'refused' | 'locked' | 'gone';
 export type Entry = {
   readonly key: string;
   readonly draft: Draft;
+  /** Where it is, in the language of now: the draft has the words of when it was typed. */
+  readonly where: string;
   readonly title: string;
   readonly was: string;
   readonly now: string;
@@ -883,6 +885,7 @@ export class Panel {
     const entry: Entry = {
       key,
       draft,
+      where: this.#whereOf(draft),
       title: field.title,
       was: kind?.secret ? (now?.isSet ? t('set') : t('not set')) : showOwn(field, was, now, names),
       now: showOwn(field, value, now, names),
@@ -904,7 +907,7 @@ export class Panel {
       }));
     }
     if (field.path === NEW || field.path === REMOVED) {
-      return [{ ...entry, title: draft.where, was: '' }];
+      return [{ ...entry, title: entry.where, was: '' }];
     }
     if (kind?.parts) {
       const { add, take } = kind.parts(was, value);
@@ -935,7 +938,7 @@ export class Panel {
     if (page?.state === 'gone') {
       return {
         issue: 'gone',
-        text: t('{where} was deleted on the server.', { where: draft.where }),
+        text: t('{where} was deleted on the server.', { where: this.#whereOf(draft) }),
       };
     }
     if (lost !== undefined) return { issue: 'gone', text: lost };
@@ -1264,9 +1267,17 @@ export class Panel {
     }
   }
 
-  titleOf({ plugin, page }: Place): string {
+  titleOf(place: Place): string {
+    return this.#pageTitle(place) ?? place.page;
+  }
+
+  #whereOf({ place, where }: Draft): string {
+    return place.object === undefined ? (this.#pageTitle(place) ?? where) : where;
+  }
+
+  #pageTitle({ plugin, page }: Place): string | undefined {
     const pages = this.#state.start?.plugins.find(({ id }) => id === plugin)?.pages;
-    return pages?.find(({ id }) => id === page)?.title ?? page;
+    return pages?.find(({ id }) => id === page)?.title;
   }
 
   title(plugin: string): string {
@@ -1313,6 +1324,7 @@ function steady(known: readonly Entry[] = [], next: readonly Entry[]): readonly 
 
 const isSame = (a: Entry, b: Entry): boolean =>
   a.draft === b.draft &&
+  a.where === b.where &&
   a.title === b.title &&
   a.was === b.was &&
   a.now === b.now &&

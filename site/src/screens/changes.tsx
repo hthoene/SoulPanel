@@ -23,16 +23,14 @@ function grouped(entries: readonly Entry[]) {
 
 function placeName(entry: Entry, titleOf: (place: Place) => string): string {
   return isOrder(entry.draft.field) || !entry.draft.field.path.startsWith('@')
-    ? entry.draft.where
+    ? entry.where
     : titleOf(entry.draft.home);
 }
 
 export function changesAsText(entries: readonly Entry[]): string {
   return entries
-    .map(({ draft, title, was, now }) =>
-      [draft.place.plugin, draft.where, `${title}:`, was && `${was} →`, now]
-        .filter(Boolean)
-        .join(' '),
+    .map(({ draft, where, title, was, now }) =>
+      [draft.place.plugin, where, `${title}:`, was && `${was} →`, now].filter(Boolean).join(' '),
     )
     .join('\n');
 }
