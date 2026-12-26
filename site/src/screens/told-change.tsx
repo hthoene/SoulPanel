@@ -1,7 +1,7 @@
 import { Badge } from '@slop2gether/react/badge';
 import { readPart } from '../fields/part.tsx';
 import { show } from '../fields/register.ts';
-import { plainly, wholly } from '../fields/wholly.ts';
+import { linesOf, plainly, wholly } from '../fields/wholly.ts';
 import { ArrowIcon } from '../parts/icons.tsx';
 import type { Names, Value } from '../protocol.ts';
 import { at, given, map, text } from '../read/parts.ts';
@@ -27,6 +27,17 @@ export function Change({ change }: { readonly change: Fields }) {
     given({ title: text(change, 'title'), optional: true }),
   );
   const words = (name: string) => wholly(field, at(change, name) ?? null, names);
+  const shown = (name: string) => {
+    const lines = linesOf(field, at(change, name) ?? null, names) ?? [];
+    if (lines.length < 2) return words(name);
+    return (
+      <ul>
+        {lines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>
+    );
+  };
   const named = (value: Value | undefined) =>
     listed(items(value).map((one) => plainly(one, names)));
   const told = (one: Value) => (Array.isArray(one) ? named(one) : plainly(one, names));
@@ -43,12 +54,12 @@ export function Change({ change }: { readonly change: Fields }) {
         )}
       </span>
       {(verb === 'set' || verb === 'unset') && (
-        <span className="sp-change-values">
-          <del>{words('was')}</del>
+        <div className="sp-change-values">
+          <del>{shown('was')}</del>
           <ArrowIcon />
           <span className="sp-hidden">{t('becomes')}</span>
-          <ins>{verb === 'unset' ? show(field, null) : words('value')}</ins>
-        </span>
+          <ins>{verb === 'unset' ? show(field, null) : shown('value')}</ins>
+        </div>
       )}
       {verb === 'add' && <span>{t('add {names}', { names: named(value) })}</span>}
       {verb === 'take' && <span>{t('take away {names}', { names: named(value) })}</span>}

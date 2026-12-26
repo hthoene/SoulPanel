@@ -46,6 +46,13 @@ export function Frame() {
   const { place, own } = useRoute();
   const search = useRef<HTMLDialogElement>(null);
   const [ending, setEnding] = useState<Way>();
+  // The server has some seconds to say that it is over.
+  const [isEnding, setIsEnding] = useState(false);
+  const end = (way: Way) => {
+    setIsEnding(true);
+    if (way === 'forget') void panel.forget();
+    else panel.connection.end();
+  };
   const canFind = panel.connection.can.has('find-1');
 
   useEffect(() => {
@@ -106,12 +113,14 @@ export function Frame() {
                 <span className="sp-dot" aria-hidden="true" />
                 <span>{online ? t('Connected') : t('No connection')}</span>
               </span>
-              <SessionMenu
-                start={start}
-                onEnd={(way) =>
-                  unsaved || way === 'forget' ? setEnding(way) : panel.connection.end()
-                }
-              />
+              {isEnding ? (
+                <Button disabled>{t('Ending …')}</Button>
+              ) : (
+                <SessionMenu
+                  start={start}
+                  onEnd={(way) => (unsaved || way === 'forget' ? setEnding(way) : end(way))}
+                />
+              )}
             </div>
           </>
         }
@@ -162,7 +171,7 @@ export function Frame() {
       >
         {toast?.text ?? ''}
       </Toast>
-      {ending && <EndDialog way={ending} onClose={() => setEnding(undefined)} />}
+      {ending && <EndDialog way={ending} onEnd={end} onClose={() => setEnding(undefined)} />}
     </>
   );
 }
@@ -216,8 +225,15 @@ function SessionMenu({
   );
 }
 
-function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () => void }) {
-  const panel = usePanel();
+function EndDialog({
+  way,
+  onEnd,
+  onClose,
+}: {
+  readonly way: Way;
+  readonly onEnd: (way: Way) => void;
+  readonly onClose: () => void;
+}) {
   const entries = useEntries();
   const kept = usePart((state) => state.kept) && way !== 'forget';
   const isForget = way === 'forget';
@@ -231,8 +247,7 @@ function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () =
       onClose={onClose}
       onSubmit={() => {
         onClose();
-        if (isForget) void panel.forget();
-        else panel.connection.end();
+        onEnd(way);
       }}
     >
       {isForget && (

@@ -15,11 +15,31 @@ export const plainly = (value: Value, names: Names): string =>
  * entry and part, a text of the game as it is written, and what is of another type as it is.
  */
 export function wholly(field: Field, value: Value, names: Names): string {
-  if (value === null) return show(field, value, names);
-  const isList = Array.isArray(value);
-  const isRecord = typeof value === 'object' && !isList && !(value instanceof Uint8Array);
+  const lines = linesOf(field, value, names);
+  return lines ? lines.join(', ') || t('empty') : whole(field, value, names);
+}
+
+/** The entries of a list and the parts of a record, each whole. `undefined`: it has none. */
+export function linesOf(field: Field, value: Value, names: Names): readonly string[] | undefined {
   const each = (part: Field | undefined, one: Value) =>
     part ? wholly(part, one, names) : plainly(one, names);
+  if (Array.isArray(value)) {
+    if (field.kind !== 'list') return undefined;
+    const { of } = field as ListField;
+    return items(value).map((one) => each(of, one));
+  }
+  if (!['record', 'table-of-values'].includes(field.kind)) return undefined;
+  if (value === null || typeof value !== 'object' || value instanceof Uint8Array) return undefined;
+  const { parts = [] } = field as Partial<RecordField>;
+  const { of } = field as Partial<MapField>;
+  return Object.entries(record(value)).map(([name, one]) => {
+    const part = parts.find(({ path }) => path === name);
+    return `${exactly(part?.title ?? name)}: ${each(part ?? of, one)}`;
+  });
+}
+
+function whole(field: Field, value: Value, names: Names): string {
+  if (value === null) return show(field, value, names);
   switch (field.kind) {
     case 'mc-text':
       return exactly(textOf(value)) || t('empty');
@@ -27,31 +47,13 @@ export function wholly(field: Field, value: Value, names: Names): string {
       return typeof value === 'boolean' ? show(field, value, names) : plainly(value, names);
     case 'choices':
     case 'people':
-      return isList && items(value).every((one) => typeof one === 'string')
+      return Array.isArray(value) && items(value).every((one) => typeof one === 'string')
         ? exactly(show(field, value, names))
         : plainly(value, names);
-    case 'list': {
-      if (!isList) return plainly(value, names);
-      const { of } = field as ListField;
-      return (
-        items(value)
-          .map((one) => each(of, one))
-          .join(', ') || t('empty')
-      );
-    }
+    case 'list':
     case 'record':
-    case 'table-of-values': {
-      if (!isRecord) return plainly(value, names);
-      const { parts = [] } = field as Partial<RecordField>;
-      const { of } = field as Partial<MapField>;
-      const all = Object.entries(record(value))
-        .map(([name, one]) => {
-          const part = parts.find(({ path }) => path === name);
-          return `${exactly(part?.title ?? name)}: ${each(part ?? of, one)}`;
-        })
-        .join(', ');
-      return all || t('empty');
-    }
+    case 'table-of-values':
+      return plainly(value, names);
     default:
       return exactly(show(field, value, names));
   }

@@ -1,5 +1,6 @@
 import { TextLink } from '@slop2gether/react/text-link';
-import type { ReactNode } from 'react';
+import { t } from '../text.ts';
+import { Fragment, type ReactNode } from 'react';
 
 /**
  * Text of a plugin: paragraphs, headings, lists, bold, code and links. Everything else stays what was
@@ -63,7 +64,12 @@ function inline(text: string): ReactNode[] {
       const outside = outsideOf(address ?? '');
       all.push(
         outside === undefined ? (
-          whole
+          <Fragment key={end}>
+            {whole}
+            {whyUnopened(address ?? '') && (
+              <span className="sp-help"> ({whyUnopened(address ?? '')})</span>
+            )}
+          </Fragment>
         ) : (
           <Outside key={end} address={outside}>
             {title ?? ''}
@@ -88,6 +94,12 @@ export function outsideOf(text: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Why an address that looks like one is only text. Of other kinds nothing has to be said. */
+export function whyUnopened(address: string): string | undefined {
+  if (!/^https?:/i.test(address) || !URL.canParse(address)) return undefined;
+  return t('This address is not opened, because it hides where it leads.');
 }
 
 /** Leads away from the panel, so the whole address is there before anybody presses it. */

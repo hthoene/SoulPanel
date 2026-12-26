@@ -59,7 +59,9 @@ const reasons: Readonly<Record<Reason, { readonly title: string; readonly text: 
   over: { title: later('Session ended'), text: NEW_LINK },
   unconfirmed: {
     title: later('Session closed in this browser'),
-    text: later('Your server has not said that it is over. To make sure, type this in the game:'),
+    text: later(
+      'Your server has not confirmed that it is over. To make sure, type this in the game:',
+    ),
   },
   version: {
     title: later('This page does not fit your server'),
@@ -83,6 +85,14 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
   return (
     <Door>
       <h1>{t(title)}</h1>
+      {isUnanswered && !open.length && (
+        <Notice
+          variant="warning"
+          label={t('The session ended before your server said whether this was done.')}
+        >
+          <p>{t('Look with a new link before you do it again.')}</p>
+        </Notice>
+      )}
       <p>{t(text)}</p>
       <Command text={reason === 'unconfirmed' ? '/soulpanel end' : '/soulpanel'} />
       {open.map(({ title, text: why }) => (
@@ -90,11 +100,6 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
           <p>{why}</p>
         </Notice>
       ))}
-      {isUnanswered && !open.length && (
-        <p className="sp-problem">
-          {t('The session ended before your server said whether this was done.')}
-        </p>
-      )}
       {entries.length > 0 ? (
         <section className="sp-left-over">
           <Notice
@@ -124,6 +129,7 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
         </section>
       ) : (
         wasOpen &&
+        reason !== 'unconfirmed' &&
         !isUnanswered &&
         !open.length && (
           <p className="sp-help">{t('Nothing is left open here. You can close this page.')}</p>

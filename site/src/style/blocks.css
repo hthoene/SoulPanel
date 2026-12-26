@@ -106,6 +106,18 @@
   }
 }
 
+.sp-unopened {
+  display: grid;
+  gap: var(--s2g-space-1);
+  overflow-wrap: anywhere;
+}
+
+.sp-broken {
+  display: grid;
+  justify-items: start;
+  gap: var(--s2g-space-2);
+}
+
 .sp-address {
   color: var(--s2g-text-muted);
   font-size: var(--s2g-font-size-sm);

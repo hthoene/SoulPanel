@@ -1,10 +1,11 @@
 import { ArrowIcon } from '../parts/icons.tsx';
-import { outsideOf } from '../parts/prose.tsx';
+import { outsideOf, whyUnopened } from '../parts/prose.tsx';
 import { usePart } from '../panel.ts';
 import type { Place } from '../protocol.ts';
 import { given, map, text } from '../read/parts.ts';
 import { addressOf } from '../route.ts';
 import { t } from '../text.ts';
+import { exactly } from '../values.ts';
 import type { Fields } from '../wire/news.ts';
 import type { BlockProps } from './kind.ts';
 
@@ -30,7 +31,16 @@ export function LinkView({ block: { id, title, help, raw }, place }: BlockProps)
   const more = help !== undefined && <span className="sp-help">{help}</span>;
   if (address !== undefined) {
     const outside = outsideOf(address);
-    if (outside === undefined) return null;
+    if (outside === undefined) {
+      if (!/^https?:/i.test(address)) return null;
+      return (
+        <div id={id} className="sp-unopened">
+          {title && <strong>{title}</strong>}
+          <span className="sp-address">{exactly(address)}</span>
+          <span className="sp-help">{whyUnopened(address)}</span>
+        </div>
+      );
+    }
     return (
       <a
         id={id}
