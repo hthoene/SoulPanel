@@ -280,6 +280,8 @@ export type Work = {
   readonly share?: number;
   readonly text?: string;
   readonly canStop: boolean;
+  /** The plugin says that it goes on to its end. */
+  readonly isUnstoppable: boolean;
   /** `other`: it is over, and a part may have happened. */
   readonly end?: 'done' | 'unsaved' | 'refused' | 'other';
   /** Once it is over: what the plugin says, and of each of several objects. */

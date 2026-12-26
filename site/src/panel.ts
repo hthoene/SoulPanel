@@ -1324,7 +1324,10 @@ const isSame = (a: Entry, b: Entry): boolean =>
 const known = new WeakMap<object, ReadonlyMap<string, Field>>();
 
 /** All fields of a page, or of one object of it, by their path. */
-export function fieldsOf({ page }: PageAnswer, { object }: Place): ReadonlyMap<string, Field> {
+export function fieldsOf(
+  { page }: Pick<PageAnswer, 'page'>,
+  { object }: Place,
+): ReadonlyMap<string, Field> {
   const part = object === undefined ? page : (page.object ?? page);
   const before = known.get(part);
   if (before) return before;

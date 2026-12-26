@@ -235,6 +235,10 @@ fn long_work_is_found_again_by_whoever_began_it_and_can_be_stopped() {
     assert_eq!(at(&shown, "orders/0/text"), &"Half of them.".into());
     assert_eq!(at(&shown, "orders/0/share"), &0.5.into());
     assert_eq!(at(&shown, "orders/0/page"), &"prices".into());
+    assert_eq!(at(&shown, "orders/0/cancel"), &true.into());
+    set(Progress::going_on().can_stop(false));
+    let shown = scene.ask(&orders);
+    assert_eq!(at(&shown, "orders/0/cancel"), &false.into());
     // For anybody else it is not there, also not to be stopped.
     let other = scene.joins(8, None);
     assert_eq!(

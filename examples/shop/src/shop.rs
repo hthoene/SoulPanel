@@ -627,7 +627,7 @@ impl Shop {
                     Progress::over(End::Done, Some(answer))
                 }
                 Some(share) if !order.cancel => {
-                    let mut progress = Progress::going_on();
+                    let mut progress = Progress::going_on().can_stop(true);
                     (progress.share, progress.text) = (Some(share), Some("Counting.".into()));
                     progress
                 }
@@ -642,7 +642,7 @@ impl Shop {
         let answer = inner.answers.get(&order.id);
         let (answer, count) = answer.ok_or_else(|| Refused::not_found("order"))?;
         Ok(if *count > inner.written {
-            let mut progress = Progress::going_on();
+            let mut progress = Progress::going_on().can_stop(false);
             progress.text.clone_from(&inner.why);
             progress.answer = Some(answer.clone());
             progress

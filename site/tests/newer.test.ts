@@ -6,6 +6,7 @@ import { newerPage } from '../src/demo/newer.ts';
 import { readDrafts, writeDrafts } from '../src/drafts.ts';
 import { kindOf } from '../src/fields/register.ts';
 import { fieldsOf } from '../src/panel.ts';
+import { closedOn } from '../src/screens/closed.ts';
 import type { Block, Field, Item } from '../src/protocol.ts';
 import { readItem, readPage, TooMuch } from '../src/read/page.ts';
 import { withTexts } from '../src/values.ts';
@@ -110,4 +111,16 @@ test('a_page_of_a_newer_plugin_is_read_and_saved', async () => {
   await until('saved', () => state().drafts.size === 0);
   assert.deepEqual(panel.valueOf(place, 'days'), ['friday', holiday]);
   assert.equal(server.isOver, false);
+});
+
+test('a_page_with_buttons_does_not_say_that_nothing_can_be_changed', () => {
+  const closed = (...blocks: Fields[]) =>
+    closedOn({ page: readPage({ blocks }), can: new Set() }, { plugin: 'p', page: 'q' });
+  const value = { ...yesNo, path: 'a', title: 'A', missing: 'edit' };
+  const press = { kind: 'button', id: 'b', title: 'Load' };
+  const inside = { kind: 'section', id: 's', title: 'S', blocks: [press] };
+  assert.deepEqual(closed(value), { what: 'all', missing: 'edit' });
+  assert.deepEqual(closed(value, { ...press, missing: 'do' }), { what: 'all', missing: 'edit' });
+  assert.deepEqual(closed(value, inside), { what: 'values', missing: 'edit' });
+  assert.equal(closed(inside), undefined);
 });

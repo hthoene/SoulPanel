@@ -329,7 +329,7 @@ export const blocks: readonly Example[] = [
           share: 0.4,
           text: '4,800 of 12,000 blocks',
           since: now - 20,
-          cancel: true,
+          cancel: false,
         },
       ],
     },

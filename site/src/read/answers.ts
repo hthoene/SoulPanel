@@ -281,6 +281,7 @@ export const readWork = (from: Fields): readonly Work[] =>
         plugin: place.plugin,
         title: text(one, 'title') ?? '',
         canStop: flag(one, 'cancel'),
+        isUnstoppable: one.cancel === false,
         each: done ? readEach(done) : [],
         ...(place.page && { place }),
         ...given({
