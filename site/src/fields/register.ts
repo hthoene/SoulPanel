@@ -10,6 +10,7 @@ import { madeObject, order, removedObject } from './objects.ts';
 import { people } from './people.tsx';
 import { onOff } from './switch.tsx';
 import { longText, secret, text } from './text.tsx';
+import { t } from '../text.ts';
 
 /** Everything that edits a value. A new one is a file and a line here. */
 const editors: ReadonlyMap<string, FieldKind> = new Map([
@@ -62,14 +63,14 @@ const NOBODY: Names = new Map();
 /** A value in words, for summaries. */
 export function show(field: Field, value: Value | undefined, names: Names = NOBODY): string {
   if (field.none !== undefined && value !== undefined && same(value, field.none)) {
-    return field.noneTitle ?? 'none';
+    return field.noneTitle ?? t('none');
   }
-  if (value === undefined || value === null) return field.noneTitle ?? 'not set';
-  return kindOf(field)?.show(field, value, names) ?? (textOf(value) || 'empty');
+  if (value === undefined || value === null) return field.noneTitle ?? t('not set');
+  return kindOf(field)?.show(field, value, names) ?? (textOf(value) || t('empty'));
 }
 
 export function mistake(field: Field, value: Value): string | undefined {
-  if (value === null) return field.optional ? undefined : 'This cannot be empty.';
+  if (value === null) return field.optional ? undefined : t('This cannot be empty.');
   if (field.none !== undefined && same(value, field.none)) return undefined;
   return kindOf(field)?.mistake?.(field, value);
 }

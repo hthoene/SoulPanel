@@ -6,9 +6,10 @@ import { anchorOf } from '../fields/use-field.ts';
 import { usePart } from '../panel.ts';
 import { type Block, type Field, isField, type Noun } from '../protocol.ts';
 import { readNoun } from '../read/parts.ts';
-import { keyOf } from '../values.ts';
+import { count, keyOf } from '../values.ts';
 import { Items } from './item.tsx';
 import { blockKind, type BlockProps } from './kind.ts';
+import { t } from '../text.ts';
 
 type FlagsBlock = Block & { readonly fields: readonly Field[]; readonly noun: Noun };
 
@@ -37,7 +38,7 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
     value: path,
     label: title,
     ...(help && { description: help, keywords: help }),
-    ...(mark === 'power' && { group: 'Asks for your yes in the game' }),
+    ...(mark === 'power' && { group: t('Asks for your yes in the game') }),
   }));
 
   function add(path: string) {
@@ -58,13 +59,13 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
         <Items items={shown} can={can} {...where} bare />
         {can.has('change') && rest.length > 0 && (
           <div className="sp-field">
-            <SettingRow label={`Set another ${noun.one}`}>
+            <SettingRow label={t('Set another {one}', { one: noun.one })}>
               <Combobox
                 id={`${block.id}-add`}
-                placeholder={`Search ${rest.length} ${noun.many}`}
+                placeholder={t('Search {things}', { things: count(rest.length, noun) })}
                 options={options}
                 searchMode="words"
-                emptyMessage={`There is no such ${noun.one}, or it is already set.`}
+                emptyMessage={t('There is no such {one}, or it is already set.', { one: noun.one })}
                 value=""
                 onValueChange={add}
               />
@@ -72,7 +73,9 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
           </div>
         )}
       </div>
-      {!can.has('change') && shown.length === 0 && <p className="sp-help">No {noun.one} is set.</p>}
+      {!can.has('change') && shown.length === 0 && (
+        <p className="sp-help">{t('No {one} is set.', { one: noun.one })}</p>
+      )}
     </Card>
   );
 }
@@ -82,7 +85,7 @@ export const flags = blockKind<FlagsBlock>({
   read: (raw, base, read) => ({
     ...base,
     fields: read(raw, 'blocks').filter(isField),
-    noun: readNoun(raw, 'noun', { one: 'setting', many: 'settings' }),
+    noun: readNoun(raw, 'noun', { one: t('setting'), many: t('settings') }),
   }),
   items: ({ fields }) => fields,
   Draw: Flags,

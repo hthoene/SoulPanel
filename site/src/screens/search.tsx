@@ -4,6 +4,7 @@ import { NoAnswer } from '../connection.ts';
 import { usePanel } from '../panel.ts';
 import type { Hit } from '../protocol.ts';
 import { addressOf, go } from '../route.ts';
+import { t } from '../text.ts';
 
 /** What was found, for which words. */
 type Found = { readonly text: string; readonly hits: readonly Hit[]; readonly problem?: string };
@@ -37,15 +38,15 @@ export function Search({ dialog }: { readonly dialog: RefObject<HTMLDialogElemen
   // What was found before stays until the next answer is there, so that nothing flickers.
   const hits = words ? (found?.hits ?? []) : [];
   const message = !words
-    ? 'Type a word, such as “limit” or “greeting”.'
+    ? t('Type a word, such as “limit” or “greeting”.')
     : found?.text === words
-      ? (found.problem ?? 'Nothing has this name.')
-      : 'Asking your server …';
+      ? (found.problem ?? t('Nothing has this name.'))
+      : t('Asking your server …');
   return (
     <CommandPalette
       ref={dialog}
-      label="Search settings and pages"
-      searchLabel="Search settings and pages"
+      label={t('Search settings and pages')}
+      searchLabel={t('Search settings and pages')}
       emptyMessage={message}
       onInput={(event) => {
         if (event.target instanceof HTMLInputElement) setText(event.target.value);

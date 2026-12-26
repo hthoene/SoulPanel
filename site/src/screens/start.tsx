@@ -8,7 +8,8 @@ import { TextLink } from '@slop2gether/react/text-link';
 import { useEffect } from 'react';
 import { usePanel, usePart } from '../panel.ts';
 import { addressOf } from '../route.ts';
-import { ago, count } from '../values.ts';
+import { ago } from '../values.ts';
+import { number, plural, t } from '../text.ts';
 
 /** What waits, what there is, and what was done last. */
 export function StartScreen() {
@@ -25,19 +26,28 @@ export function StartScreen() {
       <PageHeader
         heading={
           <span data-page-title="" tabIndex={-1}>
-            Overview
+            {t('Overview')}
           </span>
         }
         description={
           start
-            ? `${count(plugins.filter(({ pages }) => pages.length).length, { one: 'plugin', many: 'plugins' })} of ${start.server} can be set up here.`
-            : 'Asking your server …'
+            ? plural(
+                plugins.filter(({ pages }) => pages.length).length,
+                '{n} plugin of {server} can be set up here.',
+                '{n} plugins of {server} can be set up here.',
+                { server: start.server },
+              )
+            : t('Asking your server …')
         }
       />
       {waiting.length > 0 && (
         <Notice
           variant="info"
-          label={`${count(waiting.length, { one: 'setting waits', many: 'settings wait' })} for a restart`}
+          label={plural(
+            waiting.length,
+            '{n} setting waits for a restart',
+            '{n} settings wait for a restart',
+          )}
         >
           <ul className="sp-plain-list">
             {waiting.map(({ text, place, path }) => (
@@ -51,11 +61,13 @@ export function StartScreen() {
         </Notice>
       )}
       <div className="sp-start">
-        <section aria-label="Plugins" className="sp-plugins">
+        <section aria-label={t('Plugins')} className="sp-plugins">
           {start && !plugins.length && (
             <EmptyState
-              heading="No plugin has pages yet"
-              description="Plugins that can be set up here appear by themselves as soon as they are on your server."
+              heading={t('No plugin has pages yet')}
+              description={t(
+                'Plugins that can be set up here appear by themselves as soon as they are on your server.',
+              )}
             />
           )}
           {!start && [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />)}
@@ -68,7 +80,7 @@ export function StartScreen() {
                   <li key={page.id}>
                     <a href={addressOf({ plugin: id, page: page.id })}>
                       <span>{page.title}</span>
-                      {page.count !== undefined && <span>{page.count.toLocaleString('en')}</span>}
+                      {page.count !== undefined && <span>{number(page.count)}</span>}
                     </a>
                   </li>
                 ))}
@@ -78,7 +90,7 @@ export function StartScreen() {
         </section>
         {log.length > 0 && (
           <section className="sp-log">
-            <h2>Last changes</h2>
+            <h2>{t('Last changes')}</h2>
             <ActivityTimeline
               items={log.map(({ id, at, text, detail }) => ({
                 id,

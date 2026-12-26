@@ -6,6 +6,7 @@ import { items, nameOf, same, texts, withTexts } from '../values.ts';
 import { shapeOf } from '../read/parts.ts';
 import { attributes, type ControlProps, fieldKind } from './kind.ts';
 import { useOptions } from './use-options.ts';
+import { t } from '../text.ts';
 
 const has = (list: readonly Value[], one: Value) => list.some((other) => same(one, other));
 
@@ -18,7 +19,9 @@ function PeopleControl({ field, place, value, names, set, ...props }: ControlPro
       <ActiveFilters
         aria-label={field.title}
         filters={people.map((person) => ({ id: person, label: nameOf(person, names) }))}
-        removeLabel={({ label }) => `Take ${label} away from ${field.title}`}
+        removeLabel={({ label }) =>
+          t('Take {label} away from {title}', { label, title: field.title })
+        }
         emptyFocusRef={search}
         onRemove={(person) =>
           set(
@@ -31,13 +34,13 @@ function PeopleControl({ field, place, value, names, set, ...props }: ControlPro
       />
       <Combobox
         ref={search}
-        aria-label={`Add to ${field.title}`}
+        aria-label={t('Add to {title}', { title: field.title })}
         {...attributes(props)}
-        placeholder="Add player or group"
+        placeholder={t('Add player or group')}
         options={[]}
         loadOptions={load}
         debounceMs={200}
-        emptyMessage="Your server knows nobody with this name."
+        emptyMessage={t('Your server knows nobody with this name.')}
         value=""
         onValueChange={(person) => {
           if (person && !people.includes(person)) {
@@ -58,7 +61,7 @@ export const people = fieldKind({
   show: (_, value, names) =>
     texts(value)
       .map((one) => nameOf(one, names))
-      .join(', ') || 'nobody',
+      .join(', ') || t('nobody'),
   join: (was, mine, now) => {
     const [old, wanted, present] = [items(was), items(mine), items(now)];
     return [

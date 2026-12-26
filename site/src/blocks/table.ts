@@ -2,6 +2,7 @@ import type { Block, Field, Noun, Sort } from '../protocol.ts';
 import { isField } from '../protocol.ts';
 import { readItem } from '../read/page.ts';
 import { flag, given, map, maps, readNoun, shapeOf, text, texts } from '../read/parts.ts';
+import { t } from '../text.ts';
 import type { Fields } from '../wire/news.ts';
 import { blockKind, heavy } from './kind.ts';
 
@@ -45,7 +46,7 @@ export const table = blockKind<TableBlock>({
       const path = text(one, 'path');
       return path === undefined ? [] : [{ path, down: flag(one, 'down') }];
     }),
-    noun: readNoun(raw, 'noun', { one: 'entry', many: 'entries' }),
+    noun: readNoun(raw, 'noun', { one: t('entry'), many: t('entries') }),
     columns: maps(raw, 'columns').flatMap((column) => {
       const field = readItem({ ...column, kind: 'field' });
       if (!isField(field)) return [];

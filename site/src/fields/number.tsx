@@ -5,8 +5,9 @@ import { useState } from 'react';
 import type { Field, Value } from '../protocol.ts';
 import { given, number as numberAt, text, shapeOf } from '../read/parts.ts';
 import type { Fields } from '../wire/news.ts';
-import { numbers, same, textOf, typedNumber } from '../values.ts';
+import { same, textOf, typedNumber } from '../values.ts';
 import { attributes, type ControlProps, fieldKind } from './kind.ts';
+import { locale, number as write, t } from '../text.ts';
 
 export type NumberField = Field & {
   readonly from?: number;
@@ -24,12 +25,21 @@ const STEPS = 10_000;
 const isNumber = (value: Value): value is number | bigint =>
   typeof value === 'number' || typeof value === 'bigint';
 
-const written = (value: number | bigint, digits: number, useGrouping = true) =>
-  new Intl.NumberFormat('en', {
-    useGrouping,
-    minimumFractionDigits: digits,
-    maximumFractionDigits: Math.max(digits, 6),
-  }).format(value);
+const written = (value: number | bigint, digits: number) =>
+  write(value, { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, 6) });
+/** As the input takes it, in whatever language it shows it. */ const plainly = (
+  value: number | bigint,
+  digits: number,
+) =>
+  typeof value === 'bigint'
+    ? String(value)
+    : Number.isInteger(value) && !digits
+      ? String(value)
+      : new Intl.NumberFormat('en', {
+          useGrouping: false,
+          minimumFractionDigits: digits,
+          maximumFractionDigits: Math.max(digits, 6),
+        }).format(value);
 
 /** One beyond what counts exactly is none that anybody could type past. */
 function bound(shape: Fields, name: string): number | undefined {
@@ -38,22 +48,31 @@ function bound(shape: Fields, name: string): number | undefined {
 }
 
 export function rangeText({ from, to, decimals }: NumberField): string {
-  const kind = decimals ? 'a number' : 'a whole number';
   if (from !== undefined && to !== undefined) {
-    return `${kind} from ${numbers.format(from)} to ${numbers.format(to)}`;
+    return decimals
+      ? t('Type a number from {from} to {to}.', { from, to })
+      : t('Type a whole number from {from} to {to}.', { from, to });
   }
-  if (from !== undefined) return `${kind}, ${numbers.format(from)} or more`;
-  if (to !== undefined) return `${kind}, ${numbers.format(to)} or less`;
-  return kind;
+  if (from !== undefined) {
+    return decimals
+      ? t('Type a number, {from} or more.', { from })
+      : t('Type a whole number, {from} or more.', { from });
+  }
+  if (to !== undefined) {
+    return decimals
+      ? t('Type a number, {to} or less.', { to })
+      : t('Type a whole number, {to} or less.', { to });
+  }
+  return decimals ? t('Type a number.') : t('Type a whole number.');
 }
 
 function NumberControl(props: ControlProps<NumberField>) {
   const { field, value, set, id } = props;
-  const { from, to, unit, none, noneTitle = 'None', decimals } = field;
+  const { from, to, unit, none, noneTitle = t('None'), decimals } = field;
   const isNone = none !== undefined && same(value, none);
   const [typed, setTyped] = useState<{ readonly text: string; readonly value: Value }>();
   let shown = isNone || value === null ? '' : textOf(value);
-  if (!isNone && isNumber(value)) shown = written(value, field.digits, false);
+  if (!isNone && isNumber(value)) shown = plainly(value, field.digits);
   // While somebody types, 1.0 on the way to 1.05 stays as it is.
   if (typed && same(typed.value, value)) shown = typed.text;
   const isLarge = (to ?? Infinity) > STEPS || decimals > 0;
@@ -61,7 +80,7 @@ function NumberControl(props: ControlProps<NumberField>) {
   const input = (
     <Input
       {...attributes(props)}
-      lang="en"
+      lang={locale()}
       autoComplete="off"
       value={shown}
       min={none === from && from !== undefined ? from + 1 : from}
@@ -71,8 +90,8 @@ function NumberControl(props: ControlProps<NumberField>) {
       steppers={!isLarge}
       grouping={isLarge}
       placeholder={shown === '' ? field.noneTitle : undefined}
-      decreaseLabel={`Decrease ${field.title}`}
-      increaseLabel={`Increase ${field.title}`}
+      decreaseLabel={t('Decrease {title}', { title: field.title })}
+      increaseLabel={t('Increase {title}', { title: field.title })}
       // Not onChange: what is no number has the value '', so React sees no change from an empty field.
       onInput={({ currentTarget }) => {
         const plain = currentTarget.value;
@@ -137,7 +156,7 @@ export const number = fieldKind<NumberField>({
       plain >= from &&
       plain <= to &&
       Math.abs(plain - Number(plain.toFixed(decimals))) < 1e-9;
-    return fits ? undefined : `Type ${rangeText(field)}.`;
+    return fits ? undefined : rangeText(field);
   },
   Control: NumberControl,
 });

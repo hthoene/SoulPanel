@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../app.tsx';
 import { details } from '../browser.ts';
 import { Inside } from '../inside.tsx';
+import { learn, Spoken } from '../language.tsx';
 import { dropLink, takeLink, watchLinks } from '../link.ts';
 import { Panel } from '../panel.ts';
 import { Session } from '../session.ts';
@@ -37,13 +38,16 @@ const session = new Session({
 });
 watchLinks();
 
+await learn();
 const root = document.getElementById('root');
 if (root) {
   const panel = new Panel(session);
   const inside = Promise.resolve(() => <Inside panel={panel} />);
   createRoot(root).render(
     <DemoFrame server={server} panel={panel}>
-      <App connection={session} inside={() => inside} />
+      <Spoken>
+        <App connection={session} inside={() => inside} />
+      </Spoken>
     </DemoFrame>,
   );
 }

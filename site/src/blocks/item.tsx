@@ -6,6 +6,7 @@ import { usePanel, usePart } from '../panel.ts';
 import { isField, type Item, type Verb } from '../protocol.ts';
 import { Shape } from './shape.tsx';
 import { blockKinds } from './register.ts';
+import { t } from '../text.ts';
 
 /** Draws the parts of a page or of a block, of whatever kind they are. */
 export function Items({
@@ -55,9 +56,9 @@ function ItemView({
   const kind = blockKinds.get(item.kind);
   if (!kind) {
     return (
-      <Card heading={item.title || 'Not shown here'} headingAs="h2">
+      <Card heading={item.title || t('Not shown here')} headingAs="h2">
         {item.help && <p className="sp-help">{item.help}</p>}
-        <p>This part of the page needs a newer SoulPanel site. Nothing in it is changed.</p>
+        <p>{t('This part of the page needs a newer SoulPanel site. Nothing in it is changed.')}</p>
       </Card>
     );
   }

@@ -1,4 +1,5 @@
 import type { Arrangement, Names, Place, Value } from './protocol.ts';
+import { number, plural, t } from './text.ts';
 
 /** The same content, whatever object holds it. */
 export function same(a: Value, b: Value): boolean {
@@ -62,13 +63,11 @@ export function keyOf({ plugin, page, object = '' }: Place, path?: string): stri
   return [plugin, page, object, ...(path === undefined ? [] : [path])].join('\n');
 }
 
-export const numbers = new Intl.NumberFormat('en', { maximumFractionDigits: 6 });
-
 export function count(
   value: number,
   noun: { readonly one: string; readonly many: string },
 ): string {
-  return `${numbers.format(value)} ${value === 1 ? noun.one : noun.many}`;
+  return `${number(value)} ${value === 1 ? noun.one : noun.many}`;
 }
 
 export const nameOf = (id: string, names?: Names): string => names?.get(id) ?? id;
@@ -77,25 +76,38 @@ export const nameOf = (id: string, names?: Names): string => names?.get(id) ?? i
 export function textOf(value: Value | undefined): string {
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
-  if (value instanceof Uint8Array) return `${value.length} bytes`;
+  if (value instanceof Uint8Array) return t('{n} bytes', { n: value.length });
   return JSON.stringify(value, (_, part: unknown) =>
     typeof part === 'bigint' ? String(part) : part,
   );
 }
 
-/** What somebody has typed as a number, or the text itself while it is none. */
+/** A number as a text, or the text itself if it is none. */
 export function typedNumber(text: string): Value {
   const plain = text.trim().replaceAll(',', '');
   if (/^-?\d+$/.test(plain) && !Number.isSafeInteger(Number(plain))) return BigInt(plain);
   return plain !== '' && Number.isFinite(Number(plain)) ? Number(plain) : text;
 }
 
-/** How long ago something was, `at` in seconds since 1970. */
+/** The sign between a number and its decimals. */ const point = () => number(1.5).charAt(1);
+/** A number as somebody would type it, or the text of anything else. */ export function typable(
+  value: Value | undefined,
+): string {
+  return typeof value === 'number' ? String(value).replace('.', point()) : textOf(value);
+}
+/** What somebody has typed as a number in their language, or the text itself while it is none. */ export function readNumber(
+  text: string,
+): Value {
+  if (point() === '.') return typedNumber(text); // A point in front of three digits stands between thousands, any other in front of decimals.
+  const plain = text.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  const value = typedNumber(plain);
+  return value === plain ? text : value;
+} /** How long ago something was, `at` in seconds since 1970. */
 export function ago(at: number, now = Date.now()): string {
   const minutes = Math.round((now / 1000 - at) / 60);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
+  if (minutes < 1) return t('just now');
+  if (minutes < 60) return plural(minutes, '{n} minute ago', '{n} minutes ago');
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
-  return `${numbers.format(Math.round(hours / 24))} days ago`;
+  if (hours < 48) return plural(hours, '{n} hour ago', '{n} hours ago');
+  return plural(Math.round(hours / 24), '{n} day ago', '{n} days ago');
 }

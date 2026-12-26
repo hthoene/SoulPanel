@@ -20,6 +20,7 @@ import type { Arrangement, Row, Value } from '../protocol.ts';
 import { count, keyOf } from '../values.ts';
 import { Line } from './table-row.tsx';
 import type { Column } from './table.ts';
+import { t } from '../text.ts';
 
 /** The row of a heading, among those of objects. No object has such an id. */
 const headId = (group: string) => `\n${group}`;
@@ -83,15 +84,19 @@ export function ByHandRows({
       list,
       next,
       ids,
-      isOther ? `${title} moved to ${name}` : undefined,
+      isOther ? t('{title} moved to {group}', { title, group: name }) : undefined,
     );
     if (problem !== undefined) {
       panel.toast(problem);
       return;
     }
     const at = placeOf(next, id);
-    const text = `${title}: place ${at?.place ?? 0} of ${next[group]?.length ?? 0}`;
-    setSaid(isOther ? `${text} in ${name}` : text);
+    const place = { title, place: at?.place ?? 0, size: next[group]?.length ?? 0 };
+    setSaid(
+      isOther
+        ? t('{title}: place {place} of {size} in {group}', { ...place, group: name })
+        : t('{title}: place {place} of {size}', place),
+    );
   }
 
   function step(id: string, to: Step) {
@@ -186,7 +191,7 @@ export function ByHandRows({
             >
               <th scope="colgroup" colSpan={columns.length + 3}>
                 {groupName(list, groups.get(key) ?? null)}
-                <span>{ids.length ? count(ids.length, list.noun) : 'Nothing here yet'}</span>
+                <span>{ids.length ? count(ids.length, list.noun) : t('Nothing here yet')}</span>
               </th>
             </tr>
           );
@@ -314,20 +319,20 @@ const HandLine = memo(function HandLine({
   const known = within && row.cells.get(within.path);
   if (within && known) cells?.set(within.path, { ...known, value });
   const items: ActionMenuItem[] = [
-    ...(move === undefined ? [] : [{ value: 'undo', label: 'Undo the move' }]),
-    { value: 'up', label: 'Move up', disabled: place === 1 && !targets.length },
-    { value: 'down', label: 'Move down', disabled: place === size && !targets.length },
-    { value: 'top', label: 'Move to the top', disabled: place === 1 },
-    { value: 'end', label: 'Move to the end', disabled: place === size },
+    ...(move === undefined ? [] : [{ value: 'undo', label: t('Undo the move') }]),
+    { value: 'up', label: t('Move up'), disabled: place === 1 && !targets.length },
+    { value: 'down', label: t('Move down'), disabled: place === size && !targets.length },
+    { value: 'top', label: t('Move to the top'), disabled: place === 1 },
+    { value: 'end', label: t('Move to the end'), disabled: place === size },
     ...(targets.length > 1
       ? [
           {
             value: 'move',
-            label: `Move to another ${within?.title.toLowerCase() ?? ''}`,
+            label: t('Move to another {group}', { group: within?.title.toLowerCase() }),
             children: targets.map((one) => ({
               ...one,
               disabled: one.value === `to:${group}`,
-              disabledReason: 'Is here',
+              disabledReason: t('Is here'),
             })),
           },
         ]
@@ -340,7 +345,10 @@ const HandLine = memo(function HandLine({
       told={within?.path}
       place={list.place}
       note={
-        move && (isOpen ? 'Somebody else has moved this as well' : `Was ${move.was}, not saved yet`)
+        move &&
+        (isOpen
+          ? t('Somebody else has moved this as well')
+          : t('Was {place}, not saved yet', { place: move.was }))
       }
       drop={drop}
       dragged={dragged}
@@ -351,8 +359,8 @@ const HandLine = memo(function HandLine({
             type="button"
             id={gripId(id)}
             className="sp-grip"
-            aria-label={`Move ${title}, place ${place} of ${size}`}
-            aria-description="Arrow up and down move it"
+            aria-label={t('Move {title}, place {place} of {size}', { title, place, size })}
+            aria-description={t('Arrow up and down move it')}
             aria-disabled={ready ? undefined : true}
             onPointerDown={(event) => actions.start(event, id)}
             onKeyDown={(event) => actions.press(event, id, true)}
@@ -365,7 +373,7 @@ const HandLine = memo(function HandLine({
         <td className="sp-menu-cell">
           <ActionMenu
             iconOnly
-            label={`More for ${title}`}
+            label={t('More for {title}', { title })}
             disabled={!ready}
             items={items}
             onAction={(action) => actions.act(id, action)}

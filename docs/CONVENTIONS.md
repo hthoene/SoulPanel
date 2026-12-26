@@ -195,6 +195,7 @@ similar_names = "allow"
 - **One boundary to the server:** `src/connection.ts`, which `src/session.ts` fills with the real protocol. Nothing else knows where answers come from. [messages.md](messages.md) says what is asked; a change there changes `src/read/` and the made-up game server in `src/demo/` in the same commit.
 - **Only `src/read/` looks into messages,** with the functions of `parts.ts`: a missing or wrong part is `undefined` and never an error.
 - **Pages are drawn from descriptions.** No page of a plugin is written by hand. A new kind of field or block is one file in `src/fields/` or `src/blocks/` and one line in the register there. What a later version may send is in `src/demo/newer.ts` and its test.
+- **Every text goes through `src/text.ts`:** `t('Delete {title}?', { title })`, `plural(…)` with a number, `rich(…)` with elements in it. The English text is the key. A language is one file, `site/lang/<language>.json`, and a test names what is missing in it or was forgotten in the code. It is delivered only with `@read`: once somebody who speaks it has read it. Until then only the demo has it.
 - **Everything from servers and plugins is untrusted text:** no `dangerouslySetInnerHTML`, no address from outside as a link without a check.
 - **Strict Content-Security-Policy:** no inline script or style in the HTML, nothing from elsewhere.
 - **Every state is drawn:** loading, empty, error, no right, changed, conflict, waiting. Nothing jumps when one follows another.

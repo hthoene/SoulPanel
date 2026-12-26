@@ -2,7 +2,7 @@ import { Button } from '@slop2gether/react/button';
 import { FormSaveBar } from '@slop2gether/react/form-save-bar';
 import { IconButton } from '@slop2gether/react/icon-button';
 import { useEffect, useState } from 'react';
-import { Conflict } from '../fields/row.tsx';
+import { Conflict, COUNTS } from '../fields/row.tsx';
 import { anchorOf, controlOf, gripId } from '../fields/use-field.ts';
 import { isOrder } from '../fields/objects.ts';
 import { CheckIcon, UndoIcon } from '../parts/icons.tsx';
@@ -10,10 +10,11 @@ import { Modal } from '../parts/modal.tsx';
 import { type Entry, type Outcome, useEntries, usePanel, usePart } from '../panel.ts';
 import type { SaveStep } from '../protocol.ts';
 import { addressOf, go } from '../route.ts';
-import { count } from '../values.ts';
-import { ChangeList } from './changes.tsx';
 
-const CHANGES = { one: 'change', many: 'changes' };
+import { ChangeList } from './changes.tsx';
+import { plural, t } from '../text.ts';
+
+const changesOf = (n: number) => plural(n, '{n} change', '{n} changes');
 
 /** Leads to the field of a change and puts the focus into it. */
 export function showField({ draft: { place, home, field, move } }: Pick<Entry, 'draft'>): void {
@@ -49,15 +50,17 @@ export function focusField(id: string): boolean {
 function saying({ step, ...rest }: SaveStep, title: (plugin: string) => string): string {
   switch (step) {
     case 'checking':
-      return 'Asking the plugins …';
+      return t('Asking the plugins …');
     case 'asked':
-      return 'Your server asks you in the game. Answer there to go on.';
+      return t('Your server asks you in the game. Answer there to go on.');
     case 'saving':
-      return 'Saving …';
+      return t('Saving …');
     case 'looking':
-      return 'The connection broke. Looking whether it arrived …';
+      return t('The connection broke. Looking whether it arrived …');
     case 'in-force':
-      return `${title('plugin' in rest ? rest.plugin : '')}: in force, being written to the disk …`;
+      return t('{title}: in force, being written to the disk …', {
+        title: title('plugin' in rest ? rest.plugin : ''),
+      });
   }
 }
 
@@ -98,10 +101,10 @@ export function SaveBar() {
   const wrong = entries.filter(({ issue }) => issue === 'mistake' || issue === 'refused').length;
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone').length;
   const remarks = [
-    decide > 0 && (decide === 1 ? '1 needs your decision' : `${decide} need your decision`),
-    wrong > 0 && (wrong === 1 ? '1 needs another value' : `${wrong} need other values`),
-    stuck > 0 && (stuck === 1 ? '1 cannot be saved' : `${stuck} cannot be saved`),
-    !online && 'saving waits for the connection',
+    decide > 0 && plural(decide, '{n} needs your decision', '{n} need your decision'),
+    wrong > 0 && plural(wrong, '{n} needs another value', '{n} need other values'),
+    stuck > 0 && plural(stuck, 'One cannot be saved', '{n} cannot be saved'),
+    !online && t('saving waits for the connection'),
   ].filter(Boolean);
 
   const places = [...new Set(entries.map(({ draft }) => panel.title(draft.place.plugin)))];
@@ -115,15 +118,15 @@ export function SaveBar() {
           <FormSaveBar
             dirty={dirty || saving !== undefined}
             saving={saving !== undefined}
-            unsavedLabel={count(entries.length, CHANGES)}
+            unsavedLabel={changesOf(entries.length)}
             savingLabel={saving && saying(saving, (plugin) => panel.title(plugin))}
-            savedLabel="Saved"
+            savedLabel={t('Saved')}
             note={
               saving ? (
                 ''
               ) : dirty ? (
                 <>
-                  in {places.join(', ')}
+                  {t('in {places}', { places: places.join(', ') })}
                   {remarks.length > 0 && (
                     <span className="sp-bar-remark"> · {remarks.join(', ')}</span>
                   )}
@@ -132,7 +135,7 @@ export function SaveBar() {
                 outcome?.saved.join(', ')
               )
             }
-            saveLabel="Review and save"
+            saveLabel={t('Review and save')}
             onDiscard={() => panel.discard()}
             onSave={() => setOpen(true)}
           />
@@ -153,7 +156,7 @@ function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome:
           <p>
             <CheckIcon />
             <span>
-              <strong>Saved</strong> {saved.join(', ')}
+              <strong>{t('Saved')}</strong> {saved.join(', ')}
             </span>
           </p>
         )}
@@ -174,7 +177,7 @@ function Troubles({ outcome: { saved, waiting, problems } }: { readonly outcome:
           </p>
         ))}
       </div>
-      <Button onClick={() => panel.dismissOutcome()}>Close</Button>
+      <Button onClick={() => panel.dismissOutcome()}>{t('Close')}</Button>
     </div>
   );
 }
@@ -200,9 +203,9 @@ function Summary({
   return (
     <Modal
       wide
-      title={`Save ${count(ready, CHANGES)}?`}
-      action={ready && online ? `Save ${count(ready, CHANGES)}` : undefined}
-      back="Keep editing"
+      title={plural(ready, 'Save {n} change?', 'Save {n} changes?')}
+      action={ready && online ? plural(ready, 'Save {n} change', 'Save {n} changes') : undefined}
+      back={t('Keep editing')}
       onClose={onClose}
       onSubmit={() => {
         setTried(true);
@@ -216,19 +219,23 @@ function Summary({
     >
       {!online && (
         <p className="sp-remark">
-          There is no connection right now. You can save as soon as it is back.
+          {t('There is no connection right now. You can save as soon as it is back.')}
         </p>
       )}
       {open.length > 0 && (
         <p className="sp-remark" data-strong={tried ? '' : undefined}>
-          {open.length === 1 ? 'One change needs' : `${open.length} changes need`} a decision from
-          you first. It is marked below.
+          {plural(
+            open.length,
+            'One change needs a decision from you first. It is marked below.',
+            '{n} changes need a decision from you first. They are marked below.',
+          )}
         </p>
       )}
       {power && (
         <p className="sp-remark">
-          Your server will ask you in the game before this is saved, because one of the changes can
-          give somebody power over it.
+          {t(
+            'Your server will ask you in the game before this is saved, because one of the changes can give somebody power over it.',
+          )}
         </p>
       )}
       <ChangeList
@@ -236,20 +243,16 @@ function Summary({
         extra={(entry) => (
           <>
             <span className="sp-change-undo">
-              <IconButton label={`Undo: ${entry.title}`} title="Undo" onClick={entry.undo}>
+              <IconButton
+                label={t('Undo: {title}', { title: entry.title })}
+                title={t('Undo')}
+                onClick={entry.undo}
+              >
                 <UndoIcon />
               </IconButton>
             </span>
             {entry.draft.field.counts !== 'now' && (
-              <span className="sp-change-note">
-                {
-                  {
-                    restart: 'Counts after a restart',
-                    reload: 'Counts after the plugin is reloaded',
-                    unknown: 'It is not known when this counts',
-                  }[entry.draft.field.counts]
-                }
-              </span>
+              <span className="sp-change-note">{t(COUNTS[entry.draft.field.counts])}</span>
             )}
             {entry.issue === 'conflict' ? (
               <Conflict
@@ -270,7 +273,7 @@ function Summary({
                         setTimeout(() => showField(entry));
                       }}
                     >
-                      Go to it
+                      {t('Go to it')}
                     </Button>
                   )}
                 </span>

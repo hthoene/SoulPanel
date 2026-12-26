@@ -13,11 +13,13 @@ import { chosenMode, type Mode, setMode } from '../parts/mode.ts';
 import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Place, Start } from '../protocol.ts';
 import { addressOf, useRoute } from '../route.ts';
-import { count, keyOf } from '../values.ts';
+import { keyOf } from '../values.ts';
 import { PageScreen } from './page.tsx';
 import { SaveBar } from './save-bar.tsx';
 import { Search } from './search.tsx';
 import { StartScreen } from './start.tsx';
+import { choose, offered } from '../language.tsx';
+import { locale, number, plural, rich, t } from '../text.ts';
 
 /** How a session ends: `forget` also removes everything this browser has kept. */
 type Way = 'end' | 'forget';
@@ -66,13 +68,13 @@ export function Frame() {
           document.querySelector<HTMLElement>('[data-page-title]')?.focus();
         }}
       >
-        Skip the menu
+        {t('Skip the menu')}
       </SkipLink>
       <AppShell
         mainId="main"
         header={
           <>
-            <a className="sp-home" href={addressOf()} aria-label="SoulPanel, overview">
+            <a className="sp-home" href={addressOf()} aria-label={t('SoulPanel, overview')}>
               <Logo />
               <span>
                 <strong>SoulPanel</strong>
@@ -87,13 +89,13 @@ export function Frame() {
                   onClick={() => search.current?.showModal()}
                 >
                   <SearchIcon />
-                  <span>Search settings</span>
+                  <span>{t('Search settings')}</span>
                   <kbd>Ctrl K</kbd>
                 </Button>
               )}
               <span className="sp-connection" data-online={online ? '' : undefined} role="status">
                 <span className="sp-dot" aria-hidden="true" />
-                <span>{online ? 'Connected' : 'No connection'}</span>
+                <span>{online ? t('Connected') : t('No connection')}</span>
               </span>
               <SessionMenu
                 start={start}
@@ -105,7 +107,7 @@ export function Frame() {
           </>
         }
         navigation={{
-          label: 'Plugins',
+          label: t('Plugins'),
           dirty: unsaved,
           items: start ? <Menu start={start} /> : null,
         }}
@@ -113,10 +115,12 @@ export function Frame() {
       >
         {!online && (
           <div className="sp-offline" role="alert">
-            <strong>The connection to your server is lost.</strong> You can go on typing. SoulPanel
-            tries again by itself. If your server was restarted, type <code>/soulpanel</code> in the
-            game and open the new link.
-            {unsaved && kept && ' What you have typed is there again.'}
+            <strong>{t('The connection to your server is lost.')}</strong>{' '}
+            {rich(
+              'You can go on typing. SoulPanel tries again by itself. If your server was restarted, type <code>/soulpanel</code> in the game and open the new link.',
+              { code: (inner) => <code>{inner}</code> },
+            )}{' '}
+            {unsaved && kept && <> {t('What you have typed is there again.')}</>}
           </div>
         )}
         {place ? <PageScreen key={key} place={place} /> : <StartScreen />}
@@ -129,7 +133,7 @@ export function Frame() {
         onDismiss={() => panel.dismissToast()}
         action={
           toast?.undo && {
-            label: 'Undo',
+            label: t('Undo'),
             onClick: () => {
               toast.undo?.();
               panel.dismissToast();
@@ -152,26 +156,38 @@ function SessionMenu({
   readonly onEnd: (way: Way) => void;
 }) {
   const [mode, setShown] = useState<Mode>(chosenMode);
+  const languages = offered();
   return (
     <ActionMenu
       className="sp-session"
-      label={start ? [start.person, start.role].filter(Boolean).join(' · ') : 'Session'}
+      label={start ? [start.person, start.role].filter(Boolean).join(' · ') : t('Session')}
       items={[
         {
           value: 'mode',
-          label: 'Appearance',
+          label: t('Appearance'),
           selectedValue: mode,
           options: [
-            { value: 'system', label: 'Like the device' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
+            { value: 'system', label: t('Like the device') },
+            { value: 'light', label: t('Light') },
+            { value: 'dark', label: t('Dark') },
           ],
         },
-        { value: 'end', label: 'End session', separatorBefore: true },
-        { value: 'forget', label: 'Forget this browser …' },
+        ...(languages.length > 1
+          ? [
+              {
+                value: 'language',
+                label: t('Language'),
+                selectedValue: `in:${locale()}`,
+                options: languages.map(([value, label]) => ({ value: `in:${value}`, label })),
+              },
+            ]
+          : []),
+        { value: 'end', label: t('End session'), separatorBefore: true },
+        { value: 'forget', label: t('Forget this browser …') },
       ]}
       onAction={(action) => {
-        if (action === 'end' || action === 'forget') onEnd(action);
+        if (action.startsWith('in:')) choose(action.slice(3));
+        else if (action === 'end' || action === 'forget') onEnd(action);
         else if (action === 'system' || action === 'light' || action === 'dark') {
           setMode(action);
           setShown(action);
@@ -186,13 +202,13 @@ function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () =
   const entries = useEntries();
   const kept = usePart((state) => state.kept) && way !== 'forget';
   const isForget = way === 'forget';
-  const them = entries.length === 1 ? 'it' : 'them';
+
   return (
     <Modal
-      title={isForget ? 'Forget this browser?' : 'End the session?'}
-      action={isForget ? 'Forget and end session' : 'End session'}
+      title={isForget ? t('Forget this browser?') : t('End the session?')}
+      action={isForget ? t('Forget and end session') : t('End session')}
       danger
-      back="Stay"
+      back={t('Stay')}
       onClose={onClose}
       onSubmit={() => {
         onClose();
@@ -202,16 +218,25 @@ function EndDialog({ way, onClose }: { readonly way: Way; readonly onClose: () =
     >
       {isForget && (
         <p>
-          The session ends, and everything SoulPanel has kept in this browser is removed. The next
-          link needs a code again.
+          {t(
+            'The session ends, and everything SoulPanel has kept in this browser is removed. The next link needs a code again.',
+          )}
         </p>
       )}
       {entries.length > 0 && (
         <p>
-          {count(entries.length, { one: 'change is', many: 'changes are' })} not saved yet.{' '}
+          {plural(entries.length, '{n} change is not saved yet.', '{n} changes are not saved yet.')}{' '}
           {kept
-            ? `This browser keeps ${them} sealed. With a new link you find ${them} again and can save.`
-            : `You can still read and copy ${them} afterwards, but not save.`}
+            ? plural(
+                entries.length,
+                'This browser keeps it sealed. With a new link you find it again and can save.',
+                'This browser keeps them sealed. With a new link you find them again and can save.',
+              )
+            : plural(
+                entries.length,
+                'You can still read and copy it afterwards, but not save.',
+                'You can still read and copy them afterwards, but not save.',
+              )}
         </p>
       )}
     </Modal>
@@ -240,12 +265,12 @@ function Menu({ start }: { readonly start: Start }) {
   return (
     <>
       <SidebarItem href={addressOf()} aria-current={place ? undefined : 'page'}>
-        Overview
+        {t('Overview')}
       </SidebarItem>
       {many && (
         <SearchField
-          aria-label="Find a plugin"
-          placeholder={`Find one of ${usable.length}`}
+          aria-label={t('Find a plugin')}
+          placeholder={t('Find one of {n}', { n: usable.length })}
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
@@ -263,17 +288,19 @@ function Menu({ start }: { readonly start: Start }) {
                 key={page.id}
                 href={addressOf({ plugin: id, page: page.id })}
                 aria-current={place?.plugin === id && place.page === page.id ? 'page' : undefined}
-                count={page.count?.toLocaleString('en')}
+                count={page.count === undefined ? undefined : number(page.count)}
               >
                 {page.title}
-                {changed(id, page.id) && <span className="sp-hidden">, not saved yet</span>}
+                {changed(id, page.id) && <span className="sp-hidden">{t(', not saved yet')}</span>}
               </SidebarItem>
             ))
           }
         </Group>
       ))}
       {plugins.length === 0 && (
-        <p className="sp-help">{words ? 'No plugin has this name.' : 'No plugin has pages yet.'}</p>
+        <p className="sp-help">
+          {words ? t('No plugin has this name.') : t('No plugin has pages yet.')}
+        </p>
       )}
     </>
   );

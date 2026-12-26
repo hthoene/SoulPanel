@@ -8,8 +8,9 @@ import { mistake, show } from '../fields/register.ts';
 import { useOptions } from '../fields/use-options.ts';
 import { Modal } from '../parts/modal.tsx';
 import type { Noun, Option, Place, Value } from '../protocol.ts';
-import { count, same, typedNumber } from '../values.ts';
+import { count, same, readNumber } from '../values.ts';
 import type { OrderedTableBlock } from './ordered-table.ts';
+import { t } from '../text.ts';
 
 /** A new object: which one, and its numbers. */
 export function AddRow({
@@ -39,7 +40,7 @@ export function AddRow({
   const values = Object.fromEntries(
     fields.map(({ path, none }) => {
       const text = typed[path] ?? '';
-      return [path, text.trim() === '' && none !== undefined ? none : typedNumber(text)];
+      return [path, text.trim() === '' && none !== undefined ? none : readNumber(text)];
     }),
   );
   const wrong = (field: NumberField) =>
@@ -47,8 +48,11 @@ export function AddRow({
 
   return (
     <Modal
-      title={`Add ${noun.one} to ${order.groups.find(({ value }) => value === group)?.label ?? ''}`}
-      action={`Add ${noun.one}`}
+      title={t('Add {one} to {group}', {
+        one: noun.one,
+        group: order.groups.find(({ value }) => value === group)?.label ?? '',
+      })}
+      action={t('Add {one}', { one: noun.one })}
       onClose={onClose}
       onSubmit={() => {
         setTried(true);
@@ -58,8 +62,10 @@ export function AddRow({
       }}
     >
       <FormField
-        label="Which one"
-        error={tried && !option ? `Choose the ${noun.one} from the list.` : undefined}
+        label={t('Which one')}
+        error={
+          tried && !option ? t('Choose the {one} from the list.', { one: noun.one }) : undefined
+        }
       >
         <Combobox
           value={id}
@@ -67,8 +73,8 @@ export function AddRow({
             setId(next);
             setOption(found(next));
           }}
-          placeholder="Search by name"
-          emptyMessage={`There is no such ${noun.one}, or it is here already.`}
+          placeholder={t('Search by name')}
+          emptyMessage={t('There is no such {one}, or it is here already.', { one: noun.one })}
           options={option ? [option] : []}
           loadOptions={async (text, signal) =>
             (await load(text, signal)).filter(({ value }) => !taken.has(value))
@@ -119,7 +125,7 @@ export function ChangeNumbers({
   const field = fields.find((one) => one.path === path);
   if (!field) return null;
 
-  const amount = typedNumber(text.replace(/^\+/, ''));
+  const amount = readNumber(text.replace(/^\+/, ''));
   const changes = lines.flatMap(({ id, title, value }) => {
     const old = value(path);
     if (typeof amount !== 'number' || typeof old !== 'number') return [];
@@ -130,42 +136,48 @@ export function ChangeNumbers({
   const wrong = changes.map((change) => mistake(field, change.value)).find(Boolean);
   const error =
     typeof amount !== 'number'
-      ? 'Type a number, such as 10 or -5.'
+      ? t('Type a number, such as 10 or -5.')
       : changes.length
         ? wrong
-        : 'None of the chosen ones has a number to change.';
+        : t('None of the chosen ones has a number to change.');
   const [first] = changes;
 
   return (
     <Modal
-      title={`Change ${count(lines.length, noun)}`}
-      action="Change"
+      title={t('Change {things}', { things: count(lines.length, noun) })}
+      action={t('Change')}
       onClose={onClose}
       onSubmit={() => {
         setTried(true);
         if (!error) {
-          onChange(changes, `${field.title} changed for ${changes.length}, not saved yet`);
+          onChange(
+            changes,
+            t('{title} changed for {things}, not saved yet', {
+              title: field.title,
+              things: count(changes.length, noun),
+            }),
+          );
         }
       }}
     >
       <SegmentedControl
-        label="Which number"
+        label={t('Which number')}
         items={fields.map(({ path: value, title: label }) => ({ value, label }))}
         value={path}
         onValueChange={setPath}
       />
       <SegmentedControl
-        label="How"
+        label={t('How')}
         items={[
-          { value: 'percent', label: 'By percent' },
-          { value: 'same', label: 'To the same number' },
+          { value: 'percent', label: t('By percent') },
+          { value: 'same', label: t('To the same number') },
         ]}
         value={way}
         onValueChange={setWay}
       />
       <FormField
-        label={way === 'percent' ? 'Change by' : 'New number'}
-        hint={way === 'percent' ? '10 makes it larger, -10 smaller.' : undefined}
+        label={way === 'percent' ? t('Change by') : t('New number')}
+        hint={way === 'percent' ? t('10 makes it larger, -10 smaller.') : undefined}
         error={tried && error ? error : undefined}
       >
         <AffixField
@@ -180,7 +192,7 @@ export function ChangeNumbers({
       <p className="sp-help sp-example" role="status">
         {first && !error
           ? `${first.title}: ${show(field, first.old)} → ${show(field, first.value)}`
-          : 'An example appears here.'}
+          : t('An example appears here.')}
       </p>
     </Modal>
   );

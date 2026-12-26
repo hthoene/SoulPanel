@@ -29,6 +29,7 @@ import {
   UNKNOWN,
 } from './protocol.ts';
 import { ago, arrangement, keyOf, nameOf, record, same } from './values.ts';
+import { plural, t } from './text.ts';
 
 export type { Draft } from './drafts.ts';
 
@@ -312,8 +313,8 @@ export class Panel {
       else {
         const why = answer.page.gone.get(path);
         const lost = why
-          ? `This setting is no more: ${why}`
-          : 'This setting is not offered any more.';
+          ? t('This setting is no more: {why}', { why })
+          : t('This setting is not offered any more.');
         drafts.set(key, draft.lost === lost ? draft : { ...draft, lost });
       }
     }
@@ -494,7 +495,7 @@ export class Panel {
       outcome: undefined,
     });
     if (isTangled && !isAlone) {
-      this.toast('All moves in this list are undone', () => this.#set({ drafts }));
+      this.toast(t('All moves in this list are undone'), () => this.#set({ drafts }));
     }
   }
 
@@ -535,7 +536,7 @@ export class Panel {
     const { drafts } = this.#state;
     const { length } = this.entries();
     this.#set({ drafts: new Map(), outcome: undefined });
-    this.toast(length === 1 ? 'Change discarded' : `${length} changes discarded`, () =>
+    this.toast(plural(length, 'Change discarded', '{n} changes discarded'), () =>
       this.#set({ drafts }),
     );
   }
@@ -623,7 +624,7 @@ export class Panel {
       return [
         {
           ...entry,
-          title: 'Place',
+          title: t('Place'),
           was: move.was,
           now: move.now,
           ...(issue && { issue }),
@@ -632,7 +633,7 @@ export class Panel {
             theirs,
             theirWords: now
               ? placeWords(list, now, now.before, place.object ?? '')
-              : 'another place',
+              : t('another place'),
           }),
         },
       ];
@@ -648,7 +649,7 @@ export class Panel {
       key,
       draft,
       title: field.title,
-      was: kind?.secret ? (now?.isSet ? 'set' : 'not set') : show(field, was, names),
+      was: kind?.secret ? (now?.isSet ? t('set') : t('not set')) : show(field, was, names),
       now: show(field, value, names),
       undo: () => (draft.move ? this.#undoMove(key) : this.undo(key)),
       ...this.#issue(draft, now),
@@ -660,7 +661,7 @@ export class Panel {
       return moves(before, arrangement(value)).map(({ id, from, to }) => ({
         ...entry,
         key: `${key}\n${id}`,
-        title: `Place of ${this.#rowTitle(draft.home, id)}`,
+        title: t('Place of {title}', { title: this.#rowTitle(draft.home, id) }),
         was:
           from.group === to.group ? String(from.place) : `${groupName(from.group)}, ${from.place}`,
         now: from.group === to.group ? String(to.place) : `${groupName(to.group)}, ${to.place}`,
@@ -673,8 +674,11 @@ export class Panel {
     if (kind?.parts) {
       const { add, take } = kind.parts(was, value);
       const named = (list: readonly Value[]) =>
-        list.map((one) => (typeof one === 'string' ? nameOf(one, names) : 'one')).join(', ');
-      const words = [add.length && `add ${named(add)}`, take.length && `take away ${named(take)}`];
+        list.map((one) => (typeof one === 'string' ? nameOf(one, names) : t('one'))).join(', ');
+      const words = [
+        add.length && t('add {names}', { names: named(add) }),
+        take.length && t('take away {names}', { names: named(take) }),
+      ];
       return [{ ...entry, was: '', now: words.filter(Boolean).join('; ') }];
     }
     return [entry];
@@ -694,7 +698,10 @@ export class Panel {
     const { field, value, version, refused, lost, home } = draft;
     const page = this.#state.pages[keyOf(home)];
     if (page?.state === 'gone') {
-      return { issue: 'gone', text: `${draft.where} was deleted on the server.` };
+      return {
+        issue: 'gone',
+        text: t('{where} was deleted on the server.', { where: draft.where }),
+      };
     }
     if (lost !== undefined) return { issue: 'gone', text: lost };
     if (page?.state === 'ready') {
@@ -704,8 +711,14 @@ export class Panel {
     if (now && now.version !== version) {
       const { by } = now;
       const who = by
-        ? `${[by.name, 'changed it', by.how].filter(Boolean).join(' ')}${by.at === undefined ? '' : `, ${ago(by.at)}`}.`
-        : 'It was changed meanwhile.';
+        ? by.at === undefined
+          ? t('{name} changed it {how}.', { name: by.name, how: by.how }).replace(' .', '.')
+          : t('{name} changed it {how}, {ago}.', {
+              name: by.name,
+              how: by.how,
+              ago: ago(by.at),
+            }).replace(' ,', ',')
+        : t('It was changed meanwhile.');
       return { issue: 'conflict', text: who, theirs: now };
     }
     const text = this.#mistake(draft, value);
@@ -751,16 +764,16 @@ export class Panel {
     const [result] = results ?? [];
     const problem = this.#state.outcome?.problems[0]?.text;
     this.#set({ outcome: undefined, removing: undefined });
-    if (!result) return problem ?? 'Your server did not answer.';
+    if (!result) return problem ?? t('Your server did not answer.');
     if (result.result !== 'saved' && result.result !== 'in-force') {
       void this.load(place);
-      return result.text ?? 'Somebody has just changed it. Look at it again first.';
+      return result.text ?? t('Somebody has just changed it. Look at it again first.');
     }
     const prefix = `${keyOf(place)}\n`;
     const drafts = [...this.#state.drafts].filter(([key]) => !key.startsWith(prefix));
     this.#set({ drafts: new Map(drafts) });
     if (result.result === 'in-force') {
-      const title = `${this.title(plugin)}: in force, but not on the disk yet.`;
+      const title = t('{title}: in force, but not on the disk yet.', { title: this.title(plugin) });
       const waiting = [{ title, text: result.text ?? '' }];
       this.#set({ outcome: { saved: [], problems: [], waiting } });
     }
@@ -776,7 +789,7 @@ export class Panel {
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       // Whether it was saved is not known if the session has ended before the answer.
-      const title = this.connection.phase.phase === 'ended' ? 'Not certain.' : 'Not saved.';
+      const title = this.connection.phase.phase === 'ended' ? t('Not certain.') : t('Not saved.');
       const problems = [{ title, text: error.message }];
       this.#set({ outcome: { saved: [], waiting: [], problems } });
       return undefined;
@@ -801,15 +814,23 @@ export class Panel {
       const title = this.title(plugin);
       if (result === 'saved') outcome.saved.push(title);
       else if (result === 'in-force') {
-        outcome.waiting.push({ title: `${title}: in force, but not on the disk yet.`, text });
+        outcome.waiting.push({
+          title: t('{title}: in force, but not on the disk yet.', { title }),
+          text,
+        });
       } else {
         const known = {
-          conflict: 'Somebody else has changed the same value.',
-          unknown: 'It is not certain whether this was saved. Look at the values again.',
-          refused: 'The plugin did not take it.',
+          conflict: t('Somebody else has changed the same value.'),
+          unknown: t('It is not certain whether this was saved. Look at the values again.'),
+          refused: t('The plugin did not take it.'),
         }[result];
-        const word = result === 'unknown' ? 'not certain' : 'not saved';
-        outcome.problems.push({ title: `${title}: ${word}.`, text: text || known });
+        outcome.problems.push({
+          title:
+            result === 'unknown'
+              ? t('{title}: not certain.', { title })
+              : t('{title}: not saved.', { title }),
+          text: text || known,
+        });
       }
       if (result === 'saved' || result === 'in-force') done.add(plugin);
       for (const { change, path, text: reason, now } of at) {
@@ -924,11 +945,14 @@ export function fieldsOf({ page }: PageAnswer, { object }: Place): ReadonlyMap<s
 }
 
 function whyLocked({ can }: PageAnswer, field: Field): string | undefined {
-  if (field.missing) return `You may not change this any more. Missing right: ${field.missing}`;
-  if (field.mark === 'locked') return 'This can only be changed in its file or in the game.';
-  if (field.kind === 'unknown') return 'This needs a newer SoulPanel site.';
+  if (field.missing)
+    return t('You may not change this any more. Missing right: {missing}', {
+      missing: field.missing,
+    });
+  if (field.mark === 'locked') return t('This can only be changed in its file or in the game.');
+  if (field.kind === 'unknown') return t('This needs a newer SoulPanel site.');
   const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : 'change';
-  return can.has(verb) ? undefined : 'You may not change this any more.';
+  return can.has(verb) ? undefined : t('You may not change this any more.');
 }
 
 export const PanelContext = createContext<Panel | null>(null);

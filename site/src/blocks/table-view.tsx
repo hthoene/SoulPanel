@@ -28,12 +28,13 @@ import type {
 } from '../protocol.ts';
 import { UNKNOWN } from '../protocol.ts';
 import { addressOf, replace, useRoute } from '../route.ts';
-import { count, keyOf, numbers } from '../values.ts';
+import { count, keyOf } from '../values.ts';
 import { ByHandRows, sizeOf, useArranged } from './by-hand-rows.tsx';
 import { Shape } from './shape.tsx';
 import type { BlockProps } from './kind.ts';
 import { focusVisited, Line } from './table-row.tsx';
 import type { Column, TableBlock } from './table.ts';
+import { rich, t } from '../text.ts';
 
 const SIZE = 25;
 /** So many objects are fetched at once, and at most, for an order people give. */
@@ -330,8 +331,8 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
       <div className="sp-table-tools">
         <SearchField
           ref={search}
-          aria-label={`Search ${noun.many}`}
-          placeholder={`Search ${noun.many}`}
+          aria-label={t('Search {many}', { many: noun.many })}
+          placeholder={t('Search {many}', { many: noun.many })}
           value={asked.search}
           onChange={(event) => ask({ search: event.currentTarget.value })}
         />
@@ -342,7 +343,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
             value={options.find(({ is }) => is === asked.where[path])?.value ?? ''}
             onChange={(event) => ask({ [path]: event.currentTarget.value })}
           >
-            <option value="">{`${title}: all`}</option>
+            <option value="">{t('{title}: all', { title })}</option>
             {options.map(({ value, label }) => (
               <option key={value} value={value}>
                 {label}
@@ -378,27 +379,31 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
         />
       )}
       {error && (
-        <Notice variant="error" label="No answer">
+        <Notice variant="error" label={t('No answer')}>
           <p>{error}</p>
-          <Button onClick={() => setAttempt(attempt + 1)}>Try again</Button>
+          <Button onClick={() => setAttempt(attempt + 1)}>{t('Try again')}</Button>
         </Notice>
       )}
       {changed?.order && !byHand && (
-        <Notice variant="info" label="This list has changed">
-          <p>What you see is from before.</p>
-          <Button onClick={() => setAttempt(attempt + 1)}>Show it as it is now</Button>
+        <Notice variant="info" label={t('This list has changed')}>
+          <p>{t('What you see is from before.')}</p>
+          <Button onClick={() => setAttempt(attempt + 1)}>{t('Show it as it is now')}</Button>
         </Notice>
       )}
       {!rows && !error && <Shape />}
       {rows && shown === 0 && asked.page === 1 && (
         <EmptyState
-          heading={narrowed ? `No ${noun.one} fits` : `No ${noun.many} yet`}
+          heading={
+            narrowed
+              ? t('No {one} fits', { one: noun.one })
+              : t('No {many} yet', { many: noun.many })
+          }
           description={
             narrowed
-              ? 'Try another word, or show everything again.'
-              : (block.empty ?? 'What is made in the game appears here.')
+              ? t('Try another word, or show everything again.')
+              : (block.empty ?? t('What is made in the game appears here.'))
           }
-          action={narrowed && <Button onClick={clear}>Clear search and filters</Button>}
+          action={narrowed && <Button onClick={clear}>{t('Clear search and filters')}</Button>}
         />
       )}
       {rows && (shown > 0 || asked.page > 1) && (
@@ -409,7 +414,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
                 <tr>
                   {arranged && (
                     <th scope="col" className="sp-grip-cell">
-                      <span className="sp-hidden">Move</span>
+                      <span className="sp-hidden">{t('Move')}</span>
                     </th>
                   )}
                   <th scope="col">{noun.one.charAt(0).toUpperCase() + noun.one.slice(1)}</th>
@@ -428,7 +433,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
                   ))}
                   {arranged && (
                     <th scope="col" className="sp-menu-cell">
-                      <span className="sp-hidden">More</span>
+                      <span className="sp-hidden">{t('More')}</span>
                     </th>
                   )}
                 </tr>
@@ -453,7 +458,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           </div>
           {!byHand && pageCount(rows, asked) > 1 && (
             <Pagination
-              aria-label={`Pages of ${noun.many}`}
+              aria-label={t('Pages of {many}', { many: noun.many })}
               page={asked.page}
               pageCount={pageCount(rows, asked)}
               onPageChange={(page) => ask({ page: page === 1 ? '' : String(page) })}
@@ -476,13 +481,13 @@ function whyNot(
   { columns, order }: TableBlock,
   filters: readonly Filter[],
 ): string {
-  if (search) return 'This is only what the search has found.';
+  if (search) return t('This is only what the search has found.');
   const filter = filters.find(({ path }) => path !== order?.within && where[path] !== undefined);
-  if (filter) return `Only some are shown, by ${filter.title}.`;
+  if (filter) return t('Only some are shown, by {title}.', { title: filter.title });
   const names = sorts.map(
     ({ path }) => columns.find(({ field }) => field.path === path)?.field.title ?? path,
   );
-  return `Sorted by ${names.join(', then ')}.`;
+  return t('Sorted by {titles}.', { titles: names.join(t(', then ')) });
 }
 
 /** Whether objects can be moved, and what to do if not. Always one line, so that nothing jumps. */
@@ -502,22 +507,37 @@ function Moving({
   if (state === 'other') {
     return (
       <p className="sp-help sp-moving">
-        {`${why} To move ${noun.many},`}{' '}
-        <TextButton label={`Show ${noun.many} in their own order`} onClick={onBack}>
-          show their own order
-        </TextButton>
+        {why}{' '}
+        {rich(
+          'To move {many}, <back>show their own order</back>.',
+          {
+            back: (inner) => (
+              <TextButton
+                label={t('Show {many} in their own order', { many: noun.many })}
+                onClick={onBack}
+              >
+                {inner}
+              </TextButton>
+            ),
+          },
+          { many: noun.many },
+        )}
       </p>
     );
   }
   return (
     <p className="sp-help sp-moving">
-      {state === 'loading' && `Fetching all ${noun.many}, so that they can be moved …`}
+      {state === 'loading' &&
+        t('Fetching all {many}, so that they can be moved …', { many: noun.many })}
       {state === 'long' &&
-        `More than ${numbers.format(MOST_BY_HAND)} ${noun.many} cannot be moved here. Change “${number.title}” of one instead.`}
+        t('More than {things} cannot be moved here. Change “{title}” of one instead.', {
+          things: count(MOST_BY_HAND, noun),
+          title: number.title,
+        })}
       {state === 'ready' && (
         <>
-          Drag a row by its handle to move it.
-          <span className="sp-keys"> Or press ↑ or ↓ on the handle.</span>
+          {t('Drag a row by its handle to move it.')}{' '}
+          <span className="sp-keys"> {t('Or press ↑ or ↓ on the handle.')}</span>
         </>
       )}
     </p>
@@ -531,10 +551,10 @@ const pageCount = ({ total, more }: Rows, { page, size }: Query): number =>
 function howMany({ rows, total, all, more }: Rows, asked: Query, noun: Noun, narrowed: boolean) {
   if (total === undefined) {
     const least = (asked.page - 1) * asked.size + rows.length;
-    return more ? `More than ${count(least, noun)}` : count(least, noun);
+    return more ? t('More than {things}', { things: count(least, noun) }) : count(least, noun);
   }
   return narrowed && all !== undefined
-    ? `${numbers.format(total)} of ${count(all, noun)}`
+    ? t('{n} of {things}', { n: total, things: count(all, noun) })
     : count(total, noun);
 }
 
@@ -561,17 +581,19 @@ function Head({
   }
   const index = sorts.findIndex((one) => one.path === path);
   const own = sorts[index];
-  const hint = sorts.some((one) => one.path !== path) ? '. With Shift in addition' : '';
+  const isMore = sorts.some((one) => one.path !== path);
   const others = () => (withShift.current ? sorts.filter((one) => one.path !== path) : []);
   return (
     <SortableHeader
       {...shared}
       direction={own && (own.down ? 'descending' : 'ascending')}
-      title={hint && 'Hold Shift to sort by this in addition'}
+      title={isMore ? t('Hold Shift to sort by this in addition') : ''}
       sortHints={{
-        ascending: `Sort ascending${hint}`,
-        descending: `Sort descending${hint}`,
-        clear: `Do not sort by this${hint && '. With Shift the others stay'}`,
+        ascending: isMore ? t('Sort ascending. With Shift in addition') : t('Sort ascending'),
+        descending: isMore ? t('Sort descending. With Shift in addition') : t('Sort descending'),
+        clear: isMore
+          ? t('Do not sort by this. With Shift the others stay')
+          : t('Do not sort by this'),
       }}
       onClickCapture={(event) => (withShift.current = event.shiftKey)}
       onSortChange={(direction) => {
@@ -584,7 +606,7 @@ function Head({
       {title}
       {own && sorts.length > 1 && (
         <span className="sp-sort-place">
-          <span className="sp-hidden">, number </span>
+          <span className="sp-hidden">{t(', number')} </span>
           {index + 1}
         </span>
       )}

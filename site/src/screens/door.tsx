@@ -1,6 +1,7 @@
 import { CopyButton } from '@slop2gether/react/copy-button';
 import type { ReactNode } from 'react';
 import { Logo } from '../parts/icons.tsx';
+import { rich, t } from '../text.ts';
 
 /** What is outside of a session. */
 export function Door({
@@ -26,7 +27,7 @@ export function Command({ text }: { readonly text: string }) {
     <div className="sp-command">
       <code>{text}</code>
       <CopyButton text={text} variant="primary">
-        Copy
+        {t('Copy')}
       </CopyButton>
     </div>
   );
@@ -36,19 +37,21 @@ export function CodeScreen({ code }: { readonly code: string }) {
   const spoken = code.split('').join(' ');
   return (
     <Door>
-      <h1>Is this you?</h1>
-      <p>Type this in the game. Then your server opens here by itself.</p>
-      <p className="sp-code" role="img" aria-label={`Code ${spoken}`}>
+      <h1>{t('Is this you?')}</h1>
+      <p>{t('Type this in the game. Then your server opens here by itself.')}</p>
+      <p className="sp-code" role="img" aria-label={t('Code {spoken}', { spoken })}>
         <span>{code.slice(0, 3)}</span>
         <span>{code.slice(3)}</span>
       </p>
       <Command text={`/soulpanel yes ${code}`} />
       <p className="sp-waiting" role="status">
         <span className="sp-pulse" aria-hidden="true" />
-        Waiting for your command
+        {t('Waiting for your command')}
       </p>
       <p className="sp-help">
-        You did not ask for this? Close the page. Your server has sent nothing to this browser yet.
+        {t(
+          'You did not ask for this? Close the page. Your server has sent nothing to this browser yet.',
+        )}
       </p>
     </Door>
   );
@@ -58,11 +61,11 @@ export function CodeScreen({ code }: { readonly code: string }) {
 export function NoLinkScreen({ damaged }: { readonly damaged: boolean }) {
   return (
     <Door>
-      <h1>{damaged ? 'This link is not complete' : 'Set up your server here'}</h1>
+      <h1>{damaged ? t('This link is not complete') : t('Set up your server here')}</h1>
       <p>
         {damaged
-          ? 'A part of it is missing. Click it in the game again, or type this for a new one:'
-          : 'Your server gives you the way in. Type this in the game and click the link:'}
+          ? t('A part of it is missing. Click it in the game again, or type this for a new one:')
+          : t('Your server gives you the way in. Type this in the game and click the link:')}
       </p>
       <Command text="/soulpanel" />
     </Door>
@@ -74,15 +77,17 @@ export function ConnectingScreen({ again }: { readonly again: boolean }) {
   return (
     <Door early={!again}>
       <div className="sp-late">
-        <h1>{again ? 'Your server cannot be reached' : 'Looking for your server'}</h1>
+        <h1>{again ? t('Your server cannot be reached') : t('Looking for your server')}</h1>
         <p className="sp-waiting" role="status">
           <span className="sp-pulse" aria-hidden="true" />
-          {again ? 'Trying again by itself' : 'This takes a moment'}
+          {again ? t('Trying again by itself') : t('This takes a moment')}
         </p>
         {again && (
           <p className="sp-help">
-            If your server has just restarted, stay here. Otherwise see in the game what{' '}
-            <code>/soulpanel</code> says.
+            {rich(
+              'If your server has just restarted, stay here. Otherwise see in the game what <code>/soulpanel</code> says.',
+              { code: (inner) => <code>{inner}</code> },
+            )}
           </p>
         )}
       </div>

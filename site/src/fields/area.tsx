@@ -5,8 +5,9 @@ import { Textarea } from '@slop2gether/react/textarea';
 import { type ClipboardEvent, useState } from 'react';
 import { shapeOf } from '../read/parts.ts';
 import type { Value } from '../protocol.ts';
-import { count, numbers, textOf } from '../values.ts';
+import { textOf } from '../values.ts';
 import { type ControlProps, fieldKind } from './kind.ts';
+import { number, plural, t } from '../text.ts';
 
 /**
  * An area as a text: `cuboid <world> x,y,z x,y,z` or `poly2d <world> min-y max-y x,z x,z x,z …`.
@@ -66,16 +67,20 @@ const isPoint = (text: string) => {
 };
 
 function wrong(area: Box | Polygon): string | undefined {
-  if (!area.world) return 'Type the world, such as minecraft:overworld.';
+  if (!area.world) return t('Type the world, such as minecraft:overworld.');
   if (area.kind === 'cuboid') {
-    const names = ['first', 'second'];
     const index = area.corners.findIndex((corner) => !corner.every(isWhole));
-    return index < 0 ? undefined : `The ${names[index]} corner needs three whole numbers.`;
+    return index < 0
+      ? undefined
+      : index
+        ? t('The second corner needs three whole numbers.')
+        : t('The first corner needs three whole numbers.');
   }
-  if (!area.heights.every(isWhole)) return 'The lowest and highest block are whole numbers.';
+  if (!area.heights.every(isWhole)) return t('The lowest and highest block are whole numbers.');
   const line = area.corners.findIndex((corner) => !isPoint(corner));
-  if (line >= 0) return `Corner ${line + 1} needs two whole numbers, such as 10, -5.`;
-  return area.corners.length < 3 ? 'An area needs at least three corners.' : undefined;
+  if (line >= 0)
+    return t('Corner {number} needs two whole numbers, such as 10, -5.', { number: line + 1 });
+  return area.corners.length < 3 ? t('An area needs at least three corners.') : undefined;
 }
 
 /** How large it is, once that can be said. */
@@ -83,7 +88,7 @@ function sizeOf(area: Box | Polygon): string | undefined {
   if (area.kind !== 'cuboid' || !area.corners.flat().every(isWhole)) return undefined;
   const [a = NO_CORNER, b = NO_CORNER] = area.corners;
   const sides = a.map((one, axis) => Math.abs(Number(one) - Number(b[axis])) + 1);
-  return `${sides.map((side) => numbers.format(side)).join(' × ')} blocks`;
+  return t('{size} blocks', { size: sides.map((side) => number(side)).join(' × ') });
 }
 
 const spaced = (corner: string) => corner.split(',').join(', ');
@@ -91,12 +96,19 @@ const spaced = (corner: string) => corner.split(',').join(', ');
 function show(_: unknown, value: Value): string {
   const text = textOf(value);
   const area = text ? readArea(text) : null;
-  if (!area) return text || 'empty';
+  if (!area) return text || t('empty');
   const world = area.world || '…';
-  if (area.kind === 'cuboid')
-    return `${world}: ${area.corners.map((corner) => corner.map((one) => one || '…').join(', ')).join(' to ')}`;
-  const corners = count(area.corners.length, { one: 'corner', many: 'corners' });
-  return `${world}: ${corners}, from height ${area.heights.map((one) => one || '…').join(' to ')}`;
+  if (area.kind === 'cuboid') {
+    const [from, to] = area.corners.map((corner) => corner.map((one) => one || '…').join(', '));
+    return t('{world}: {from} to {to}', { world, from, to });
+  }
+  const [from, to] = area.heights.map((one) => one || '…');
+  return plural(
+    area.corners.length,
+    '{world}: {n} corner, from height {from} to {to}',
+    '{world}: {n} corners, from height {from} to {to}',
+    { world, from, to },
+  );
 }
 
 function AreaControl({ field, value, set, id, ...props }: ControlProps) {
@@ -109,9 +121,11 @@ function AreaControl({ field, value, set, id, ...props }: ControlProps) {
     return (
       <div className="sp-area">
         <code>{text}</code>
-        <p className="sp-help">This site cannot draw an area of this shape. It stays as it is.</p>
+        <p className="sp-help">
+          {t('This site cannot draw an area of this shape. It stays as it is.')}
+        </p>
         <Button id={id} onClick={() => set(writeArea(EMPTY))}>
-          Set two corners instead
+          {t('Set two corners instead')}
         </Button>
       </div>
     );
@@ -132,7 +146,7 @@ function AreaControl({ field, value, set, id, ...props }: ControlProps) {
   });
   const world = (
     <label className="sp-part">
-      <span>World</span>
+      <span>{t('World')}</span>
       <TextField
         id={id}
         placeholder="minecraft:overworld"
@@ -155,12 +169,12 @@ function AreaControl({ field, value, set, id, ...props }: ControlProps) {
         {world}
         {heights.map((height, index) => (
           <label key={index} className="sp-part" data-half="">
-            <span>{index ? 'Highest block (Y)' : 'Lowest block (Y)'}</span>
+            <span>{index ? t('Highest block (Y)') : t('Lowest block (Y)')}</span>
             <TextField {...line(height, setHeight(index), !isWhole(height))} />
           </label>
         ))}
         <label className="sp-part">
-          <span>Corners, one in a line: X, Z</span>
+          <span>{t('Corners, one in a line: X, Z')}</span>
           <Textarea
             rows={3}
             autoGrow
@@ -195,13 +209,17 @@ function AreaControl({ field, value, set, id, ...props }: ControlProps) {
     <div className="sp-area">
       {world}
       {area.corners.map((corner, index) => (
-        <FormGroup key={index} legend={index ? 'Second corner' : 'First corner'}>
+        <FormGroup key={index} legend={index ? t('Second corner') : t('First corner')}>
           <div className="sp-axes">
             {AXES.map((axis, at) => (
               <label key={axis} className="sp-part">
                 <span>{axis}</span>
                 <TextField
-                  aria-label={`${axis} of the ${index ? 'second' : 'first'} corner`}
+                  aria-label={
+                    index
+                      ? t('{axis} of the second corner', { axis })
+                      : t('{axis} of the first corner', { axis })
+                  }
                   onPaste={(event) => paste(event, index)}
                   {...line(
                     corner[at] ?? '',
@@ -218,11 +236,11 @@ function AreaControl({ field, value, set, id, ...props }: ControlProps) {
         </FormGroup>
       ))}
       <p className="sp-help" role="status">
-        {sizeOf(area) ?? 'Two opposite corners. Both blocks belong to the area.'}
+        {sizeOf(area) ?? t('Two opposite corners. Both blocks belong to the area.')}
       </p>
       {field.optional && value !== null && (
-        <Button aria-label={`Remove ${field.title}`} onClick={() => set(null)}>
-          Remove
+        <Button aria-label={t('Remove {title}', { title: field.title })} onClick={() => set(null)}>
+          {t('Remove')}
         </Button>
       )}
     </div>

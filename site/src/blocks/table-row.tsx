@@ -5,11 +5,12 @@ import type { Place, Row, Value } from '../protocol.ts';
 import { addressOf } from '../route.ts';
 import { keyOf, nameOf, textOf } from '../values.ts';
 import type { Column } from './table.ts';
+import { number, t } from '../text.ts';
 
 function cell({ cells }: Row, { field }: Column): string {
   const { value = null, names } = cells.get(field.path) ?? {};
   if (value === null || value === '') return '';
-  if (typeof value === 'number' || typeof value === 'bigint') return value.toLocaleString('en');
+  if (typeof value === 'number' || typeof value === 'bigint') return number(value);
   if (kindOf(field)) return show(field, value, names);
   if (Array.isArray(value)) {
     return (value as readonly Value[]).map((one) => nameOf(textOf(one), names)).join(', ');
@@ -78,7 +79,7 @@ export function Line({
         >
           {row.title}
         </a>
-        {(note ?? unsaved) && <span className="sp-unsaved"> {note ?? 'Not saved yet'}</span>}
+        {(note ?? unsaved) && <span className="sp-unsaved"> {note ?? t('Not saved yet')}</span>}
         <span className="sp-narrow">
           {more
             .map((column) => cell(row, column))

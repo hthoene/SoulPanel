@@ -18,10 +18,11 @@ import { useDrag } from '../parts/use-drag.ts';
 import { type Entry, useEntries, usePanel, usePart } from '../panel.ts';
 import type { Arrangement, Place, Row, Value } from '../protocol.ts';
 import { addressOf, useRoute } from '../route.ts';
-import { arrangement, count, keyOf, record, same, textOf, typedNumber } from '../values.ts';
+import { arrangement, count, keyOf, record, same, textOf, typable, readNumber } from '../values.ts';
 import { AddRow, ChangeNumbers } from './ordered-table-dialogs.tsx';
 import type { BlockProps } from './kind.ts';
 import type { OrderedTableBlock } from './ordered-table.ts';
+import { t } from '../text.ts';
 
 type Change = Parameters<ReturnType<typeof usePanel>['change']>[0];
 type Line = Row & { readonly state?: 'new' | 'removed' };
@@ -86,8 +87,12 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
     const groupName = groups.find(({ value }) => value === target)?.label ?? target;
     const text =
       target === group?.value
-        ? `${name}: place ${at?.place ?? 0} of ${next[target]?.length ?? 0}`
-        : `${name} moved to ${groupName}`;
+        ? t('{title}: place {place} of {size}', {
+            title: name,
+            place: at?.place ?? 0,
+            size: next[target]?.length ?? 0,
+          })
+        : t('{title} moved to {group}', { title: name, group: groupName });
     setSaid(text);
     if (target !== group?.value) {
       setSelected(new Set());
@@ -158,8 +163,8 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
       panel.changeAll(
         old.map((line) => ({ ...at(line), field: removal, value: true })),
         old.length === 1 && old[0]
-          ? `${old[0].title} is removed when you save`
-          : `${count(old.length, noun)} are removed when you save`,
+          ? t('{title} is removed when you save', { title: old[0].title })
+          : t('{things} are removed when you save', { things: count(old.length, noun) }),
       );
     }
     setSelected(new Set());
@@ -178,7 +183,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
       value: `to:${value}`,
       label,
       disabled: id !== undefined && placeOf(wanted, id)?.group === value,
-      disabledReason: 'Is here',
+      disabledReason: t('Is here'),
     }));
 
   return (
@@ -209,7 +214,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
         </ul>
         {sortable && shown.length > 0 && (
           <p className="sp-help sp-wide-only">
-            Drag a row onto a {groupNoun.one} to move it there.
+            {t('Drag a row onto a {group} to move it there.', { group: groupNoun.one })}
           </p>
         )}
       </nav>
@@ -217,13 +222,13 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
       <div className="sp-ordered-main">
         <div className="sp-table-tools">
           <SearchField
-            aria-label={`Search all ${noun.many}`}
-            placeholder={`Search all ${count(lines.size, noun)}`}
+            aria-label={t('Search all {many}', { many: noun.many })}
+            placeholder={t('Search all {things}', { things: count(lines.size, noun) })}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           {canMake && (shown.length > 0 || words) && (
-            <Button onClick={() => setAdding(true)}>{`Add ${noun.one}`}</Button>
+            <Button onClick={() => setAdding(true)}>{t('Add {one}', { one: noun.one })}</Button>
           )}
         </div>
 
@@ -231,26 +236,28 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
           <div className="sp-selection">
             {chosen.length > 0 ? (
               <SelectionActions
-                aria-label={`Chosen ${noun.many}`}
+                aria-label={t('Chosen {many}', { many: noun.many })}
                 count={chosen.length}
                 onClear={() => setSelected(new Set())}
               >
-                <Button onClick={() => setChanging(true)}>Change numbers …</Button>
+                <Button onClick={() => setChanging(true)}>{t('Change numbers …')}</Button>
                 <ActionMenu
-                  label="Move to"
+                  label={t('Move to')}
                   items={targets()}
                   onAction={(action) => toEnd(chosen, action.replace('to:', ''))}
                 />
-                <Button onClick={() => removeAll(chosen)}>Remove</Button>
+                <Button onClick={() => removeAll(chosen)}>{t('Remove')}</Button>
               </SelectionActions>
             ) : (
               <p className="sp-help">
                 {words ? (
-                  `The order can be changed inside a ${groupNoun.one}, without a search.`
+                  t('The order can be changed inside a {group}, without a search.', {
+                    group: groupNoun.one,
+                  })
                 ) : (
                   <>
-                    Drag a row by its handle to move it.
-                    <span className="sp-keys"> Or press Alt and ↑ or ↓ in it.</span>
+                    {t('Drag a row by its handle to move it.')}{' '}
+                    <span className="sp-keys"> {t('Or press Alt and ↑ or ↓ in it.')}</span>
                   </>
                 )}
               </p>
@@ -260,21 +267,38 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
 
         {shown.length === 0 ? (
           <EmptyState
-            heading={words ? `No ${noun.one} fits` : `No ${noun.many} here yet`}
+            heading={
+              words
+                ? t('No {one} fits', { one: noun.one })
+                : t('No {many} here yet', { many: noun.many })
+            }
             description={
-              words ? `Nothing in any ${groupNoun.one} is called “${search.trim()}”.` : block.empty
+              words
+                ? t('Nothing in any {group} is called “{text}”.', {
+                    group: groupNoun.one,
+                    text: search.trim(),
+                  })
+                : block.empty
             }
             action={
               words ? (
-                <Button onClick={() => setSearch('')}>Clear search</Button>
+                <Button onClick={() => setSearch('')}>{t('Clear search')}</Button>
               ) : (
-                canMake && <Button onClick={() => setAdding(true)}>{`Add ${noun.one}`}</Button>
+                canMake && (
+                  <Button onClick={() => setAdding(true)}>
+                    {t('Add {one}', { one: noun.one })}
+                  </Button>
+                )
               )
             }
           />
         ) : (
           <DataTable
-            caption={words ? `Found ${noun.many}` : `${noun.many} in ${group?.label ?? ''}`}
+            caption={
+              words
+                ? t('Found {many}', { many: noun.many })
+                : t('{many} in {group}', { many: noun.many, group: group?.label })
+            }
             className="sp-rows"
             role="table"
             data-dragging={drag ? '' : undefined}
@@ -283,7 +307,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
               <tr role="row">
                 {sortable && (
                   <th scope="col" role="columnheader" className="sp-grip-cell">
-                    <span className="sp-hidden">Move</span>
+                    <span className="sp-hidden">{t('Move')}</span>
                   </th>
                 )}
                 {editable && (
@@ -292,7 +316,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                     selectedIds={selected}
                     onSelectionChange={setSelected}
                     visibleIds={shown.map(({ id }) => id)}
-                    label={`Choose all ${noun.many} shown`}
+                    label={t('Choose all {many} shown', { many: noun.many })}
                   />
                 )}
                 <th scope="col" role="columnheader">
@@ -306,7 +330,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                 ))}
                 {editable && (
                   <th scope="col" role="columnheader" className="sp-menu-cell">
-                    <span className="sp-hidden">More</span>
+                    <span className="sp-hidden">{t('More')}</span>
                   </th>
                 )}
               </tr>
@@ -335,8 +359,12 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                         <button
                           type="button"
                           className="sp-grip"
-                          aria-label={`Move ${line.title}, place ${index + 1} of ${shown.length}`}
-                          aria-description="Arrow up and down move it"
+                          aria-label={t('Move {title}, place {place} of {size}', {
+                            title: line.title,
+                            place: index + 1,
+                            size: shown.length,
+                          })}
+                          aria-description={t('Arrow up and down move it')}
                           onPointerDown={(event) => start(event, line.id)}
                           onKeyDown={(event) => press(event, line.id, true)}
                         >
@@ -352,7 +380,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                         selectedIds={selected}
                         onSelectionChange={setSelected}
                         rowId={line.id}
-                        label={`Choose ${line.title}`}
+                        label={t('Choose {title}', { title: line.title })}
                       />
                     )
                   }
@@ -366,33 +394,37 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
                       <td role="cell" className="sp-menu-cell">
                         <ActionMenu
                           iconOnly
-                          label={`More for ${line.title}`}
+                          label={t('More for {title}', { title: line.title })}
                           onAction={(action) => act(line, action)}
                           items={[
                             ...(sortable
                               ? [
-                                  { value: 'up', label: 'Move up', disabled: index === 0 },
+                                  { value: 'up', label: t('Move up'), disabled: index === 0 },
                                   {
                                     value: 'down',
-                                    label: 'Move down',
+                                    label: t('Move down'),
                                     disabled: index === shown.length - 1,
                                   },
-                                  { value: 'top', label: 'Move to the top', disabled: index === 0 },
+                                  {
+                                    value: 'top',
+                                    label: t('Move to the top'),
+                                    disabled: index === 0,
+                                  },
                                   {
                                     value: 'end',
-                                    label: 'Move to the end',
+                                    label: t('Move to the end'),
                                     disabled: index === shown.length - 1,
                                   },
                                 ]
                               : []),
                             {
                               value: 'move',
-                              label: `Move to ${groupNoun.one}`,
+                              label: t('Move to {group}', { group: groupNoun.one }),
                               children: targets(line.id),
                             },
                             {
                               value: 'remove',
-                              label: 'Remove',
+                              label: t('Remove'),
                               variant: 'destructive',
                               separatorBefore: true,
                               disabled: line.state === 'removed',
@@ -437,7 +469,7 @@ export default function OrderedTable({ block, can, ...where }: BlockProps<Ordere
               value: values,
             });
             setAdding(false);
-            setSaid(`${option.label} added`);
+            setSaid(t('{title} added', { title: option.label }));
           }}
         />
       )}
@@ -541,16 +573,16 @@ function Body({
             <span>
               <span className="sp-item-name">{line.title}</span>
               <span className="sp-item-help">
-                {line.state === 'new' && 'New · '}
+                {line.state === 'new' && `${t('New')} · `}
                 {group && `${group} · `}
                 {removed ? (
                   <>
-                    Is removed when you save{' '}
+                    {t('Is removed when you save')}{' '}
                     <TextButton
-                      label={`Keep ${line.title}`}
+                      label={t('Keep {title}', { title: line.title })}
                       onClick={() => panel.undo(keyOf(where.place, REMOVED))}
                     >
-                      Keep it
+                      {t('Keep it')}
                     </TextButton>
                   </>
                 ) : (
@@ -621,7 +653,9 @@ function NumberCell({
   const value = isNew ? (record(made.value)[field.path] ?? null) : own.value;
   const { unit: _, ...plain } = field;
   const none =
-    field.none !== undefined && same(value, field.none) ? (field.noneTitle ?? 'None') : undefined;
+    field.none !== undefined && same(value, field.none)
+      ? (field.noneTitle ?? t('None'))
+      : undefined;
   const calm =
     none !== undefined || value === null
       ? ''
@@ -630,7 +664,7 @@ function NumberCell({
         : show(plain, value);
 
   function set(text: string) {
-    const next = text.trim() === '' && field.none !== undefined ? field.none : typedNumber(text);
+    const next = text.trim() === '' && field.none !== undefined ? field.none : readNumber(text);
     if (isNew)
       panel.change({ ...where, field: make, value: { ...record(made.value), [field.path]: next } });
     else own.set(next);
@@ -649,7 +683,7 @@ function NumberCell({
           className="sp-cell"
           inputMode={field.decimals ? 'decimal' : 'numeric'}
           autoComplete="off"
-          aria-label={`${field.title} of ${where.where}`}
+          aria-label={t('{title} of {where}', { title: field.title, where: where.where })}
           aria-invalid={
             entry?.issue === 'mistake' || (isNew && Boolean(mistake(field, value))) || undefined
           }
@@ -658,7 +692,7 @@ function NumberCell({
           onFocus={(event) => {
             const input = event.currentTarget;
             // At once for the first key, and again because a press sets the caret afterwards.
-            flushSync(() => setTyping(none !== undefined ? '' : textOf(value)));
+            flushSync(() => setTyping(none !== undefined ? '' : typable(value)));
             input.select();
             requestAnimationFrame(() => {
               // Somebody quick is in the next cell, and Safari and Firefox would fetch them back.
@@ -670,7 +704,7 @@ function NumberCell({
             if (event.key === 'Enter') event.currentTarget.blur();
             if (event.key === 'Escape' && entry) {
               entry.undo();
-              setTyping(entry.was.replaceAll(',', '').replace(/ .*/, ''));
+              setTyping(typable(entry.draft.was));
             }
           }}
           onChange={(event) => {
@@ -681,10 +715,14 @@ function NumberCell({
       )}
       {entry && !fixed && (
         <TextButton
-          label={`Set ${field.title} of ${where.where} back to ${entry.was}`}
+          label={t('Set {title} of {where} back to {was}', {
+            title: field.title,
+            where: where.where,
+            was: entry.was,
+          })}
           onClick={entry.undo}
         >
-          {`was ${show(plain, entry.draft.was)}`}
+          {t('was {value}', { value: show(plain, entry.draft.was) })}
         </TextButton>
       )}
     </td>

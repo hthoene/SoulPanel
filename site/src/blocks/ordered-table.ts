@@ -3,6 +3,7 @@ import { isOrder, type OrderField } from '../fields/objects.ts';
 import type { Block, Field, Noun } from '../protocol.ts';
 import { isField } from '../protocol.ts';
 import { given, readNoun, text } from '../read/parts.ts';
+import { t } from '../text.ts';
 import { blockKind, heavy } from './kind.ts';
 
 export type OrderedTableBlock = Block & {
@@ -33,8 +34,8 @@ export const orderedTable = blockKind<OrderedTableBlock>({
       ...base,
       order,
       fields,
-      noun: readNoun(raw, 'noun', { one: 'entry', many: 'entries' }),
-      groupNoun: readNoun(raw, 'group-noun', { one: 'group', many: 'groups' }),
+      noun: readNoun(raw, 'noun', { one: t('entry'), many: t('entries') }),
+      groupNoun: readNoun(raw, 'group-noun', { one: t('group'), many: t('groups') }),
       ...given({ add: text(raw, 'add'), empty: text(raw, 'empty') }),
     };
   },
