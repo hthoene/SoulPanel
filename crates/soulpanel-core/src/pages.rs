@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use soulkit::command::Sender;
 use soulkit_api::panel::{
     self, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk, PageInfo,
     PageText, Read, Sequence, Sort, Verb as Can, Where,
@@ -16,9 +15,24 @@ use soulkit_api::{Reason, Refused, Unknown, Value as _};
 
 use crate::data::{Answer, Place, count, fields, hidden, list, map, nothing, sum, text};
 use crate::desk::{Content, Desk, digest_of_values, rows_digest, texts};
-use crate::rights::{For, Rights, Verb};
+use crate::rights::{For, Grant, INVITE, Of, Reach, Rights, Verb, page_name};
 use crate::server::{Ask, Offers};
 use crate::settings::{Marks, fits};
+
+/// The rights beside those for pages.
+pub const LOG: &str = "soulpanel.log";
+pub const UNDO: &str = "soulpanel.undo";
+pub const OTHERS: &str = "soulpanel.sessions.others";
+
+/// The verbs that can be allowed for a single value.
+const OF_VALUES: [Verb; 6] = [
+    Verb::See,
+    Verb::Edit,
+    Verb::Power,
+    Verb::Private,
+    Verb::Propose,
+    Verb::Approve,
+];
 
 /// Rows a table has at first.
 const FIRST_ROWS: u32 = 25;
@@ -73,6 +87,10 @@ pub struct Field {
     pub mark: Mark,
     /// Why it cannot be changed, if it cannot.
     pub closed: Option<Closed>,
+    /// Whether a change of it can only be proposed.
+    pub proposes: bool,
+    /// The objects for which it may be seen.
+    pub reach: Reach,
 }
 
 /// Why somebody cannot change a value they see.
@@ -132,6 +150,27 @@ pub struct View {
     pub can: Vec<&'static str>,
     /// Whether making and removing objects gives power.
     pub has_power: bool,
+    /// The objects they may see, and those they may change.
+    pub reach: Reach,
+    pub changes: Reach,
+    /// Whether a search of the plugin looks into columns they may not see.
+    hides_searched: bool,
+}
+
+/// Whether a person may do something, and else what is missing.
+enum Allowed {
+    Yes,
+    Proposing,
+    Missing(String),
+}
+
+/// What a page is asked for by whoever looks at it.
+pub fn of_place<'a>(info: &PageInfo, object: Option<&'a str>) -> Of<'a> {
+    match object {
+        Some(object) => Of::Object(object),
+        None if info.kind == Holds::Objects => Of::Any,
+        None => Of::Nothing,
+    }
 }
 
 impl View {
@@ -154,6 +193,48 @@ fn each_value(from: &Data, see: &mut impl FnMut(&str, &Data)) {
         }
         _ => {}
     }
+}
+
+/// The description of a page with only these values, and what of them is closed.
+fn drawn(raw: &Data, fields: &BTreeMap<String, Field>) -> Option<Data> {
+    reduced(raw, &|path, from| {
+        let field = fields.get(path)?;
+        let Data::Fields(mut all) = from.clone() else {
+            return None;
+        };
+        if field.block.is_some() && all.contains_key("kind") {
+            all.insert("mark".to_owned(), field.mark.clone().into_data());
+            let missing = match &field.closed {
+                Some(Closed::Right(node)) => Some(node.as_str()),
+                Some(Closed::Newer) => Some("a newer SoulPanel on the server"),
+                // Its mark says it.
+                Some(Closed::Locked) | None => None,
+            };
+            if let Some(missing) = missing {
+                all.insert("missing".to_owned(), missing.into());
+            }
+            if field.proposes {
+                all.insert("proposes".to_owned(), true.into());
+            }
+        }
+        Some(Data::Fields(all))
+    })
+}
+
+/// The ids of the tables of a page, their columns, and the values that put rows in order.
+fn tables_of(page: &PageText) -> (Vec<String>, Vec<Column>, Vec<String>) {
+    let mut all = (Vec::new(), Vec::new(), Vec::new());
+    for block in &page.blocks {
+        find_tables(block, 0, &mut |table| {
+            all.0.push(table.id().to_owned());
+            all.1
+                .extend(table.get::<Vec<Column>>("columns").unwrap_or_default());
+            if let Some(Sequence { path, within, .. }) = table.get("order") {
+                all.2.extend(within.into_iter().chain([path]));
+            }
+        });
+    }
+    all
 }
 
 /// Parts of a block that are values or say what values may be, and no blocks.
@@ -304,12 +385,19 @@ impl Desk {
     pub(crate) fn start(&self, until: Instant) -> Answer {
         let all = self.describe(None, until);
         let pages = all.iter().filter_map(|(_, said)| said.as_ref().ok());
+        // Everything about whole pages at once: what was heard now can be told from what is new later.
         let nodes = pages.flat_map(|described| {
             let pages = described.said.pages.iter();
-            pages.map(|page| Verb::See.node(&described.offers.plugin, &page.id, None))
+            pages.flat_map(|page| {
+                Verb::ALL.map(|verb| verb.node(&described.offers.plugin, &page.id, None))
+            })
         });
-        let nodes = nodes.chain(["soulpanel.see".to_owned()]).collect();
-        let plugins = self.rights(&nodes, For::Showing, |rights| {
+        let plugin_nodes = all
+            .iter()
+            .map(|(offers, _)| format!("soulpanel.see.{}", offers.plugin));
+        let own = [LOG, UNDO, OTHERS].map(str::to_owned);
+        let nodes = nodes.chain(plugin_nodes).chain(own).collect();
+        let (plugins, may) = self.rights(&nodes, For::Showing, |rights| {
             let plugin = |(offers, said): &(Offers, Result<Arc<Described>, String>)| {
                 let id = Data::from(offers.plugin.clone());
                 let version = Data::from(offers.version.clone());
@@ -323,7 +411,7 @@ impl Desk {
                         plugin.push(("title", described.title.clone().into()));
                         plugin.push(("pages", Data::List(pages)));
                     }
-                    Err(_) if !rights.may("soulpanel.see") => return None,
+                    Err(_) if !sees_plugin(rights, &offers.plugin) => return None,
                     Err(why) => {
                         plugin.push(("title", offers.plugin.clone().into()));
                         plugin.push(("state", why.clone().into()));
@@ -332,35 +420,147 @@ impl Desk {
                 }
                 Some(fields(plugin))
             };
-            all.iter().filter_map(plugin).collect::<Vec<_>>()
+            let plugins = all.iter().filter_map(plugin).collect::<Vec<_>>();
+            (plugins, self.may(rights, &all))
         })?;
         let state = self.state();
-        let waiting = state.waiting.iter().map(|((place, path), title)| {
+        let waiting = state.waiting.clone();
+        drop(state);
+        let mut waiting: Vec<_> = waiting.into_iter().collect();
+        waiting.retain(|((place, path), _)| self.sees_value(place, path));
+        let waiting = waiting.iter().map(|((place, path), title)| {
             let place = Data::Fields(place.fields());
             data!({ "place": place, "path": path.clone(), "text": title.clone() })
         });
         let waiting = waiting.collect::<Vec<_>>();
-        drop(state);
         Ok(data!({
             "server": self.shared.server.name(),
-            "person": self.owner.name.clone(),
-            "role": if matches!(self.owner.who, Sender::Player(_)) { "Operator" } else { "Console" },
+            "person": self.owner.shown().to_owned(),
+            "role": self.role(),
+            "may": may,
             "keep": self.keep()?,
             "plugins": plugins,
             "waiting": waiting,
         }))
     }
 
+    /// The nodes of all pages and values there are.
+    pub(crate) fn everything(&self, until: Instant) -> BTreeSet<String> {
+        let plugins: Vec<_> = self.state().plugins.values().cloned().collect();
+        let places = plugins.iter().flat_map(|described| {
+            described.said.pages.iter().map(|page| Place {
+                plugin: described.offers.plugin.clone(),
+                page: page.id.clone(),
+                object: None,
+            })
+        });
+        let places: Vec<_> = places.filter(|place| self.within(place).is_ok()).collect();
+        let mut nodes = BTreeSet::from([LOG, UNDO, OTHERS].map(str::to_owned));
+        let ask = |place: &Place| {
+            let page = place.page.clone();
+            self.ask_of(place, "page", PageAsk { page })
+        };
+        let answers = self.call(places.iter().map(ask).collect(), until);
+        for (place, answer) in places.iter().zip(answers) {
+            let node = |verb: Verb, path: Option<&str>| verb.node(&place.plugin, &place.page, path);
+            nodes.extend(Verb::ALL.map(|verb| node(verb, None)));
+            each_value(&answer.unwrap_or_default(), &mut |path, _| {
+                nodes.extend(OF_VALUES.map(|verb| node(verb, Some(path))));
+            });
+        }
+        nodes
+    }
+
     /// The pages of a plugin somebody may see, as the plugin has sent them.
     fn pages_for(&self, rights: &Rights<'_>, described: &Described) -> Vec<Data> {
         let plugin = &described.offers.plugin;
         let both = described.said.pages.iter().zip(&described.pages);
+        let node = |info: &PageInfo| Verb::See.node(plugin, &info.id, None);
         let seen = both.filter(|(info, _)| {
+            let name = page_name(plugin, &info.id);
             info.needs_to_see.is_empty()
                 && self.scope.has(plugin, &info.id)
-                && rights.may(&Verb::See.node(plugin, &info.id, None))
+                && rights.grants(&node(info), &name, of_place(info, None)) == Grant::Yes
         });
-        seen.map(|(_, raw)| raw.clone()).collect()
+        let page = |(info, raw): (&PageInfo, &Data)| {
+            let mut raw = raw.clone();
+            // How many there are would tell of those that are not seen.
+            if !rights
+                .reach(&node(info), &page_name(plugin, &info.id))
+                .is_all()
+                && let Data::Fields(raw) = &mut raw
+            {
+                raw.remove("count");
+            }
+            raw
+        };
+        seen.map(page).collect()
+    }
+
+    /// What of the panel itself this person may open.
+    fn may(&self, rights: &Rights<'_>, all: &[(Offers, Result<Arc<Described>, String>)]) -> Data {
+        let pages = all.iter().filter_map(|(_, said)| said.as_ref().ok());
+        let mut pages = pages.flat_map(|described| {
+            let plugin = &described.offers.plugin;
+            described
+                .said
+                .pages
+                .iter()
+                .map(move |page| (plugin, &page.id))
+        });
+        let proposes = pages.any(|(plugin, page)| {
+            let grants = |verb: Verb| {
+                rights.grants(
+                    &verb.node(plugin, page, None),
+                    &page_name(plugin, page),
+                    Of::Any,
+                )
+            };
+            let changes = [Verb::Edit, Verb::Make, Verb::Remove];
+            grants(Verb::Propose) == Grant::Yes
+                || grants(Verb::Approve) == Grant::Yes
+                || changes
+                    .into_iter()
+                    .any(|verb| grants(verb) == Grant::Propose)
+        });
+        let may = [
+            ("sessions", self.owner.guest.is_none()),
+            ("guests", rights.holds(INVITE)),
+            ("proposals", proposes),
+            ("log", rights.holds(LOG)),
+            ("undo", rights.holds(UNDO)),
+        ];
+        texts(
+            may.into_iter()
+                .filter(|(_, may)| *may)
+                .map(|(name, _)| name),
+        )
+    }
+
+    /// Whether this person may see a value now.
+    fn sees_value(&self, place: &Place, path: &str) -> bool {
+        let node = Verb::See.node(&place.plugin, &place.page, Some(path));
+        let name = page_name(&place.plugin, &place.page);
+        let of = place.object.as_deref().map_or(Of::Nothing, Of::Object);
+        let nodes = [node.clone()].into();
+        let grant = self.rights(&nodes, For::Showing, |rights| {
+            rights.grants(&node, &name, of)
+        });
+        self.within(place).is_ok() && grant == Ok(Grant::Yes)
+    }
+
+    /// Refuses a place somebody may not see, before anybody is asked about it: so the answer is the
+    /// same as for one there is not.
+    pub(crate) fn sees(&self, place: &Place, is_for: For) -> Answer<()> {
+        self.within(place)?;
+        let node = Verb::See.node(&place.plugin, &place.page, None);
+        let name = page_name(&place.plugin, &place.page);
+        let of = place.object.as_deref().map_or(Of::Any, Of::Object);
+        let nodes = [node.clone()].into();
+        match self.rights(&nodes, is_for, |rights| rights.grants(&node, &name, of))? {
+            Grant::Yes => Ok(()),
+            Grant::No | Grant::Propose => Err(hidden()),
+        }
     }
 
     /// A page as this person gets it, made from what its plugin says.
@@ -369,6 +569,7 @@ impl Desk {
         described: &Described,
         page: &str,
         raw: &Data,
+        of: Of<'_>,
         is_for: For,
     ) -> Answer<View> {
         let plugin = described.offers.plugin.as_str();
@@ -388,24 +589,43 @@ impl Desk {
         let settings = self.shared.settings.get();
         let name = format!("{plugin}.{page}");
         let values = values_in(&settings.marks, &name, raw);
-        let whole = |verb: Verb| verb.node(plugin, page, None);
-        let mut nodes: BTreeSet<_> = [Verb::See, Verb::Edit, Verb::Make, Verb::Remove, Verb::Power]
-            .map(whole)
-            .into();
+        let mut nodes: BTreeSet<_> = Verb::ALL.map(|verb| verb.node(plugin, page, None)).into();
         for path in values.keys() {
-            let verbs = [Verb::See, Verb::Edit, Verb::Power, Verb::Private];
-            nodes.extend(verbs.map(|verb| verb.node(plugin, page, Some(path))));
+            nodes.extend(OF_VALUES.map(|verb| verb.node(plugin, page, Some(path))));
         }
+        let can_propose = self.state().can_propose;
+        let at = page_name(plugin, page);
         self.rights(&nodes, is_for, |rights| {
-            if !rights.may(&whole(Verb::See)) {
+            let node = |verb: Verb, path: Option<&str>| verb.node(plugin, page, path);
+            let has = |verb: Verb, path: Option<&str>| rights.grants(&node(verb, path), &at, of);
+            let reach = |verb: Verb, path: Option<&str>| rights.reach(&node(verb, path), &at);
+            if has(Verb::See, None) != Grant::Yes {
                 return Err(hidden());
             }
+            let allowed = |verb: Verb, path: Option<&str>, has_power: bool| {
+                let may_touch = !has_power || has(Verb::Power, path) == Grant::Yes;
+                let grant = has(verb, path);
+                if grant == Grant::Yes && may_touch {
+                    return Allowed::Yes;
+                }
+                let proposes = grant == Grant::Propose && may_touch;
+                if can_propose && (proposes || has(Verb::Propose, path) == Grant::Yes) {
+                    return Allowed::Proposing;
+                }
+                let lacks = if grant == Grant::Yes {
+                    Verb::Power
+                } else {
+                    verb
+                };
+                Allowed::Missing(rights.missing(&node(lacks, path)).to_owned())
+            };
             let is_shut = !info.needs_to_change.is_empty() || !info.allows(&Can::Change);
             let mut fields = BTreeMap::new();
             for (path, (block, mark)) in values {
-                let missing = |verb: Verb| rights.missing(&verb.node(plugin, page, Some(&path)));
-                let is_hidden = missing(Verb::See).is_some()
-                    || mark == Mark::Private && missing(Verb::Private).is_some()
+                let own = Some(&*path);
+                let is_private = mark == Mark::Private;
+                let is_hidden = has(Verb::See, own) != Grant::Yes
+                    || is_private && has(Verb::Private, own) != Grant::Yes
                     || block
                         .as_ref()
                         .is_some_and(|block| !block.can_be_seen(|_| false));
@@ -416,72 +636,75 @@ impl Desk {
                     block,
                     mark,
                     closed: None,
+                    proposes: false,
+                    reach: if is_private {
+                        reach(Verb::See, own).and(reach(Verb::Private, own))
+                    } else {
+                        reach(Verb::See, own)
+                    },
                 };
                 let is_open = field
                     .block
                     .as_ref()
                     .is_none_or(|block| block.can_be_changed(|_| false));
-                let right = missing(Verb::Edit)
-                    .or_else(|| field.has_power().then(|| missing(Verb::Power)).flatten());
                 field.closed = if field.mark == Mark::Locked {
                     Some(Closed::Locked)
                 } else if is_shut || !is_open {
                     Some(Closed::Newer)
                 } else {
-                    right.map(Closed::Right)
+                    match allowed(Verb::Edit, own, field.has_power()) {
+                        Allowed::Yes => None,
+                        // A proposal is kept in a file, and a secret never is.
+                        Allowed::Proposing if field.is_secret() => {
+                            Some(Closed::Right(node(Verb::Edit, own)))
+                        }
+                        Allowed::Proposing => {
+                            field.proposes = true;
+                            None
+                        }
+                        Allowed::Missing(node) => Some(Closed::Right(node)),
+                    }
                 };
                 fields.insert(path, field);
             }
-            let description = reduced(raw, &|path, from| {
-                let field = fields.get(path)?;
-                let Data::Fields(mut all) = from.clone() else {
-                    return None;
-                };
-                if field.block.is_some() && all.contains_key("kind") {
-                    all.insert("mark".to_owned(), field.mark.clone().into_data());
-                    let missing = match &field.closed {
-                        Some(Closed::Right(node)) => Some(node.as_str()),
-                        Some(Closed::Newer) => Some("a newer SoulPanel on the server"),
-                        // Its mark says it.
-                        Some(Closed::Locked) | None => None,
-                    };
-                    if let Some(missing) = missing {
-                        all.insert("missing".to_owned(), missing.into());
-                    }
-                }
-                Some(Data::Fields(all))
-            });
+            let description = drawn(raw, &fields);
             let mark = mark(&settings.marks, &name, info.mark.clone().known());
             let has_power = mark == Mark::Power;
-            let may = |own: Can, verb: Verb| {
-                let has = info.allows(&own) && info.needs_to_change.is_empty();
-                has && mark != Mark::Locked
-                    && rights.may(&whole(verb))
-                    && (!has_power || rights.may(&whole(Verb::Power)))
-            };
             let mut can = Vec::new();
-            if !is_shut && fields.values().any(|field| field.closed.is_none()) {
-                can.push("change");
-            }
-            if may(Can::Make, Verb::Make) {
-                can.push("make");
-            }
-            if may(Can::Remove, Verb::Remove) {
-                can.push("remove");
-            }
-            let mut tables = Vec::new();
-            let mut columns: Vec<Column> = Vec::new();
-            let mut order = Vec::new();
-            for block in &typed.blocks {
-                find_tables(block, 0, &mut |table| {
-                    tables.push(table.id().to_owned());
-                    columns.extend(table.get::<Vec<Column>>("columns").unwrap_or_default());
-                    if let Some(Sequence { path, within, .. }) = table.get("order") {
-                        order.extend(within.into_iter().chain([path]));
+            let open = |proposes: bool| {
+                let mut open = fields.values().filter(|field| field.closed.is_none());
+                !is_shut && open.any(|field| field.proposes == proposes)
+            };
+            can.extend(open(false).then_some("change"));
+            can.extend(open(true).then_some("propose"));
+            for (own, verb, words) in [
+                (Can::Make, Verb::Make, ["make", "propose-make"]),
+                (Can::Remove, Verb::Remove, ["remove", "propose-remove"]),
+            ] {
+                let is_there = info.allows(&own) && info.needs_to_change.is_empty();
+                if is_there && mark != Mark::Locked {
+                    match allowed(verb, None, has_power) {
+                        Allowed::Yes => can.push(words[0]),
+                        Allowed::Proposing => can.push(words[1]),
+                        Allowed::Missing(_) => {}
                     }
-                });
+                }
             }
-            columns.retain(|column| fields.contains_key(&column.path));
+            let changing = [Verb::Edit, Verb::Remove].into_iter();
+            let changing = changing.filter(|verb| has(*verb, None) > Grant::No);
+            let mut changing = changing.map(|verb| reach(verb, None));
+            let changes = changing.next().unwrap_or_default();
+            // Where they are limited in two ways, the page says no more than one of them.
+            let changes = changing.fold(
+                changes,
+                |all, one| if all == one { all } else { Reach::default() },
+            );
+            let (tables, mut columns, mut order) = tables_of(&typed);
+            let is_hidden = |column: &Column| !fields.contains_key(&column.path);
+            let hides_searched = columns
+                .iter()
+                .any(|column| column.search && is_hidden(column));
+            columns.retain(|column| !is_hidden(column));
             order.retain(|path| fields.contains_key(path));
             Ok(View {
                 said: typed,
@@ -493,6 +716,9 @@ impl Desk {
                 tables,
                 can,
                 has_power,
+                reach: reach(Verb::See, None),
+                hides_searched,
+                changes,
             })
         })?
     }
@@ -509,7 +735,7 @@ impl Desk {
 
     /// The page somebody has open, without asking its plugin again.
     fn known_view(&self, place: &Place, until: Instant) -> Answer<(Arc<Described>, View)> {
-        self.within(place)?;
+        self.sees(place, For::Showing)?;
         let described = self.known_or_asked(&place.plugin, until)?;
         let key = (place.plugin.clone(), place.page.clone());
         let known = self.state().pages.get(&key).cloned();
@@ -522,12 +748,14 @@ impl Desk {
             self.keep_page(place, raw.clone());
             raw
         };
-        let view = self.view(&described, &place.page, &raw, For::Showing)?;
+        let info = described.page(&place.page).ok_or_else(hidden)?;
+        let of = of_place(info, place.object.as_deref());
+        let view = self.view(&described, &place.page, &raw, of, For::Showing)?;
         Ok((described, view))
     }
 
     pub(crate) fn page(&self, place: &Place, question: &Data, until: Instant) -> Answer {
-        self.within(place)?;
+        self.sees(place, For::Showing)?;
         // Everything at once, so that the way there and back is gone only once.
         let known = self.known_or_asked(&place.plugin, until)?;
         let info = known.page(&place.page).ok_or_else(hidden)?;
@@ -552,8 +780,16 @@ impl Desk {
         let content = next();
         let described = self.describes(&known.offers, &described)?;
         self.keep_page(place, raw.clone());
-        let view = self.view(&described, &place.page, &raw, For::Showing)?;
-        let content = content?;
+        let info = described.page(&place.page).ok_or_else(hidden)?;
+        let of = of_place(info, place.object.as_deref());
+        let view = self.view(&described, &place.page, &raw, of, For::Showing)?;
+        let content = content.map_err(|no| {
+            if no.reason == Reason::NotFound {
+                hidden()
+            } else {
+                no
+            }
+        })?;
 
         let language = self.asked().language.unwrap_or_default();
         let bytes = view.description.encode().unwrap_or_default();
@@ -569,7 +805,7 @@ impl Desk {
         answer.push(("hash", hash.into()));
         let seen;
         if is_table {
-            let rows = Self::rows(&view, &content, 0);
+            let rows = self.first_rows(place, &view, &content, until)?;
             seen = rows_digest(&rows);
             let tables = view.tables.iter().map(|id| (id.clone(), rows.clone()));
             answer.push(("rows", Data::Fields(tables.collect())));
@@ -634,7 +870,7 @@ impl Desk {
         let content = self.read(self.first(place, is_table), until)?;
         if is_table {
             return Ok(Content::Rows {
-                rows: Self::rows(&view, &content, 0),
+                rows: self.first_rows(place, &view, &content, until)?,
                 is_ordered: !view.order.is_empty(),
             });
         }
@@ -745,13 +981,21 @@ impl Desk {
             };
             let values = more.remove("values").unwrap_or_default();
             let cell = |path: &&str| values.field(path).and_then(|value| value.field("value"));
-            let is_secret = |path: &&str| view.fields.get(*path).is_some_and(Field::is_secret);
+            let is_open = |path: &&str| {
+                let field = view.fields.get(*path);
+                field.is_none_or(|field| !field.is_secret() && field.reach.has(&object))
+            };
             let cells = paths.iter().map(|path| match cell(path) {
-                Some(value) if !is_secret(path) => value.clone(),
+                Some(value) if is_open(path) => value.clone(),
                 _ => Data::Null,
             });
             let cells = cells.collect();
-            if is_edited {
+            // Without its versions a row is only looked at.
+            let is_changed = view.changes.has(&object);
+            if !is_changed {
+                more.remove("version");
+            }
+            if is_edited && is_changed {
                 let version =
                     |path: &&str| values.field(path).and_then(|value| text(value, "version"));
                 more.insert(
@@ -796,9 +1040,10 @@ impl Desk {
         wanted.search = text(question, "search").map(str::to_owned);
         // Rows that fit a secret, or stand in its order, would tell what it is.
         let is_open = |path: &str| {
-            view.fields
-                .get(path)
-                .is_some_and(|field| !field.is_secret())
+            let field = view.fields.get(path);
+            field.is_some_and(|field| {
+                !field.is_secret() && (field.reach.is_all() || field.reach == view.reach)
+            })
         };
         let column =
             |path: &str| view.columns.iter().any(|column| column.path == path) && is_open(path);
@@ -815,6 +1060,9 @@ impl Desk {
             let mut by = Sort::by(path);
             by.down = sort.field("down") == Some(&Data::Bool(true));
             wanted.sort.push(by);
+        }
+        if is_sifted(&view, wanted.search.is_some()) {
+            return self.sifted(place, &view, wanted, (from, most), until);
         }
         if from == 0 || described.said.can.iter().any(|can| can == panel::JUMP) {
             let mut ask = self.ask_of(place, "list", wanted);
@@ -845,6 +1093,79 @@ impl Desk {
             }
             left = left.saturating_sub(u32::try_from(came).unwrap_or(u32::MAX));
         }
+    }
+
+    /// The first rows of a table, of which its plugin has just sent these.
+    fn first_rows(&self, place: &Place, view: &View, content: &Data, until: Instant) -> Answer {
+        if is_sifted(view, false) {
+            let first = List::new(&place.page);
+            return self.sifted(place, view, first, (0, FIRST_ROWS), until);
+        }
+        Ok(Self::rows(view, content, 0))
+    }
+
+    /// Rows for somebody who may not see all of them: the plugin does not know that, so everything
+    /// is read from the beginning and what they may not see is left out, also of the numbers.
+    fn sifted(
+        &self,
+        place: &Place,
+        view: &View,
+        mut wanted: List,
+        (from, most): (u32, u32),
+        until: Instant,
+    ) -> Answer {
+        let search = wanted.search.take().map(|text| text.to_lowercase());
+        let fits = |row: &Data| {
+            let object = text(row, "object").unwrap_or_default();
+            let Some(search) = search.as_deref().filter(|_| view.reach.has(object)) else {
+                return view.reach.has(object);
+            };
+            let has = |text: &str| text.to_lowercase().contains(search);
+            let mut columns = view.columns.iter().filter(|column| column.search);
+            has(object)
+                || text(row, "title").is_some_and(has)
+                || columns.any(|column| {
+                    let field = view.fields.get(&column.path);
+                    let is_open =
+                        field.is_some_and(|field| !field.is_secret() && field.reach.has(object));
+                    let value = row.field("values").and_then(|all| all.field(&column.path));
+                    is_open
+                        && value
+                            .and_then(|value| text(value, "value"))
+                            .is_some_and(has)
+                })
+        };
+        wanted.count = Some(MOST_ROWS);
+        let (from, most) = (from as usize, most as usize);
+        let (mut found, mut rows, mut read) = (0, Vec::new(), 0);
+        let is_whole = loop {
+            let answer = self.read(self.ask_of(place, "list", wanted.clone()), until)?;
+            let came = list(&answer, "rows");
+            for row in came.iter().filter(|row| fits(row)) {
+                if (from..from + most).contains(&found) {
+                    rows.push(row.clone());
+                }
+                found += 1;
+            }
+            read += came.len();
+            match text(&answer, "next") {
+                Some(next) if !came.is_empty() && read < MOST_SKIPPED as usize => {
+                    wanted.after = Some(next.to_owned());
+                }
+                next => break next.is_none(),
+            }
+            if found > from + most {
+                break false;
+            }
+        };
+        let mut answer = vec![("rows", Data::List(rows))];
+        if is_whole {
+            answer.push(("total", Data::Int(i64::try_from(found).unwrap_or(i64::MAX))));
+        }
+        if !is_whole || found > from + most {
+            answer.push(("next", "more".into()));
+        }
+        Ok(Self::rows(view, &fields(answer), 0))
     }
 
     pub(crate) fn options(&self, place: &Place, question: &Data, until: Instant) -> Answer {
@@ -967,6 +1288,22 @@ impl Desk {
         }
         data!({ "hits": hits })
     }
+}
+
+/// Whether a plugin cannot be let choose the rows alone: somebody may not see all of them, or a search
+/// would find what is in a column they may not see.
+fn is_sifted(view: &View, is_searched: bool) -> bool {
+    let is_open = |column: &Column| {
+        let field = view.fields.get(&column.path);
+        field.is_some_and(|field| field.reach.is_all())
+    };
+    let hides_columns = view.hides_searched || !view.columns.iter().all(is_open);
+    !view.reach.is_all() || is_searched && hides_columns
+}
+
+fn sees_plugin(rights: &Rights<'_>, plugin: &str) -> bool {
+    let node = format!("soulpanel.see.{plugin}");
+    rights.grants(&node, plugin, Of::Any) == Grant::Yes
 }
 
 trait NotRefused {

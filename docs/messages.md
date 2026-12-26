@@ -1,8 +1,10 @@
 # Messages between browser and game server
 
-What the website asks and what the game server answers, inside the encrypted connection of [protocol.md](protocol.md). The plan and its reasons are in sections 4 to 6 of the [architecture](architecture.md). **State: a draft.** The website speaks it (`site/src/session.ts`, `site/src/read/`), and so does the made-up game server in `site/src/demo/`. The plugin follows.
+What the website asks and what the game server answers, inside the encrypted connection of [protocol.md](protocol.md). The plan and its reasons are in sections 4 to 6 of the [architecture](architecture.md). **State: a draft.** The website speaks it (`site/src/session.ts`, `site/src/read/`), and so do the plugin and the made-up game server in `site/src/demo/`. Section 8 holds what comes with abilities, and which of it the plugin has.
 
 Bodies are CBOR maps with texts as names. In the tables `?` marks what may be missing. **Whatever a side does not know it passes over; it never fails because of it.** Section 7 says what the site makes of unknown words.
+
+**What somebody may not see is answered exactly like what does not exist:** `not-found`, also for a plugin that would not answer, and in a table like a row that is not there. Of a table whose rows a role limits, the numbers count only what this person sees, and the menu has no `count`.
 
 **Descriptions, shapes, choices and values have the words of the plugin interface** (`soulkit-api::panel`). SoulPanel passes them on as they are and only adds to them, so that what it does not know arrives whole. The tables name what the site uses.
 
@@ -32,7 +34,8 @@ Times (`at`) are seconds since 1970.
 
 | | |
 |---|---|
-| `server`, `person`, `role` | names, to be shown |
+| `server`, `person`, `role` | names, to be shown. `role` is by what the person is here: `Operator`, `Console`, or the names of their roles |
+| `may?` | what the person may do beside pages: `sessions`, `guests`, `proposals`, `log`, `undo`. Whether the plugin can do it, too, its abilities say |
 | `keep` | 32 bytes: the key for what this browser keeps (specification 18.2). The same for the same person and browser |
 | `plugins` | `[{id, title, version, help?, state?, pages: [{id, title, count?}]}]`, reduced to what the person may see. `state` says in words why a plugin cannot be used |
 | `waiting` | `[{place, path, text}]`: values that are saved and count after a restart |
@@ -45,7 +48,7 @@ Times (`at`) are seconds since 1970.
 | `hash` | of the description as this person gets it |
 | `description?` | missing if the hash is that of `have` |
 | `values` | `{path: value}` as below. What has never been set may be missing |
-| `can` | what the person may do here: `change`, `make`, `remove` |
+| `can` | what the person may do here: `change`, `make`, `remove`; with `proposals-1` also `propose`, `propose-make`, `propose-remove` |
 | `rows?` | `{<id of a block>: rows}`: the first 25 rows of its tables, so that nobody waits twice; all rows of an `ordered-table` |
 | `object?` | `{title, help?}` of the object |
 | `version?` | of the whole object; its removal names it |
@@ -200,3 +203,20 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 - **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.
+
+## 8. What comes with abilities
+
+The plugin names an ability in `open` once it has everything of it. `may` in the start says what this person may use of it.
+
+| Ability | |
+|---|---|
+| `sessions-1` | **there.** Everybody but guests sees their own sessions with those of their guests, or all of them with `soulpanel.sessions.others` |
+
+| `ask` | With | Answer |
+|---|---|---|
+| `sessions` | | `sessions: [{id, person, kind, by?, browser?, sign?, since, here, this?, can-end?}]`. `kind` is `player`, `console` or `guest`, `by` who has invited the guest, `sign` the letters by which two browsers of the same name are told apart, `here` whether it is connected, `this` whether it is the one that asks |
+| `end-session` | `session`: its id | an empty map. One's own ends with the reason `here`, others with `game` |
+
+**A field a proposal would be made of** has `proposes: true` in the description. It comes only to a site that names `proposals-1` in its greeting; for any other it is closed and has `missing`. `save` refuses a change of such a field.
+
+**News without content:** `sessions` says that the list is different. Whoever shows it asks again.

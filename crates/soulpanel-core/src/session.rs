@@ -16,11 +16,12 @@ use soulpanel_wire::{Host, Invitation, Step};
 
 use crate::data::{plain, sent, text};
 use crate::desk::{Desk, Owner, Scope, Way};
+use crate::kept::Kept;
 use crate::limit::Bucket;
 use crate::{Shared, digest_name};
 
 /// What this plugin can do beyond the first version of the messages.
-pub const CAN: [&str; 2] = ["find-1", "log-1"];
+pub const CAN: [&str; 3] = ["find-1", "log-1", "sessions-1"];
 
 /// How long a browser has to greet.
 const GREETING: Duration = Duration::from_secs(10);
@@ -47,6 +48,8 @@ pub enum Do {
     Look,
     /// It is over. What stands before still has to reach the browser.
     End(Over),
+    /// It goes on after a restart: the connection ends without a word, and its browser comes back.
+    Rest,
 }
 
 /// Where an answer belongs.
@@ -124,6 +127,9 @@ pub struct Session {
     shared: Arc<Shared>,
     host: Host,
     desk: Arc<Desk>,
+    /// When it began, in seconds since 1970, and how long that was before `since`.
+    began: u64,
+    older: Duration,
     since: Instant,
     /// When something was asked last.
     used: Instant,
@@ -141,8 +147,12 @@ pub struct Session {
     left: Option<Instant>,
     questions: Bucket,
     asked: usize,
+    /// Of what was written down last.
+    stamp: Option<Stamp>,
     is_over: bool,
 }
+
+type Stamp = (u64, bool, Option<bool>);
 
 impl fmt::Debug for Session {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -167,10 +177,57 @@ impl Session {
         let invitation = Invitation::new(&ring::rand::SystemRandom::new())?;
         let host = Host::new(invitation, None, env!("CARGO_PKG_VERSION"), &CAN);
         let desk = Desk::new(Arc::clone(&shared), number, owner, scope, way);
-        Ok(Self {
+        Ok(Self::with(shared, host, desk, now))
+    }
+
+    /// Those from before the last start that go on, as [`with_kept`](Self::with_kept) needs them.
+    /// What has become too old or was opened with other roles does not.
+    pub fn kept(shared: &Shared) -> std::io::Result<Vec<Kept>> {
+        let all = shared.disk.sessions.take()?;
+        let settings = shared.settings.get().sessions.clone();
+        let longest = u64::from(settings.most_hours) * 3600;
+        let roles = shared.roles().digest();
+        let is_good =
+            |kept: &Kept| kept.roles == roles && kept.since.saturating_add(longest) > crate::now();
+        let all = all.iter().filter_map(Kept::read);
+        Ok(all
+            .filter(|kept| settings.survive_restart && is_good(kept))
+            .collect())
+    }
+
+    /// One of them goes on. Nobody is in the game yet, except the console.
+    pub fn with_kept(shared: Arc<Shared>, kept: Kept, way: Way, now: Instant) -> Self {
+        let key = kept.browser.as_ref().map(|(key, _)| *key);
+        let host = Host::new(kept.invitation, key, env!("CARGO_PKG_VERSION"), &CAN);
+        let is_player = kept.owner.player().is_some();
+        let desk = Desk::new(
+            Arc::clone(&shared),
+            kept.number,
+            kept.owner,
+            kept.scope,
+            way,
+        );
+        desk.go_on(kept.known);
+        let mut session = Self::with(shared, host, desk, now);
+        session.began = kept.since;
+        session.older = Duration::from_secs(crate::now().saturating_sub(kept.since));
+        session.browser = kept.browser.map(|(key, name)| Browser {
+            name,
+            sign: digest_name(&key.0),
+            is_here: false,
+        });
+        session.gone = Some(now);
+        session.left = is_player.then_some(now);
+        session
+    }
+
+    fn with(shared: Arc<Shared>, host: Host, desk: Desk, now: Instant) -> Self {
+        Self {
             shared,
             host,
             desk: Arc::new(desk),
+            began: crate::now(),
+            older: Duration::ZERO,
             since: now,
             used: now,
             looked: now,
@@ -182,8 +239,63 @@ impl Session {
             left: None,
             questions: Bucket::new(QUESTIONS.0, QUESTIONS.1, now),
             asked: 0,
+            stamp: None,
             is_over: false,
-        })
+        }
+    }
+
+    /// Writes down what it needs to go on after a restart, if that is different by now.
+    pub fn keep(&mut self) {
+        let inside = self.host.inside();
+        let is_kept = self.shared.settings.get().sessions.survive_restart;
+        let Some(key) = inside.filter(|_| is_kept && !self.is_over) else {
+            return;
+        };
+        let stamp = Some(self.desk.stamp());
+        if self.stamp == stamp {
+            return;
+        }
+        let random = ring::rand::SystemRandom::new();
+        let Ok(invitation) = Invitation::read(&self.host.invitation().write(), &random) else {
+            return;
+        };
+        let name = self.browser.as_ref().map(|browser| browser.name.clone());
+        let kept = Kept {
+            number: self.desk.number,
+            owner: self.desk.owner().clone(),
+            scope: self.desk.scope.clone(),
+            invitation,
+            browser: Some((key, name.unwrap_or_default())),
+            since: self.began,
+            known: self.desk.known(),
+            roles: self.desk.roles_digest(),
+        };
+        self.write(Some(kept.write()));
+        self.stamp = stamp;
+    }
+
+    fn write(&self, kept: Option<serde_json::Value>) {
+        if let Err(error) = self.shared.disk.sessions.keep(self.desk.number, kept) {
+            let line = format!("sessions.json cannot be written: {error}");
+            self.shared.server.warn(&line);
+        }
+    }
+
+    /// The server stops: it is over, or it goes on after the restart.
+    pub fn stops(&mut self) -> Vec<Do> {
+        self.keep();
+        if self.stamp.is_none() || self.is_over {
+            return self.end(Over::Stopping);
+        }
+        self.is_over = true;
+        self.desk.close();
+        self.shared.questions.end(self.desk.number);
+        vec![Do::Rest]
+    }
+
+    /// When it began, in seconds since 1970.
+    pub const fn began(&self) -> u64 {
+        self.began
     }
 
     /// What answers its questions.
@@ -197,11 +309,6 @@ impl Session {
         self.browser
             .clone()
             .map(|browser| Browser { is_here, ..browser })
-    }
-
-    /// Since when it is there.
-    pub const fn since(&self) -> Instant {
-        self.since
     }
 
     /// The part of the link behind the `#`.
@@ -251,6 +358,11 @@ impl Session {
             self.at = None;
             self.gone = Some(now);
         }
+    }
+
+    /// Whether a browser that waits here is shown this code.
+    pub fn shows(&self, code: &str) -> bool {
+        self.host.shows(code)
     }
 
     /// Somebody has typed a code in the game.
@@ -334,7 +446,8 @@ impl Session {
 
     fn open(&mut self, key: &[u8], details: &Details, now: Instant) {
         let name = plain(&details.browser);
-        self.desk.opened(key, &name, &details.language);
+        self.desk
+            .opened(key, &name, &details.language, &details.can);
         self.opened += 1;
         self.asked = 0;
         self.used = now;
@@ -403,8 +516,10 @@ impl Session {
     }
 
     /// Its person has left the game, or is back. Whoever leaves has not agreed to what was asked:
-    /// the question is gone with the chat it stood in.
-    pub fn person_is_here(&mut self, is_here: bool, now: Instant) {
+    /// the question is gone with the chat it stood in. What they may do can be different once they
+    /// are back.
+    pub fn person_is_here(&mut self, is_here: bool, now: Instant) -> Vec<Do> {
+        self.desk.freeze();
         if !is_here {
             self.shared.questions.end(self.desk.number);
         }
@@ -413,6 +528,11 @@ impl Session {
         } else {
             self.left.or(Some(now))
         };
+        if is_here {
+            self.rights_changed(now)
+        } else {
+            Vec::new()
+        }
     }
 
     /// Rights are different: the page is made anew, or the session ends.
@@ -429,6 +549,7 @@ impl Session {
             return Vec::new();
         }
         self.desk.close();
+        self.write(None);
         self.shared.questions.end(self.desk.number);
         let steps = self.host.end(over.reason());
         let mut all: Vec<_> = steps
@@ -466,7 +587,7 @@ impl Session {
             Over::Idle,
         );
         let long = (
-            self.since + minutes(settings.sessions.most_hours * 60),
+            self.since + minutes(settings.sessions.most_hours * 60).saturating_sub(self.older),
             Over::Long,
         );
         let left = minutes(settings.sessions.after_leaving_minutes);

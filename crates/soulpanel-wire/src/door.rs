@@ -147,6 +147,11 @@ impl Door {
         }
     }
 
+    /// Whether a browser that waits here is shown this code. That is no attempt.
+    pub fn shows(&self, code: &str) -> bool {
+        !self.void && self.waiting.iter().any(|w| w.code.0 == code)
+    }
+
     /// The person has typed a code.
     pub fn typed(&mut self, code: &str) -> Typed {
         if self.void || self.waiting.is_empty() {

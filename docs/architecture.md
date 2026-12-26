@@ -422,7 +422,7 @@ Open saves stand in `open.jsonl` before anything else is written, and until thei
 
 - For each session a table: the nodes of all pages, asked with `permission_states` (up to 4,096 nodes in one call [R]) from the plugin down to the pages; those of single fields when a page is opened. Nodes are made from the *description*, not from what the browser says.
 - The event for changed permissions (an empty node means "any" [R]) makes the table anew; a save asks the nodes it needs directly.
-- **Ceiling:** the table at the start is kept as bits; every later one is joined with it by "and".
+- **Ceiling:** at the opening everything there is, is asked for once. From then on an answer can only become less, and once any right has changed, what was never asked for counts as not allowed on purpose. Roles count as they were at the opening **and** as they are now.
 - Guests: their role, joined with a table of the inviter. If the inviter is not in the game: nothing can be changed (specification 6.9).
 - Operators: level from `Player::state` in the world of the player [R], taken at the command and renewed with the event for a changed level.
 - **Somebody who is not in the game changes nothing.** What the server said last, joined with `OfflinePlayer::is_op` [R], only decides what the page shows. A save needs an answer of now, and nobody gives one: "not set" and "player unknown" are the same answer (SL2), so both are a no with this reason.
@@ -430,7 +430,7 @@ Open saves stand in `open.jsonl` before anything else is written, and until thei
 
 ### 7.4 Files
 
-`config.toml`, `roles.toml`, `guests.toml`, `proposals/`, `log/`, `undo.jsonl`, `sessions.toml`, `open.jsonl`, `secret.key` (makes the keys for the browser's store). All in SoulPanel's own folder. **There is no function in the code that takes a path from a plugin or a browser**, and a lint forbids `std::fs` outside one module.
+`config.toml`, `roles.toml`, `guests.toml`, `proposals/`, `log/`, `undo.jsonl`, `sessions.json`, `open.jsonl`, `secret.key` (makes the keys for the browser's store). All in SoulPanel's own folder. **There is no function in the code that takes a path from a plugin or a browser**, and a lint forbids `std::fs` outside one module.
 
 ## 8. What goes into SoulKit
 
@@ -559,7 +559,7 @@ Not covered: Safari on a real Apple device, a real full file system, and power f
 
 G8 to G10 are of made-up texts, which repeat themselves and so become smaller than real ones. Not tried: dragging rows by touch in Firefox and WebKit (the buttons for it work), and real phones.
 
-**As built (PA5):** a restart of the **game server** ends the session, since `sessions.toml` comes with the session list for several people; a restart of the service does not. Open pages are read again every `sessions.look-seconds`: an event of another plugin can only be subscribed to in `load` by its whole name, so those of plugins that are loaded later are not heard.
+**As built:** sessions go on after a restart of the service and of the game server. For that `sessions.json` holds the keys of each session with its browser and what is known of the rights; only the user of the server can read it. Until the person is back in the game nothing can be changed. Open pages are read again every `sessions.look-seconds`: an event of another plugin can only be subscribed to in `load` by its whole name, so those of plugins that are loaded later are not heard.
 
 ## 12. Work packages
 
@@ -617,9 +617,9 @@ None stops the work.
 | **Settings of plugins** | yes | SoulMCP reads `<id>:panel` through `soulkit-api::panel::Reader` for `settings.list`, `.get`, `.set`. So authors describe settings once for people and agents; versions protect against an agent and a person working at once |
 | **Description of functions** (`:tools`) | side by side | functions for agents are verbs with texts for a model, pages are for eyes. A button can name a function of `:tools` instead of describing it again (`tool: "price.set"`) |
 | **Classes** | mapped | `normal` → change; `careful`, `power`, `secret` → danger; `locked` stays locked; no mark → danger |
-| **Rule for entries** (`a.*`, `-a.b`, the more exact wins) | yes | `Rules` of `soulmcp-core::node` moves to SoulKit when PA12 begins |
-| **Asking a person in the game** | yes | question with number, time, exact arguments: moves from SoulMCP's gate to `soulkit-server::ask`, if both fit |
-| **Log as lines, with limits and blanked secrets** | yes | the same |
+| **Rule for entries** (`a.*`, `-a.b`, the more exact wins) | no, looked at with both built | SoulMCP compares texts with a `*` at the end, over fixed areas. A role goes by steps, covers what is below, has `*` in the middle, limits to objects and proposals. What is common is three lines |
+| **Asking a person in the game** | no | SoulMCP's question is a job that goes on without a thread and is approved once or for a time; ours holds a save that several people can answer. Only the number is common |
+| **Log as lines, with limits and blanked secrets** | no | SoulMCP writes calls into one file that is replaced at 20 MB; ours has days, is read back by pages, and `open.jsonl` depends on its order |
 | **Rights themselves** | no | agents have keys and no UUID, people have a permission plugin |
 | **HTTP server** | no | one listens, the other calls out |
 
@@ -634,7 +634,7 @@ Neither can change the other's keys, rights or marks. An agent cannot open a ses
 | `soulkit-api::panel` | test kit against a right plugin and one with 16 mistakes, each on its own; `interface-lock`; recorded messages (6.7) |
 | Service | every limit, foreign header of a proxy, slow clients, the memory for all; with Chromium behind Caddy and nginx (`scripts/check.sh`); 500 rooms under load (`examples/load.rs`) |
 | Site | each block in all states, keyboard, 360 px, axe; budgets G7 to G11 |
-| On a server | T4 as a script, in parts that run side by side; pairings of 6.2 with the releases kept |
+| On a server | T4 as a script, in parts that run side by side; `scripts/trial_people.py` for several people with different rights; pairings of 6.2 with the releases kept |
 
 ## 16. Risks
 

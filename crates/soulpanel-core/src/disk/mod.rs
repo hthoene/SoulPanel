@@ -2,6 +2,7 @@
 //! path or a name of a file from anybody.
 
 mod journal;
+mod kept;
 mod open;
 
 use std::fs::{self, File, OpenOptions};
@@ -11,7 +12,10 @@ use std::sync::{Mutex, PoisonError};
 
 use ring::rand::{SecureRandom as _, SystemRandom};
 
+use crate::roles;
+
 pub use journal::Journal;
+pub use kept::Sessions;
 pub use open::{Care, Open, Opens};
 
 /// It is there while nobody may open anything.
@@ -25,6 +29,8 @@ pub struct Disk {
     pub journal: Journal,
     /// Saves whose end is not known: `open.jsonl`.
     pub opens: Opens,
+    /// Sessions that go on after a restart: `sessions.json`.
+    pub sessions: Sessions,
     secret: Mutex<Option<[u8; 32]>>,
 }
 
@@ -35,6 +41,7 @@ impl Disk {
             folder: folder.to_owned(),
             journal: Journal::new(folder.join("log")),
             opens: Opens::new(folder.join("open.jsonl")),
+            sessions: Sessions::new(folder.join("sessions.json")),
             secret: Mutex::default(),
         }
     }
@@ -55,6 +62,18 @@ impl Disk {
         match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
+        }
+    }
+
+    /// The text of `roles.toml`. The first time it is written with explanations and examples.
+    pub fn roles(&self) -> io::Result<String> {
+        let path = self.folder.join("roles.toml");
+        match fs::read_to_string(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                soulkit::files::write(&path, roles::FILE.as_bytes())?;
+                Ok(roles::FILE.to_owned())
+            }
+            text => text,
         }
     }
 

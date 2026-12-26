@@ -16,7 +16,7 @@ use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error, ErrorCode, data};
 use soulkit_api::{Reason, Refused, Value as _, Version};
 
-use crate::{Ask, Offers, Server, Standing};
+use crate::{Ask, Away, Offers, Server, Standing};
 
 /// Never to be found anywhere outside the shop.
 pub const SECRET: &str = "sesame-sesame";
@@ -365,6 +365,9 @@ pub struct Town {
     pub is_away: Mutex<bool>,
     pub is_operator: Mutex<bool>,
     pub denied: Mutex<BTreeSet<String>>,
+    pub allowed: Mutex<BTreeSet<String>>,
+    /// Others than Mia who are in the game.
+    pub others: Mutex<BTreeMap<u128, Standing>>,
     /// Is denied as soon as a plugin has changed something.
     pub denied_then: Mutex<Option<String>>,
     pub told: Mutex<Vec<Message>>,
@@ -424,24 +427,43 @@ impl Server for Town {
         asks.into_iter().map(one).collect()
     }
 
-    fn standing(&self, _: u128, nodes: &[&str]) -> Option<Standing> {
+    fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing> {
+        if player != 7 {
+            return self.others.lock().unwrap().get(&player).cloned();
+        }
         if *self.is_away.lock().unwrap() {
             return None;
         }
-        let denied = self.denied.lock().unwrap();
-        let denied = nodes.iter().filter(|node| denied.contains(**node));
+        let of = |own: &Mutex<BTreeSet<String>>| {
+            let own = own.lock().unwrap();
+            let nodes = nodes.iter().filter(|node| own.contains(**node));
+            nodes.map(|node| (*node).to_owned()).collect()
+        };
         Some(Standing {
             level: if *self.is_operator.lock().unwrap() {
                 4
             } else {
                 0
             },
-            denied: denied.map(|node| (*node).to_owned()).collect(),
+            allowed: of(&self.allowed),
+            denied: of(&self.denied),
         })
     }
 
-    fn is_operator(&self, _: u128) -> bool {
-        *self.is_operator.lock().unwrap()
+    fn away(&self, _: u128) -> Away {
+        Away {
+            is_operator: *self.is_operator.lock().unwrap(),
+            may_join: true,
+        }
+    }
+
+    fn players(&self) -> Vec<(u128, String)> {
+        let others = self.others.lock().unwrap();
+        let others = others
+            .keys()
+            .map(|&player| (player, format!("Player{player}")));
+        let mia = (!*self.is_away.lock().unwrap()).then(|| (7, "Mia".to_owned()));
+        mia.into_iter().chain(others).collect()
     }
 
     fn player_name(&self, _: u128) -> Option<String> {

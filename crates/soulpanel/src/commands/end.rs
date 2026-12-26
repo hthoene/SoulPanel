@@ -20,15 +20,15 @@ pub const COMMAND: Command = Command::new(&["end"], USE, |given, call| {
     match which.as_deref() {
         Some("all") => {}
         Some(which) => all.retain(|session| {
-            session.number.to_string() == which || session.owner.name.eq_ignore_ascii_case(which)
+            session.number.to_string() == which || session.owner.shown().eq_ignore_ascii_case(which)
         }),
-        None => all.retain(|session| session.owner.who == call.sender()),
+        None => all.retain(|session| session.owner.who == call.sender() && session.owner.guest.is_none()),
     }
     if all.is_empty() {
         return Err(Message::new("session.none").tone(Tone::Error).into());
     }
     for session in &all {
-        call.own().end(Some(session.number), Over::Game);
+        call.own().shared.sessions.end(session.number, Over::Game);
     }
     Ok(Message::new("end.done").arg(all.len()).into())
 })

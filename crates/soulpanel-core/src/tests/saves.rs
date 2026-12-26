@@ -6,34 +6,8 @@ use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
 use super::shop::{SECRET, Way};
-use super::{MIA, Scene, at};
+use super::{MIA, Scene, at, results, save, set};
 use crate::ask::Said;
-
-/// A change of one value that had this version.
-fn set(plugin: &str, path: &str, value: impl Into<Data>, version: &str) -> Data {
-    let mut values = std::collections::BTreeMap::new();
-    let value: Data = value.into();
-    values.insert(
-        path.to_owned(),
-        data!({ "value": value, "version": version }),
-    );
-    data!({ "plugin": plugin, "page": "prices", "set": Data::Fields(values) })
-}
-
-fn save(id: &str, changes: Vec<Data>) -> Data {
-    data!({ "ask": "save", "id": id, "changes": changes })
-}
-
-fn results(answer: &Data) -> Vec<String> {
-    let Data::List(all) = at(answer, "plugins") else {
-        panic!("{answer:?}")
-    };
-    let word = |one: &Data| match at(one, "result") {
-        Data::Text(word) => word.clone(),
-        other => panic!("{other:?}"),
-    };
-    all.iter().map(word).collect()
-}
 
 fn price(scene: &Scene, plugin: &str) -> Data {
     scene.town.shops()[plugin]
@@ -251,19 +225,18 @@ fn out_of_the_game_nothing_is_changed_and_the_reason_is_said() {
 fn a_right_taken_away_counts_at_the_next_save() {
     let scene = Scene::new("save-right", &[("shop", Way::Fine)]);
     scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
-    scene
-        .town
-        .denied
-        .lock()
-        .unwrap()
-        .insert("soulpanel.edit.shop.prices".into());
-    let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
-    let text = at(&answer, "plugins/0/at/0/text");
-    assert_eq!(
-        text,
-        &Data::from("You may not change this: soulpanel.edit.shop.prices is missing.")
-    );
-    assert_eq!(applied(&scene, "shop"), 0);
+    for (denied, text) in [
+        ("soulpanel.edit.shop.prices", "You may only propose this."),
+        (
+            "soulpanel.propose",
+            "You may not change this: soulpanel.edit.shop.prices is missing.",
+        ),
+    ] {
+        scene.town.denied.lock().unwrap().insert(denied.into());
+        let answer = scene.save(&save(denied, vec![set("shop", "price", 20, "1")]));
+        assert_eq!(at(&answer, "plugins/0/at/0/text"), &Data::from(text));
+        assert_eq!(applied(&scene, "shop"), 0);
+    }
 }
 
 /// Answers the question in the game as soon as it is there, after doing something.

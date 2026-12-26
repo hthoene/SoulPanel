@@ -1,6 +1,7 @@
 //! Pages, saves and whole sessions against made-up plugins.
 
 mod pages;
+mod people;
 mod saves;
 mod session;
 mod shop;
@@ -12,6 +13,7 @@ use soulkit::command::Sender;
 use soulkit::config::Current;
 use soulkit::testing::folder;
 use soulkit_api::sdk::calls::Data;
+use soulkit_api::sdk::data;
 
 use crate::disk::Disk;
 use crate::settings::Settings;
@@ -33,6 +35,7 @@ fn owner() -> Owner {
     Owner {
         who: MIA,
         name: "Mia".into(),
+        guest: None,
     }
 }
 
@@ -52,7 +55,7 @@ impl Scene {
         let heard = Arc::clone(&news);
         let way = Box::new(move |one| heard.lock().unwrap().push(one));
         let desk = Desk::new(shared.clone(), 1, owner(), Scope::default(), way);
-        desk.opened(b"key", "Firefox", "en");
+        desk.opened(b"key", "Firefox", "en", &["proposals-1".to_owned()]);
         Self {
             town,
             shared,
@@ -60,6 +63,29 @@ impl Scene {
             news,
             folder: folder.to_owned(),
         }
+    }
+
+    /// Another desk on the same server, whose person sits down now.
+    fn desk_of(&self, owner: Owner) -> Arc<Desk> {
+        let desk = Desk::new(
+            self.shared.clone(),
+            2,
+            owner,
+            Scope::default(),
+            Box::new(|_| {}),
+        );
+        desk.opened(b"other", "Chrome", "en", &["proposals-1".to_owned()]);
+        desk.learn();
+        Arc::new(desk)
+    }
+
+    /// Lets Mia be no operator, and have these rights.
+    fn only(&self, rights: &[&str], roles: &str) {
+        *self.town.is_operator.lock().unwrap() = false;
+        let rights = rights.iter().chain(&["soulpanel.use"]);
+        *self.town.allowed.lock().unwrap() = rights.map(|&node| node.to_owned()).collect();
+        std::fs::write(self.folder.join("roles.toml"), roles).unwrap();
+        self.shared.read_roles().unwrap();
     }
 
     fn ask(&self, question: &Data) -> Data {
@@ -98,4 +124,30 @@ fn at<'a>(from: &'a Data, path: &str) -> &'a Data {
             .unwrap_or(&Data::Null),
         other => other.field(step).unwrap_or(&Data::Null),
     })
+}
+
+/// A change of one value that had this version.
+fn set(plugin: &str, path: &str, value: impl Into<Data>, version: &str) -> Data {
+    let mut values = std::collections::BTreeMap::new();
+    let value: Data = value.into();
+    values.insert(
+        path.to_owned(),
+        data!({ "value": value, "version": version }),
+    );
+    data!({ "plugin": plugin, "page": "prices", "set": Data::Fields(values) })
+}
+
+fn save(id: &str, changes: Vec<Data>) -> Data {
+    data!({ "ask": "save", "id": id, "changes": changes })
+}
+
+fn results(answer: &Data) -> Vec<String> {
+    let Data::List(all) = at(answer, "plugins") else {
+        panic!("{answer:?}")
+    };
+    let word = |one: &Data| match at(one, "result") {
+        Data::Text(word) => word.clone(),
+        other => panic!("{other:?}"),
+    };
+    all.iter().map(word).collect()
 }

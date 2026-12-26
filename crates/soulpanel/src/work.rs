@@ -1,13 +1,13 @@
 //! The thread of a session. Everything that happens to it comes as an [`Event`], one after the other;
 //! it never waits for a plugin, a person or the network to connect.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender as Way, channel};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulkit_api::sdk::calls::Data;
 use soulkit_server::sdk::{info, warn};
-use soulpanel_core::{Browser, Desk, Do, Over, Session, Ticket};
+use soulpanel_core::{Desk, Do, Over, Session, Ticket};
 use soulpanel_link::{Address, Closed, Heard, Link, pause};
 use soulpanel_wire::door::Typed;
 
@@ -25,6 +25,8 @@ pub enum Event {
     Answered(Ticket, Data),
     /// The browser is to be told something.
     News(Data),
+    /// Whether a browser waits here with this code.
+    Shows(String, Way<bool>),
     /// Somebody has typed a code.
     Typed(String, Way<Typed>),
     /// Rights of its person are different.
@@ -37,23 +39,8 @@ pub enum Event {
     Changed(String, Data),
     /// It is to end.
     End(Over),
-}
-
-/// What others see of a session.
-#[derive(Debug, Default)]
-pub struct Seen(Mutex<Option<Browser>>);
-
-impl Seen {
-    pub fn browser(&self) -> Option<Browser> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    fn set(&self, browser: Option<Browser>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = browser;
-    }
+    /// The plugin stops. It goes on afterwards, if it can.
+    Stops,
 }
 
 /// Everything a session works with.
@@ -64,7 +51,6 @@ pub struct Work {
     pub events: Receiver<Event>,
     /// The way into `events`.
     pub way: Way<Event>,
-    pub seen: Arc<Seen>,
     /// Hears once whether the service has taken it.
     pub ready: Option<Way<Result<(), String>>>,
     pub line: Line,
@@ -86,7 +72,10 @@ impl Work {
     pub fn run(mut self) {
         self.connect();
         while !self.wait() {}
-        self.seen.set(None);
+        self.state
+            .shared
+            .sessions
+            .leave(self.session.desk().number());
         self.say_goodbye();
     }
 
@@ -114,7 +103,12 @@ impl Work {
         if !is_over && self.line.next.is_some_and(|next| next <= now) {
             self.connect();
         }
-        self.seen.set(self.session.browser());
+        if !is_over {
+            let browser = self.session.browser();
+            let sessions = &self.state.shared.sessions;
+            sessions.sees(self.session.desk().number(), browser);
+            self.session.keep();
+        }
         is_over
     }
 
@@ -130,16 +124,17 @@ impl Work {
                 all
             }
             Event::News(news) => self.session.tell(&news, now),
+            Event::Shows(code, reply) => {
+                let _ = reply.send(self.session.shows(&code));
+                Vec::new()
+            }
             Event::Typed(code, reply) => {
                 let (typed, all) = self.session.typed(&code, now);
                 let _ = reply.send(typed);
                 all
             }
             Event::Rights => self.session.rights_changed(now),
-            Event::Person(is_here) => {
-                self.session.person_is_here(is_here, now);
-                Vec::new()
-            }
+            Event::Person(is_here) => self.session.person_is_here(is_here, now),
             Event::Plugins => {
                 self.session.desk().plugins_changed();
                 Vec::new()
@@ -150,6 +145,7 @@ impl Work {
                 Vec::new()
             }
             Event::End(over) => self.session.end(over),
+            Event::Stops => self.session.stops(),
         }
     }
 
@@ -229,7 +225,7 @@ impl Work {
     }
 
     /// Whether the session is over.
-    fn carry_out(&self, all: Vec<Do>) -> bool {
+    fn carry_out(&mut self, all: Vec<Do>) -> bool {
         let mut is_over = false;
         for one in all {
             match one {
@@ -251,6 +247,10 @@ impl Work {
                 }
                 Do::Look => self.beside(|desk, _| desk.refresh()),
                 Do::End(_) => is_over = true,
+                Do::Rest => {
+                    is_over = true;
+                    self.line.link = None;
+                }
             }
         }
         is_over
@@ -283,7 +283,6 @@ impl Work {
             let left = until.saturating_duration_since(Instant::now());
             match self.events.recv_timeout(left) {
                 Ok(Event::Heard(number, Heard::Closed(_))) if number == self.line.number => return,
-                Ok(Event::Typed(_, reply)) => drop(reply),
                 Ok(_) => {}
                 Err(_) => return,
             }

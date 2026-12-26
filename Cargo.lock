@@ -1039,6 +1039,7 @@ dependencies = [
  "soulkit",
  "soulkit-api",
  "soulpanel-wire",
+ "toml",
 ]
 
 [[package]]

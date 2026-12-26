@@ -22,7 +22,7 @@ pub const COMMAND: Command = Command::new(&["status"], "soulpanel.reload", |_, c
         Message::new("status.plugins").arg(Message::listed(names))
     };
     let version = Message::new("status.version").arg(env!("CARGO_PKG_VERSION"));
-    let sessions = Message::new("status.sessions").arg(state.sessions().len());
+    let sessions = Message::new("status.sessions").arg(state.shared.sessions.list().len());
     Ok(vec![first, version, plugins, sessions].into())
 })
 .within(&SOULPANEL)
