@@ -1,5 +1,5 @@
 import { ArrowIcon } from '../parts/icons.tsx';
-import { outsideOf, Unopened } from '../parts/prose.tsx';
+import { outsideOf, whyUnopened } from '../parts/prose.tsx';
 import { usePart } from '../panel.ts';
 import type { Place } from '../protocol.ts';
 import { given, map, text } from '../read/parts.ts';
@@ -34,11 +34,11 @@ export function LinkView({ block: { id, title, help, raw }, place }: BlockProps)
     if (outside === undefined) {
       if (!/^https?:/i.test(address)) return null;
       return (
-        <p id={id}>
-          {title && <>{title}: </>}
+        <div id={id} className="sp-unopened">
+          {title && <strong>{title}</strong>}
           <span className="sp-address">{exactly(address)}</span>
-          <Unopened address={address} />
-        </p>
+          <span className="sp-help">{whyUnopened(address)}</span>
+        </div>
       );
     }
     return (
