@@ -172,7 +172,7 @@ Every length is checked before anything is reserved. A session holds at most one
 | Mistakes | 60 an hour from one address: a wrong or missing first message, a room that does not exist, being sent away by a game server, reading or sending too slowly. Then it is let in again step by step |
 | Connections | 5,000; 128 from one address |
 
-One address is an address of IPv4 or a /64 of IPv6. Hosting companies whose servers share one can be given more.
+One address is an address of IPv4 or a /64 of IPv6. All addresses of a /48 of IPv6 together get four times the rooms, new rooms, amount and connections of one. Hosting companies whose servers share one can be given more.
 
 ## 7. How it grows
 

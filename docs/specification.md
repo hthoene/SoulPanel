@@ -748,7 +748,7 @@ Some want more than blocks: a quest editor, a drawing board. **Three ways, weigh
 
 ### 14.1 Proposals
 
-Who has `propose` but not `edit` saves a proposal, with a sentence why. Those who could make the change themselves and have `approve` see it on the page *Proposals* and at their next join. They see the old, proposed **and present** values. Yes for all or for single fields; the approver's own rights are checked for each value. If a value has changed since, it is a conflict to decide. A proposal is kept 30 days, at most 100. One's own cannot be approved (`proposals.own`), nor that of one's inviter by a guest. Secrets cannot be proposed, since a proposal is a file. What becomes of it is told to whoever has proposed it, and stands in the log. Theme: ChangeProposal.
+Who has `propose` but not `edit` saves a proposal, with a sentence why. Those who could make the change themselves and have `approve` see it on the page *Proposals* and at their next join. They see the old, proposed **and present** values. Yes for all or for single fields; the approver's own rights are checked for each value. If a value has changed since, it is a conflict to decide. A proposal is kept 30 days, at most 100, and 20 of one person: those of guests count for whoever has invited them. One's own cannot be approved (`proposals.own`), nor that of one's inviter by a guest. Secrets cannot be proposed, since a proposal is a file. What becomes of it is told to whoever has proposed it, and stands in the log. Theme: ChangeProposal.
 
 ### 14.2 Log
 
@@ -770,15 +770,15 @@ A room is opened only by a game server; a browser can only join one. The default
 
 | | Default |
 |---|---|
-| Rooms opened from one address | 50 at a time, 300 an hour; more for listed addresses |
+| Rooms opened from one address | 50 at a time, 300 an hour; four times that from a /48 of IPv6; more for listed addresses |
 | Rooms altogether | 500 |
 | Browsers connected to a room | 8. The game server decides who of them waits (3) and who is in (1): the service cannot tell |
 | Life of a room | without a browser 15 minutes, at most 24 hours. The game server opens it again for an invitation: the service cannot tell that either |
 | Silence | 90 seconds, then the connection ends |
 | Message, speed | 256 kB; 256 kB a second for a room after 4 MB at once, 8 MB a second for all |
-| Amount | 100 MB for a room, 5 GB a day for an address, 50 GB a day for all |
+| Amount | 100 MB for a room, 5 GB a day for an address, 20 GB for a /48 of IPv6, 50 GB a day for all |
 
-An address is one of IPv4 or a /64 of IPv6. Behind a proxy the service takes the visitor's address from a header, only from proxies it was told to trust. A server that calls itself a game server cannot be told from a real one without accounts; the limits make the service useless as a general tunnel. **More than 100 MB of files in one session** therefore need a new room or a service of one's own.
+An address is one of IPv4 or a /64 of IPv6. A /48 of IPv6 can be all of one customer, so it is limited on top. Behind a proxy the service takes the visitor's address from a header, only from proxies it was told to trust. A server that calls itself a game server cannot be told from a real one without accounts; the limits make the service useless as a general tunnel. **More than 100 MB of files in one session** therefore need a new room or a service of one's own.
 
 ### 15.3 Hosting it oneself
 
@@ -832,7 +832,7 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 | `plugins.off` • | `[]` | plugins whose pages are not offered |
 | `guests.enabled`, `.most`, `.valid-days`, `.wait-hours` • | `true`, 20, 7, 24 | guests do not count for `sessions.most` |
 | `guests.standing` | `false` | P3 |
-| `proposals.most`, `.keep-days`, `.own` • | 100, 30, `false` | 20 of one person at most |
+| `proposals.most`, `.keep-days`, `.own` • | 100, 30, `false` | 20 of one person at most, with those of their guests |
 | `files.enabled`, `.most-mb`, `.per-day-mb` • | `true`, 32, 500 | one file, and all of everybody in 24 hours, in both directions |
 | `limits.saves-a-minute` • | 30 | for each session |
 | `log.days`, `.size-mb` • | 90, 50 | |
