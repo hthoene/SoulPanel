@@ -5,9 +5,11 @@ import { LockIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
 import { same } from '../values.ts';
-import { kindOf, show } from './register.ts';
+import { kindOf, show, showOwn } from './register.ts';
 import { anchorOf, controlOf, useField, type Where } from './use-field.ts';
 import { later, t } from '../text.ts';
+import { text } from '../read/parts.ts';
+import { startOf } from './part.tsx';
 
 type Props = Where & {
   readonly field: Field;
@@ -39,6 +41,10 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const isPower = field.mark === 'power';
   const isBarred = fixed === true || field.missing !== undefined || field.mark === 'locked';
   const locked = isBarred || Control === undefined;
+  const isWide = typeof kind?.wide === 'function' ? kind.wide(field) : kind?.wide;
+  const aboveTitle = text(field.raw, 'above-title');
+  const inherits = now?.above !== undefined || aboveTitle !== undefined;
+  const isInherited = inherits && value === null;
   const notes = [
     !bare && <code key="path">{field.path}</code>,
     field.default !== undefined && !entry && now && !same(now.value, field.default) && (
@@ -77,7 +83,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       className="sp-field"
       id={`${id}-row`}
       data-changed={entry ? '' : undefined}
-      data-wide={kind?.wide && !locked ? '' : undefined}
+      data-wide={isWide && !locked && !isInherited ? '' : undefined}
       data-kind={field.kind}
     >
       <SettingRow
@@ -111,8 +117,35 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       >
         {locked ? (
           <Locked>
-            {kind?.secret ? (now?.isSet ? t('Is set') : t('Not set')) : show(field, value, names)}
+            {kind?.secret
+              ? now?.isSet
+                ? t('Is set')
+                : t('Not set')
+              : showOwn(field, value, now, names)}
           </Locked>
+        ) : isInherited ? (
+          <Inherited
+            id={id}
+            title={field.title}
+            words={now?.above === undefined ? undefined : show(field, now.above, names)}
+            from={aboveTitle}
+            set={() => set(now?.above ?? field.default ?? startOf(field))}
+          />
+        ) : inherits ? (
+          <Own field={field} clear={() => set(null)}>
+            {(props) => (
+              <Control
+                {...props}
+                field={field}
+                place={where.place}
+                value={value}
+                now={now}
+                names={names}
+                set={set}
+                id={id}
+              />
+            )}
+          </Own>
         ) : (
           <Control
             field={field}
@@ -136,6 +169,68 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     </div>
   );
 });
+
+type Described = {
+  readonly 'aria-describedby'?: string | undefined;
+  readonly 'aria-invalid'?: boolean | undefined;
+};
+
+/** A value that comes from above, until somebody sets one here. */
+function Inherited({
+  id,
+  title,
+  words,
+  from,
+  set,
+  ...props
+}: Described & {
+  readonly id: string;
+  readonly title: string;
+  readonly words: string | undefined;
+  readonly from: string | undefined;
+  readonly set: () => void;
+}) {
+  return (
+    <div className="sp-inherited">
+      <span>
+        {words !== undefined && <strong>{words}</strong>}{' '}
+        <span>{from === undefined ? t('from above') : t('from {source}', { source: from })}</span>
+      </span>
+      <Button
+        id={id}
+        aria-describedby={props['aria-describedby']}
+        aria-label={t('Set {title} here', { title })}
+        onClick={() => {
+          set();
+          setTimeout(() => controlOf(id)?.focus());
+        }}
+      >
+        {t('Set here')}
+      </Button>
+    </div>
+  );
+}
+
+/** A value of its own, where there is one above it as well. */
+function Own({
+  field,
+  clear,
+  children,
+  ...props
+}: Described & {
+  readonly field: Field;
+  readonly clear: () => void;
+  readonly children: (props: Described) => ReactNode;
+}) {
+  return (
+    <div className="sp-number">
+      {children(props)}
+      <TextButton label={t('Take {title} from above', { title: field.title })} onClick={clear}>
+        {t('Take from above')}
+      </TextButton>
+    </div>
+  );
+}
 
 /** A value that cannot be changed here. */
 function Locked({ children }: { readonly children: ReactNode }) {
@@ -181,7 +276,7 @@ export function Conflict({
           <dd>
             {theirs?.isSet !== undefined && kindOf(draft.field)?.secret
               ? t('Another one')
-              : (theirWords ?? show(draft.field, theirs?.value, theirs?.names))}
+              : (theirWords ?? showOwn(draft.field, theirs?.value, theirs, theirs?.names))}
           </dd>
           <Button onClick={() => decide(take)}>{t('Take theirs')}</Button>
         </div>

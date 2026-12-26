@@ -14,7 +14,7 @@ import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Place, Start } from '../protocol.ts';
 import { addressOf, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
-import { PageScreen } from './page.tsx';
+import { PageScreen } from './page-late.ts';
 import { SaveBar } from './save-bar.tsx';
 import { Search } from './search.tsx';
 import { StartScreen } from './start.tsx';

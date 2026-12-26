@@ -4,7 +4,7 @@ import { arranged, type ByHand, changesFor, placeWords } from './by-hand.ts';
 import { type Connection, NoAnswer } from './connection.ts';
 import { type Draft, type Drafts, orderOf, readDrafts, writeDrafts } from './drafts.ts';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
-import { kindOf, mistake, show } from './fields/register.ts';
+import { kindOf, mistake, showOwn } from './fields/register.ts';
 import { moves, undoMove } from './order.ts';
 import {
   type Condition,
@@ -649,8 +649,8 @@ export class Panel {
       key,
       draft,
       title: field.title,
-      was: kind?.secret ? (now?.isSet ? t('set') : t('not set')) : show(field, was, names),
-      now: show(field, value, names),
+      was: kind?.secret ? (now?.isSet ? t('set') : t('not set')) : showOwn(field, was, now, names),
+      now: showOwn(field, value, now, names),
       undo: () => (draft.move ? this.#undoMove(key) : this.undo(key)),
       ...this.#issue(draft, now),
     };

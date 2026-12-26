@@ -34,8 +34,10 @@ export type Stamped = {
   readonly version: string;
   /** What is in force until then. */
   readonly until?: Value;
-  /** For a secret, whose value is never sent. */
+  /** For a secret, whose value is never sent. If there is one, `value` is `true`. */
   readonly isSet?: boolean;
+  /** What counts while there is no value of its own, such as that of a group above. */
+  readonly above?: Value;
   readonly names?: Names;
   /** Who changed it last, if that is known. */
   readonly by?: { readonly name: string; readonly how: string; readonly at?: number };
@@ -49,6 +51,8 @@ export type Option = {
   readonly value: string;
   readonly label: string;
   readonly help?: string;
+  /** Of a block: what else can be chosen about it. */
+  readonly properties?: Readonly<Record<string, readonly string[]>>;
 };
 
 /** A comparison with other fields of the page. */

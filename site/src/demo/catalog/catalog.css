@@ -1,0 +1,76 @@
+/* The page with all building blocks. */
+
+.catalog {
+  display: grid;
+  gap: var(--s2g-space-6);
+  max-inline-size: 90rem;
+  margin-inline: auto;
+  padding: var(--s2g-space-5) var(--s2g-space-4);
+
+  & h1,
+  & h2,
+  & h3 {
+    margin: 0;
+    font-weight: var(--s2g-weight-semibold);
+  }
+
+  & h1 {
+    font-size: var(--s2g-font-size-lg);
+  }
+
+  & > nav {
+    display: grid;
+    gap: var(--s2g-space-3);
+    align-content: start;
+  }
+
+  & > nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & > main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2g-space-5);
+    align-content: start;
+    max-inline-size: 52rem;
+  }
+
+  & header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-block-end: var(--s2g-space-2);
+  }
+
+  & h3 {
+    color: var(--s2g-text-secondary);
+    font-size: var(--s2g-font-size-md);
+  }
+}
+
+.catalog-set {
+  display: grid;
+  gap: var(--s2g-space-2);
+}
+
+@media (width >= 60rem) {
+  .catalog {
+    grid-template-columns: 15rem minmax(0, 1fr);
+
+    & > nav {
+      position: sticky;
+      inset-block-start: 0;
+      max-block-size: 100dvh;
+      overflow: auto;
+    }
+
+    & > nav ul {
+      display: grid;
+    }
+  }
+}

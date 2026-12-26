@@ -1,4 +1,5 @@
 import { type ComponentType, createElement, lazy, useState } from 'react';
+import { dress, fetched } from '../fetched.ts';
 import type { Where } from '../fields/use-field.ts';
 import type { Block, Item, Verb } from '../protocol.ts';
 import type { ReadItems } from '../read/page.ts';
@@ -26,11 +27,11 @@ export function heavy<B extends Block>(
 ): Pick<BlockKind<B>, 'Draw' | 'load'> {
   let ready: ComponentType<BlockProps<B>> | undefined;
   const load = async () => {
-    const file = await fetch();
+    const [file] = await Promise.all([fetch(), dress('more')]);
     ready = file.default;
     return file;
   };
-  const Late = lazy(load);
+  const Late = lazy(() => fetched(load));
   // A `lazy` component waits once even if its file is here, and React then shows it 300 ms later.
   const Draw = (props: BlockProps<B>) => {
     const [View] = useState<ComponentType<BlockProps<B>>>(() => ready ?? Late);

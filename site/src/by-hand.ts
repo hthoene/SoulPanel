@@ -1,5 +1,5 @@
 import type { Draft, Drafts } from './drafts.ts';
-import type { NumberField } from './fields/number.tsx';
+import type { NumberField } from './fields/number.ts';
 import { show } from './fields/register.ts';
 import { placeOf } from './order.ts';
 import { movedOf, numbersFor } from './places.ts';
