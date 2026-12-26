@@ -17,6 +17,8 @@ const out = new URL(`${folder}/`, import.meta.url).pathname;
 const entry = demo ? 'src/demo/main.tsx' : 'src/main.ts';
 /** All building blocks with their states, a page of its own in the demo. */
 const CATALOG = 'src/demo/catalog/main.tsx';
+/** The page about privacy has no code, only its styles. */
+const PRIVACY = 'src/style/privacy.css';
 const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'));
 
 // Goal G7 of the specification: what is loaded until the start page, and the part of it that goal G1
@@ -70,6 +72,12 @@ const page = {
         .replace('%parts%', parts.join('\n    '));
       await writeFile(join(out, 'index.html'), html);
 
+      const [privacy] = entries.find(([, { entryPoint }]) => entryPoint === PRIVACY);
+      const text = (await readFile('src/privacy.html', 'utf8'))
+        .replace('%mode%', name(mode))
+        .replace('%style%', name(privacy));
+      await writeFile(join(out, 'privacy.html'), text);
+
       if (demo) {
         const [catalog] = entries.find(([, { entryPoint }]) => entryPoint === CATALOG);
         const { cssBundle: own } = metafile.outputs[catalog];
@@ -110,6 +118,8 @@ const once = {
     };
     await collect(join(root, 'src/style/door.css'));
     await collect(join(root, 'src/style/site.css'));
+    // A page of its own, where nothing is there yet.
+    there.add(join(root, PRIVACY));
     build.onResolve({ filter: /\.css$/ }, ({ kind, path, importer }) => {
       if (kind !== 'import-rule' || there.has(importer)) return undefined;
       const file = path.startsWith('.')
@@ -180,6 +190,7 @@ const options = {
   entryPoints: {
     main: entry,
     mode: 'src/mode.ts',
+    privacy: PRIVACY,
     ...(demo && { catalog: CATALOG }),
     ...(!demo && { inside: 'src/style/site.css', more: 'src/style/more.css' }),
   },

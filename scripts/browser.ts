@@ -59,7 +59,7 @@ async function playwright(name: string): Promise<Browser> {
     // A service that is restarting is not there for a moment, as it should be; then the proxy has a
     // page of its own. The rest is advice Firefox and WebKit give.
     const isKnown =
-      /websocket|failed to load|connection|networkerror|quirks mode|microtasks|cross-origin isolated/i;
+      /websocket|failed to load|loading failed|connection|networkerror|quirks mode|microtasks|cross-origin isolated/i;
     if (!isKnown.test(text) || /content.security/i.test(text)) complaints.push(text);
   };
   return {

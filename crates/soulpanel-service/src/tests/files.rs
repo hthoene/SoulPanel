@@ -68,6 +68,19 @@ async fn files_are_packed_and_kept() {
     assert!(head.starts_with("HTTP/1.1 304") && body.is_empty());
 }
 
+#[test]
+fn the_page_about_privacy_names_the_operator_as_plain_text() {
+    let page = |operator: &str| {
+        let mut site = Site::default();
+        let text = "<p>%operator%</p>".into();
+        site.add("1/privacy.html", text).unwrap();
+        site.introduce(operator).unwrap();
+        String::from_utf8(site.get("1/privacy.html").unwrap().plain.to_vec()).unwrap()
+    };
+    assert_eq!(page("A & <b>\n1 Road"), "<p>A &amp; &lt;b&gt;\n1 Road</p>");
+    assert!(page(" ").contains("not written down yet"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_version_that_is_switched_off_says_so() {
     let service = service(|_| ());

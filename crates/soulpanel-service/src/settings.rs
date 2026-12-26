@@ -40,6 +40,8 @@ macro_rules! numbers {
             pub orders: Option<PathBuf>,
             /// A folder with another website than the one in the program.
             pub site: Option<PathBuf>,
+            /// Who runs the service, for the page about privacy.
+            pub operator: String,
             /// Whether messages about limits name addresses.
             pub log_addresses: bool,
         }
@@ -59,6 +61,7 @@ macro_rules! numbers {
                     more_for: Vec::new(),
                     orders: None,
                     site: None,
+                    operator: String::new(),
                     log_addresses: false,
                 }
             }
@@ -132,6 +135,11 @@ pub const OTHERS: &[(&str, &str, &str)] = &[
         "SITE",
         "the one in the program",
         "A folder with another website, with one folder for each main version.",
+    ),
+    (
+        "OPERATOR",
+        "nobody",
+        "Who runs the service, for the page `privacy.html`: name, address, a way to reach them, and which company the machine stands at. Lines are kept.",
     ),
     (
         "LOG_ADDRESSES",
@@ -238,6 +246,7 @@ impl Settings {
             }
             "ORDERS" => self.orders = path(),
             "SITE" => self.site = path(),
+            "OPERATOR" => value.clone_into(&mut self.operator),
             "LOG_ADDRESSES" => {
                 self.log_addresses = value.parse().map_err(|_| "true or false")?;
             }
@@ -286,7 +295,7 @@ mod tests {
         for (name, ..) in OTHERS {
             let set = Settings::default().set(name, "?/?");
             assert!(
-                set.is_err() || matches!(*name, "ORDERS" | "SITE"),
+                set.is_err() || matches!(*name, "ORDERS" | "SITE" | "OPERATOR"),
                 "{name}: {set:?}"
             );
         }

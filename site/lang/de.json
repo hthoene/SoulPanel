@@ -860,5 +860,6 @@
   "With what you have typed, not saved yet. Saved: {value}": "Mit deiner Eingabe, noch nicht gespeichert. Gespeichert: {value}",
   "Is worked out of other values": "Wird aus anderen Werten berechnet",
   "“{title}” is only sent to be saved.": "„{title}“ wird nur zum Speichern gesendet.",
-  "Your server did not say what follows from it.": "Dein Server hat nicht gesagt, was daraus folgt."
+  "Your server did not say what follows from it.": "Dein Server hat nicht gesagt, was daraus folgt.",
+  "Privacy": "Datenschutz"
 }

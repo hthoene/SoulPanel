@@ -1,5 +1,5 @@
-# SoulPanel's service with a certificate, for one's own domain: fill in DOMAIN, then
-# `docker compose up -d` in this folder. docs/hosting.md says more.
+# SoulPanel's service with a certificate, for one's own domain: fill in DOMAIN and SOULPANEL_OPERATOR,
+# then `docker compose up -d` in this folder. docs/hosting.md says more.
 services:
   soulpanel:
     image: ghcr.io/hthoene/soulpanel:1
@@ -11,6 +11,12 @@ services:
     environment:
       # The network below: only Caddy is in it.
       SOULPANEL_TRUSTED_PROXIES: 172.30.80.0/24
+      # Stands on the page about privacy, line by line.
+      SOULPANEL_OPERATOR: |
+        Your name
+        Your address
+        mail@example.org
+        The machine stands at: name of the company
       # SOULPANEL_ORDERS: /orders/orders.txt
     # volumes: ["./orders:/orders:ro"]
     networks: [panel]

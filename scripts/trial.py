@@ -5,7 +5,8 @@ Two plugins have pages: `examples/shop`, and a copy of it with the id `zoo`.
 usage: trial.py
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
-CHROMIUM names the browser if none is in the path. By starting the server you accept Minecraft's EULA
+CHROMIUM names the browser if none is in the path; BROWSER=firefox or webkit takes one of Playwright,
+whose package playwright-core PLAYWRIGHT names. By starting the server you accept Minecraft's EULA
 (https://aka.ms/MinecraftEULA).
 """
 
@@ -151,7 +152,8 @@ class Browser(Program):
 
     def __init__(self, kind=None):
         chromium = os.environ.get("CHROMIUM") or shutil.which("chromium") or shutil.which("google-chrome")
-        super().__init__("node", ROOT / "scripts/browser.ts", kind or chromium or sys.exit("no Chromium"))
+        kind = kind or os.environ.get("BROWSER") or chromium or sys.exit("no Chromium")
+        super().__init__("node", ROOT / "scripts/browser.ts", kind)
         self.complaints = []
         if not self.wait_for(lambda line: "ready" in line):
             sys.exit(f"no browser: {self.lines}")
@@ -213,6 +215,14 @@ class Browser(Program):
         shown = f"document.querySelector({json.dumps(row)})?.querySelector('input, textarea')?.value"
         self.order(until=f"{shown} === {json.dumps(value)}")
         return True
+
+    def chooses(self, *names):
+        """Selects these rows of the table that is open."""
+        self.press("Select")
+        for name in names:
+            box = f"document.querySelector('input[aria-label=\"Select {name}\"]')"
+            self.order(until=f"!!{box}")
+            self.order(see=f"{box}.click()")
 
     def save(self):
         self.press("Review and save")
@@ -348,11 +358,7 @@ class Trial:
         self.check("an object is changed", browser.saves("shop"))
         browser.go("shop", "animals")
         self.check("the row is as it is now", browser.shows("205"))
-        browser.press("Select")
-        for name in ("leo", "max"):
-            box = f"document.querySelector('input[aria-label=\"Select {name}\"]')"
-            browser.order(until=f"!!{box}")
-            browser.order(see=f"{box}.click()")
+        browser.chooses("leo", "max")
         browser.press("Feed")
         self.check("the page says which are fed", browser.shows("leo and max", "document.querySelector('dialog[open]')"))
         browser.press("Feed")

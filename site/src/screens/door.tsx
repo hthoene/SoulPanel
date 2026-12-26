@@ -18,6 +18,11 @@ export function Door({
         <Logo /> SoulPanel
       </p>
       {children}
+      <p className="sp-help">
+        <a href="./privacy.html" target="_blank" rel="noopener">
+          {t('Privacy')}
+        </a>
+      </p>
     </main>
   );
 }
