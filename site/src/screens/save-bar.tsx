@@ -217,6 +217,8 @@ function Summary({
   const online = usePart((state) => state.online);
   const isBusy = usePart((state) => state.saving !== undefined);
   const [tried, setTried] = useState(false);
+  // Else Enter would undo the first change, whose button comes first.
+  useEffect(focusNext, []);
   const open = entries.filter(({ issue }) => issue === 'conflict' || issue === 'mistake');
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone');
   const ready = entries.length - stuck.length;
