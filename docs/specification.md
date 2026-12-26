@@ -324,7 +324,7 @@ An operator types `/soulpanel`, clicks, types the code, and changes what they li
 | It is passed on or read by others (stream, screenshot, log, chat) before it was used | the stranger's browser gets a code nobody types. After three wrong codes, or a "no", the link is void |
 | Somebody is faster than its owner | up to three browsers may wait at a link, each with a code of its own. The owner types the one on their own screen; the others are sent away and the game says that there were some |
 | Somebody tricks a person into typing a code ("type this in chat") | **this works** if the person has just made a link or invitation and hands both over. The game answers a code with the browser and the scope, and a button to end it |
-| It is found later (browser history) | the secret was removed from the address, the link is used up |
+| It is found later (browser history) | the site removes the secret from the address and never sends it on, but a browser may have noted the address before (Firefox does, in its history). It is worth nothing there: a link works once and for a few minutes |
 | A code is guessed | six digits, three attempts for a link; and only the person who made the link can type |
 
 ### 7.2 A session

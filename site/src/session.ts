@@ -31,7 +31,7 @@ import {
   readValues,
   readWork,
 } from './read/answers.ts';
-import { at, flag, given, isFields, map, text } from './read/parts.ts';
+import { at, flag, given, isFields, isList, map, text } from './read/parts.ts';
 import { forgetBrowser } from './wire/browser-key.ts';
 import type { Bytes } from './wire/bytes.ts';
 import { type Cbor, decode, encode } from './wire/cbor.ts';
@@ -56,6 +56,9 @@ const REASONS: Readonly<Record<string, string>> = {
   limit: later('That was too much at once. Try again in a few seconds.'),
 };
 const LOST = later('There is no connection to your server.');
+const UNCERTAIN = later('It is not certain whether this was saved. Look at the values again.');
+/** So long a server has to say that a session is over. */
+const END_MS = 3000;
 
 /** What this site can do. Whoever talks to it leaves out what is not named here. */
 export const CAN = [
@@ -100,6 +103,9 @@ export class Session implements Connection {
   #isOpen = false;
   #number = 0;
   #store: KeptStore | undefined;
+  /** Nothing is kept any more. */
+  #isForgotten = false;
+  isUnanswered = false;
   /** Descriptions that were read already, by plugin and page. */
   readonly #pages = new Map<string, { readonly hash: Cbor; readonly page: Page }>();
 
@@ -187,6 +193,7 @@ export class Session implements Connection {
 
   #finish(reason: (Phase & { phase: 'ended' })['reason']): void {
     if (this.phase.phase === 'ended') return;
+    this.isUnanswered = this.#steps.size > 0;
     this.#lose();
     this.#setup.over?.();
     this.#enter({ phase: 'ended', reason });
@@ -320,8 +327,10 @@ export class Session implements Connection {
   async start(): Promise<Start> {
     const answer = await this.#ask({ ask: 'start' });
     const secret = at(answer, 'keep');
-    if (!this.#store && secret instanceof Uint8Array) {
-      this.#store = await KeptStore.open(secret.slice());
+    if (!this.#store && !this.#isForgotten && secret instanceof Uint8Array) {
+      const store = await KeptStore.open(secret.slice());
+      if (this.#mustForget()) store.close();
+      else this.#store = store;
     }
     return readStart(answer);
   }
@@ -441,7 +450,12 @@ export class Session implements Connection {
       tell,
       later('It did not reach your server. Nothing was changed. Save again.'),
       later('The session ended before your server said whether this was saved.'),
-    ).then(readSaved);
+    ).then((answer) => {
+      if (isList(at(answer, 'plugins')) || at(answer, 'proposal') !== undefined) {
+        return readSaved(answer);
+      }
+      throw new NoAnswer(t(UNCERTAIN));
+    });
   }
 
   async press(
@@ -462,6 +476,7 @@ export class Session implements Connection {
       later('The session ended before your server said whether this was done.'),
     );
     const done = readDone(answer);
+    if (!done) throw new NoAnswer(t(UNCERTAIN));
     if (done.kind !== 'done') return done;
     const { readItems } = await import('./read/page.ts');
     return { ...done, items: readItems(map(answer, 'done') ?? {}) };
@@ -514,6 +529,7 @@ export class Session implements Connection {
 
   /** Asked anew after waiting, which the types cannot know. */
   readonly #hears = (): boolean => this.#isOpen;
+  readonly #mustForget = (): boolean => this.#isForgotten;
 
   async #untilOpen(over: string): Promise<void> {
     if (this.phase.phase !== 'ended' && !this.#isOpen) {
@@ -526,14 +542,21 @@ export class Session implements Connection {
   }
 
   end(): void {
-    this.#say({ ask: 'end' });
+    const leave = () => {
+      this.#client?.close();
+      this.#finish('unconfirmed');
+    };
     // The game server answers with the end. Without a connection it cannot, and nobody waits.
-    if (this.#isOpen) return;
-    this.#client?.close();
-    this.#finish('here');
+    if (!this.#isOpen) {
+      leave();
+      return;
+    }
+    this.#say({ ask: 'end' });
+    setTimeout(leave, END_MS);
   }
 
   async forget(): Promise<void> {
+    this.#isForgotten = true;
     this.end();
     this.#store?.close();
     this.#store = undefined;

@@ -22,3 +22,4 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change. The page “Settings as a file” does both.
 - Whoever decides about a proposal is told the names of the people in it, and rows with people bring their names.
 - Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.
+- The website stands up to hostile plugins, players and servers: a value that cannot be drawn stops one block and not the page, whoever decides about a change sees all of the value, addresses are shown as they are, and nothing is called done, saved or ended that the server has not said.

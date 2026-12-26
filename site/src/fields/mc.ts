@@ -38,6 +38,9 @@ const nameOf = (word: string): string | undefined => {
   return COLORS.find(([name]) => name === plain)?.[1];
 };
 
+/** A longer text stays as it is written: no player reads it, and each piece is an element. */
+const MOST = 10_000;
+
 /** Tags that change nothing about how the text looks here. */
 const SILENT = new Set(['click', 'hover', 'insertion', 'insert', 'font', 'shadow', 'reset']);
 
@@ -59,14 +62,14 @@ function tag(word: string, rest: string): Look | '\n' | null {
 
 function miniMessage(text: string): Run[] {
   const runs: Run[] = [];
+  /** With the look of all around them. */
   let open: { readonly word: string; readonly look: Look }[] = [];
   const say = (piece: string) => {
     if (!piece) return;
-    const look = open.reduce<Look>((all, one) => ({ ...all, ...one.look }), {});
-    runs.push({ text: piece.replaceAll('\\<', '<'), look });
+    runs.push({ text: piece.replaceAll('\\<', '<'), look: open.at(-1)?.look ?? {} });
   };
   let from = 0;
-  for (const found of text.matchAll(/(?<!\\)<(\/?)([a-z_#!][\w#]*)(?::([^>]*))?\/?>/gi)) {
+  for (const found of text.matchAll(/(?<!\\)<(\/?)([a-z_#!][\w#]*)(?::([^>]{0,1000}))?\/?>/gi)) {
     const [whole, closing, name = '', rest = ''] = found;
     const word = name.toLowerCase();
     const does = tag(word, rest.toLowerCase());
@@ -78,7 +81,7 @@ function miniMessage(text: string): Run[] {
     else if (closing) {
       const last = open.findLastIndex((one) => one.word === word);
       if (last >= 0) open = open.slice(0, last);
-    } else open.push({ word, look: does });
+    } else open.push({ word, look: { ...open.at(-1)?.look, ...does } });
   }
   say(text.slice(from));
   return runs;
@@ -104,8 +107,10 @@ function legacy(text: string): Run[] {
 }
 
 /** A text in pieces of the same look. */
-export const runsOf = (text: string, markup: Markup): readonly Run[] =>
-  markup === 'legacy' ? legacy(text) : miniMessage(text);
+export function runsOf(text: string, markup: Markup): readonly Run[] {
+  if (text.length > MOST) return [{ text, look: {} }];
+  return markup === 'legacy' ? legacy(text) : miniMessage(text);
+}
 
 /** What stands before and after a text so that it gets a colour or a look. */
 export function around(

@@ -107,7 +107,7 @@ const word = (error: NoAnswer) => text(error.said, 'refused');
 const isPicture = (name: string) => /\.(png|jpe?g)$/i.test(name);
 
 /** A name of the server as one for the disk: no folders, and nothing that turns the letters round. */
-const nameToSave = (name: string) =>
+export const nameToSave = (name: string) =>
   name.replace(/[\p{Cc}\p{Cf}/\\]/gu, '_').replace(/^\.+/, '') || 'file';
 
 /** Gives a file to the person. */
@@ -488,7 +488,7 @@ class Transfers {
         const content = join(...pieces);
         if (hex(await sha256(content)) !== text(file, 'checksum')) throw new NoAnswer(damaged());
         if (job.isOver) return;
-        const name = text(file, 'name') ?? '';
+        const name = nameToSave(text(file, 'name') ?? '');
         this.#save(name, new Blob([content], { type: 'application/octet-stream' }));
         show({ kind: 'done', name, bytes });
         return;

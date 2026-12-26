@@ -11,6 +11,7 @@ import { Shape } from '../blocks/shape.tsx';
 import { dress, fetched } from '../fetched.ts';
 import { Logo, SearchIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
+import { Boundary } from '../parts/boundary.tsx';
 import { chosenMode, type Mode, setMode } from '../parts/mode.ts';
 import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Place, Start } from '../protocol.ts';
@@ -131,15 +132,17 @@ export function Frame() {
             {unsaved && kept && <> {t('What you have typed is there again.')}</>}
           </div>
         )}
-        {place ? (
-          <PageScreen key={key} place={place} />
-        ) : own ? (
-          <Suspense fallback={<Shape />}>
-            <OwnScreen key={own} own={own} />
-          </Suspense>
-        ) : (
-          <StartScreen />
-        )}
+        <Boundary key={key}>
+          {place ? (
+            <PageScreen place={place} />
+          ) : own ? (
+            <Suspense fallback={<Shape />}>
+              <OwnScreen own={own} />
+            </Suspense>
+          ) : (
+            <StartScreen />
+          )}
+        </Boundary>
       </AppShell>
       <Search dialog={search} />
       <Toast

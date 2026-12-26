@@ -152,6 +152,7 @@ function One({ number: wanted }: { readonly number: string }) {
         no: refused.map(indexOf),
         why: why.trim() || undefined,
       }),
+      agreed.length > 0,
     );
     if (!isDone) {
       again();

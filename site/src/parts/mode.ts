@@ -1,3 +1,4 @@
+import { keep, kept } from '../store.ts';
 import { watchSystemTheme } from '@slop2gether/theme/modes/system.mjs';
 
 export type Mode = 'system' | 'light' | 'dark';
@@ -5,7 +6,7 @@ export type Mode = 'system' | 'light' | 'dark';
 const KEY = 'soulpanel.mode';
 
 export function chosenMode(): Mode {
-  const mode = localStorage.getItem(KEY);
+  const mode = kept('localStorage', KEY);
   return mode === 'light' || mode === 'dark' ? mode : 'system';
 }
 
@@ -26,10 +27,10 @@ watchSystemTheme((theme) => {
 
 export function setMode(mode: Mode): void {
   if (mode === 'system') {
-    localStorage.removeItem(KEY);
+    keep('localStorage', KEY, null);
     show(system);
   } else {
-    localStorage.setItem(KEY, mode);
+    keep('localStorage', KEY, mode);
     apply();
   }
 }

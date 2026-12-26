@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useSyncExternalStore,
 } from 'react';
+import { keep, kept } from './store.ts';
 import { ENGLISH, onSpeak, speak, spoken } from './text.ts';
 
 const KEY = 'soulpanel.language';
@@ -15,7 +16,7 @@ let Theme: ComponentType<PropsWithChildren> = Fragment;
 
 /** What the person has chosen, or else the first language of the browser that is here. */
 function wanted(): Offered | undefined {
-  const chosen = localStorage.getItem(KEY);
+  const chosen = kept('localStorage', KEY);
   const all = chosen === null ? navigator.languages : [chosen];
   for (const tag of all) {
     const [main = ''] = tag.toLowerCase().split('-');
@@ -51,7 +52,7 @@ export const offered = (): readonly (readonly [string, string])[] => [
 ];
 
 export function choose(locale: string): void {
-  localStorage.setItem(KEY, locale);
+  keep('localStorage', KEY, locale);
   void learn();
 }
 

@@ -487,7 +487,7 @@
     "other": "Kopiere sie, bevor du diese Seite schließt. Danach sind sie weg."
   },
   "Copy as text": "Als Text kopieren",
-  "Everything you changed was saved. You can close this page.": "Alles, was du geändert hast, wurde gespeichert. Du kannst diese Seite schließen.",
+  "Nothing is left open here. You can close this page.": "Hier ist nichts mehr offen. Du kannst diese Seite schließen.",
   "Skip the menu": "Menü überspringen",
   "SoulPanel, overview": "SoulPanel, Übersicht",
   "Search settings": "Einstellungen suchen",
@@ -832,5 +832,8 @@
   "The connection is lost. It goes on by itself.": "Die Verbindung ist weg. Es geht von selbst weiter.",
   "This is no PNG or JPEG picture.": "Das ist kein PNG- oder JPEG-Bild.",
   "The file did not arrive as it was sent. Try again.": "Die Datei ist nicht so angekommen, wie sie gesendet wurde. Versuch es noch einmal.",
-  "Choose files": "Dateien auswählen"
+  "Choose files": "Dateien auswählen",
+  "This part could not be shown.": "Dieser Teil lässt sich nicht anzeigen.",
+  "Session closed in this browser": "Sitzung in diesem Browser geschlossen",
+  "Your server has not said that it is over. To make sure, type this in the game:": "Dein Server hat nicht bestätigt, dass sie beendet ist. Um sicherzugehen, gib das im Spiel ein:"
 }

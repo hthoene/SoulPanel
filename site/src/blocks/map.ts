@@ -19,9 +19,15 @@ export type MapContent = {
   readonly facts: readonly { readonly title: string; readonly text: string }[];
 };
 
+/** Far beyond every world. What is farther away cannot be drawn. */
+const FARTHEST = 1e9;
+
+const isBlock = (value: Value | undefined): value is number =>
+  typeof value === 'number' && Math.abs(value) <= FARTHEST;
+
 function corner(from: Fields, name: string): readonly [number, number] | null {
   const [x, z] = list(from, name);
-  return typeof x === 'number' && typeof z === 'number' ? [x, z] : null;
+  return isBlock(x) && isBlock(z) ? [x, z] : null;
 }
 
 export function readContent(value: Value | undefined): MapContent {
@@ -30,7 +36,14 @@ export function readContent(value: Value | undefined): MapContent {
     shapes: maps(content, 'shapes').flatMap((shape) => {
       const [id, from, to] = [text(shape, 'id'), corner(shape, 'from'), corner(shape, 'to')];
       return id !== undefined && from && to
-        ? [{ id, from, to, title: text(shape, 'title') ?? id }]
+        ? [
+            {
+              id,
+              from: [Math.min(from[0], to[0]), Math.min(from[1], to[1])],
+              to: [Math.max(from[0], to[0]), Math.max(from[1], to[1])],
+              title: text(shape, 'title') ?? id,
+            },
+          ]
         : [];
     }),
     facts: maps(content, 'facts').map((fact) => ({

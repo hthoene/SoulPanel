@@ -308,7 +308,8 @@ export type Phase =
   /** The code is shown and waits for its command in the game. */
   | { readonly phase: 'code'; readonly code: string }
   | { readonly phase: 'open' }
-  | { readonly phase: 'ended'; readonly reason: End | 'version' };
+  /** `unconfirmed`: it was ended here, and the server has not said so. */
+  | { readonly phase: 'ended'; readonly reason: End | 'version' | 'unconfirmed' };
 
 export type News =
   | { readonly kind: 'phase'; readonly phase: Phase }

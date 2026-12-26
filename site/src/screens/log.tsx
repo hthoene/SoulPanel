@@ -16,6 +16,7 @@ import { later, locale, t } from '../text.ts';
 import { textOf } from '../values.ts';
 import type { Fields } from '../wire/news.ts';
 import { useSending } from './asked.ts';
+import { onTimeline } from './moment.ts';
 import { Failed, OwnHeader } from './own.tsx';
 import { saying } from './saying.ts';
 
@@ -221,7 +222,7 @@ export function LogScreen() {
           locale={locale()}
           items={shown.lines.map((line, index) => ({
             id: text(line, 'id') ?? String(index),
-            dateTime: new Date((number(line, 'at') ?? 0) * 1000).toISOString(),
+            ...onTimeline(number(line, 'at') ?? 0),
             event: (
               <>
                 {text(line, 'text')} <Result line={line} />

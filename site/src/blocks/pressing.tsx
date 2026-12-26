@@ -44,7 +44,8 @@ export function usePress(where: Where, button: string) {
         if (next.link && isHere.current) {
           const { path, ...place } = next.link;
           go(addressOf(place, path === undefined ? undefined : new URLSearchParams({ at: path })));
-          if (next.text !== undefined) panel.toast(next.text);
+          if (next.text !== undefined)
+            panel.toast(`${panel.title(where.place.plugin)}: ${next.text}`);
         }
       }
       return next;

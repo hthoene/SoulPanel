@@ -1,6 +1,6 @@
 import { CopyButton } from '@slop2gether/react/copy-button';
 import { Notice } from '@slop2gether/react/notice';
-import { useEntries, usePart } from '../panel.ts';
+import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Phase } from '../protocol.ts';
 
 import { ChangeList, changesAsText } from './changes.tsx';
@@ -57,6 +57,10 @@ const reasons: Readonly<Record<Reason, { readonly title: string; readonly text: 
     ),
   },
   over: { title: later('Session ended'), text: NEW_LINK },
+  unconfirmed: {
+    title: later('Session closed in this browser'),
+    text: later('Your server has not said that it is over. To make sure, type this in the game:'),
+  },
   version: {
     title: later('This page does not fit your server'),
     text: later(
@@ -66,6 +70,7 @@ const reasons: Readonly<Record<Reason, { readonly title: string; readonly text: 
 };
 
 export function EndScreen({ reason }: { readonly reason: Reason }) {
+  const { isUnanswered } = usePanel().connection;
   const entries = useEntries();
   const kept = usePart((state) => state.kept);
   const { title, text } = reasons[reason];
@@ -79,12 +84,17 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
     <Door>
       <h1>{t(title)}</h1>
       <p>{t(text)}</p>
-      <Command text="/soulpanel" />
+      <Command text={reason === 'unconfirmed' ? '/soulpanel end' : '/soulpanel'} />
       {open.map(({ title, text: why }) => (
         <Notice key={title} variant="warning" label={title}>
           <p>{why}</p>
         </Notice>
       ))}
+      {isUnanswered && !open.length && (
+        <p className="sp-problem">
+          {t('The session ended before your server said whether this was done.')}
+        </p>
+      )}
       {entries.length > 0 ? (
         <section className="sp-left-over">
           <Notice
@@ -114,10 +124,9 @@ export function EndScreen({ reason }: { readonly reason: Reason }) {
         </section>
       ) : (
         wasOpen &&
+        !isUnanswered &&
         !open.length && (
-          <p className="sp-help">
-            {t('Everything you changed was saved. You can close this page.')}
-          </p>
+          <p className="sp-help">{t('Nothing is left open here. You can close this page.')}</p>
         )
       )}
     </Door>
