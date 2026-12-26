@@ -388,7 +388,7 @@ impl Desk {
             ];
             let values = [&value, &there.and_then(|there| there.value.clone())];
             let mut most = MOST_NAMES;
-            let names = self.names_in(Some(block), values.into_iter().flatten(), &mut most);
+            let names = self.names_in(block.shape(), values.into_iter().flatten(), &mut most);
             all.extend(names.map(|names| ("names", names)));
             all.extend(block.shape().map(|shape| ("shape", shape.into_data())));
             all.extend(one.proposes.then_some(("proposes", true.into())));

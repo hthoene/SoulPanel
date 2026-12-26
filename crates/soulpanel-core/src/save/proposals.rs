@@ -589,8 +589,8 @@ impl Desk {
                     kept.insert(path.clone(), value.clone());
                 }
                 let names = kept.iter().filter_map(|(path, value)| {
-                    let block = view.as_ref()?.fields.get(path)?.block.as_ref();
-                    self.names_in(block, [&from_json(value)].into_iter(), &mut most_names)
+                    let shape = view.as_ref()?.fields.get(path)?.block.as_ref()?.shape();
+                    self.names_in(shape, [&from_json(value)].into_iter(), &mut most_names)
                 });
                 let names = names.filter_map(|names| match names {
                     Data::Fields(names) => Some(names),
@@ -610,13 +610,13 @@ impl Desk {
         if is_seen {
             let block = field.and_then(|field| field.block.as_ref());
             let shape = block.and_then(Block::shape);
-            all.extend(shape.map(|shape| ("shape", shape.into_data())));
             let kept = [&item.value, &item.was].into_iter().flatten();
             let kept: Vec<_> = kept.map(from_json).collect();
             let present = now.and_then(|now| now.value.as_ref());
             let people = kept.iter().chain(present);
-            let names = self.names_in(block, people, &mut most_names);
+            let names = self.names_in(shape.clone(), people, &mut most_names);
             all.extend(names.map(|names| ("names", names)));
+            all.extend(shape.map(|shape| ("shape", shape.into_data())));
             all.extend(now.and_then(|now| Some(("now", now.value.clone()?))));
             let version = if item.verb == "remove" {
                 whole

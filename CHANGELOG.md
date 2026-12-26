@@ -18,5 +18,5 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `/soulpanel undo` takes a change back by its number in the log, unless somebody was there since. The log also has sessions, questions, invitations, proposals and refusals.
 - Files: a page can take files and give some, such as a list as CSV. They travel in pieces, go on after a lost connection, and change nothing before somebody has seen what the plugin makes of them. Each piece needs the right `import`; the section `files` has the limits. The server side is there, the website follows.
 - All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change.
-- Whoever decides about a proposal is told the names of the people in it.
+- Whoever decides about a proposal is told the names of the people in it, and rows with people bring their names.
 - Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.

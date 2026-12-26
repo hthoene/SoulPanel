@@ -70,6 +70,8 @@ pub struct Shop {
     pub files: Option<BTreeMap<String, Coming>>,
     /// Whether its animals are settings, too.
     pub has_settings: bool,
+    /// Whether its table names who looks after them.
+    pub has_keepers: bool,
 }
 
 /// A file on its way into a shop.
@@ -154,8 +156,11 @@ impl Shop {
             "animals" => {
                 let mut column = Column::new("weight", "Weight", whole.clone());
                 column.sort = true;
+                let people = Shape::list(Shape::player(), 9);
+                let keepers = Column::new("keepers", "Keepers", people);
+                let keepers = self.has_keepers.then_some(keepers);
                 let mut page = PageText::new(vec![
-                    Block::table("all", [column])
+                    Block::table("all", [column].into_iter().chain(keepers))
                         .order(Sequence::by("place"))
                         .filters(["weight"]),
                 ]);

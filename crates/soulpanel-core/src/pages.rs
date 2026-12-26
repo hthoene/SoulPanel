@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use soulkit_api::panel::{
     self, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk, PageInfo,
-    PageText, Read, Sort, Verb as Can, Where,
+    PageText, Read, Shape, Sort, Verb as Can, Where,
 };
 use soulkit_api::sdk::calls::{Data, FromData};
 use soulkit_api::sdk::{self, data};
@@ -870,21 +870,22 @@ impl Desk {
             }
             drop(state);
             let own = value.get("value").into_iter();
-            let found = self.names_in(field.block.as_ref(), own, &mut names);
+            let shape = field.block.as_ref().and_then(Block::shape);
+            let found = self.names_in(shape, own, &mut names);
             value.extend(found.map(|found| ("names".to_owned(), found)));
             shown.insert(path.clone(), Data::Fields(value));
         }
         Data::Fields(shown)
     }
 
-    /// The names of the people in these values of a block, if it holds people.
+    /// The names of the people in these values, if their shape is one of people.
     pub(crate) fn names_in<'a>(
         &self,
-        block: Option<&Block>,
+        shape: Option<Shape>,
         values: impl Iterator<Item = &'a Data>,
         most: &mut usize,
     ) -> Option<Data> {
-        let shape = block.and_then(Block::shape)?.usable()?;
+        let shape = shape?.usable()?;
         let is_people = match shape.kind() {
             Kind::Player => true,
             Kind::List { of, .. } => of.kind() == Kind::Player,
@@ -922,7 +923,7 @@ impl Desk {
     }
 
     /// Rows as the browser gets them: their columns named once.
-    fn rows(view: &View, answer: &Data, passed: usize) -> Data {
+    fn rows(&self, view: &View, answer: &Data, passed: usize) -> Data {
         let mut paths: Vec<&str> = view
             .columns
             .iter()
@@ -982,11 +983,30 @@ impl Desk {
             .skip(passed)
             .filter_map(row)
             .collect();
+        let mut names = BTreeMap::new();
+        let mut most = MOST_NAMES;
+        for column in &view.columns {
+            let at = paths.iter().position(|path| *path == column.path);
+            let cells = rows.iter().filter_map(|row| {
+                let Data::List(row) = row else { return None };
+                let Some(Data::List(cells)) = row.get(2) else {
+                    return None;
+                };
+                cells.get(at?)
+            });
+            let found = self.names_in(Some(column.shape.clone()), cells, &mut most);
+            if let Some(Data::Fields(found)) = found {
+                names.extend(found);
+            }
+        }
         let mut all = vec![
             ("paths", texts(paths.iter().copied())),
             ("rows", Data::List(rows)),
             ("more", (answer.field("next").is_some()).into()),
         ];
+        if !names.is_empty() {
+            all.push(("names", Data::Fields(names)));
+        }
         let is_exact = answer.field("more") != Some(&Data::Bool(true));
         all.extend(
             answer
@@ -1038,7 +1058,7 @@ impl Desk {
             {
                 request.insert("skip".to_owned(), Data::Int(from.into()));
             }
-            return Ok(Self::rows(&view, &self.read(ask, until)?, 0));
+            return Ok(self.rows(&view, &self.read(ask, until)?, 0));
         }
         // It can only be read from the beginning.
         let mut left = from.min(MOST_SKIPPED);
@@ -1051,12 +1071,12 @@ impl Desk {
             }
             let rows = self.read(self.ask_of(place, "list", wanted.clone()), until)?;
             if left == 0 {
-                return Ok(Self::rows(&view, &rows, 0));
+                return Ok(self.rows(&view, &rows, 0));
             }
             let came = list(&rows, "rows").len();
             match text(&rows, "next") {
                 Some(next) if came > 0 => wanted.after = Some(next.to_owned()),
-                _ => return Ok(Self::rows(&view, &rows, came)),
+                _ => return Ok(self.rows(&view, &rows, came)),
             }
             left = left.saturating_sub(u32::try_from(came).unwrap_or(u32::MAX));
         }
@@ -1068,7 +1088,7 @@ impl Desk {
             let first = List::new(&place.page);
             return self.sifted(place, view, first, (0, FIRST_ROWS), until);
         }
-        Ok(Self::rows(view, content, 0))
+        Ok(self.rows(view, content, 0))
     }
 
     /// Rows for somebody who may not see all of them: the plugin does not know that, so everything
@@ -1132,7 +1152,7 @@ impl Desk {
         if !is_whole || found > from + most {
             answer.push(("next", "more".into()));
         }
-        Ok(Self::rows(view, &fields(answer), 0))
+        Ok(self.rows(view, &fields(answer), 0))
     }
 
     pub(crate) fn options(&self, place: &Place, question: &Data, until: Instant) -> Answer {
