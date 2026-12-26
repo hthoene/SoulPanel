@@ -10,7 +10,7 @@ use crate::Command;
 pub const COMMAND: Command = Command::new(&["stop"], "soulpanel.stop", |_, call| {
     let state = Arc::clone(call.own());
     // At once; the file comes after it.
-    state.end(None, Over::Game);
+    state.end_all(Over::Game);
     Ok(Outcome::later(move |_| {
         let kept = state.stop(true);
         let mut lines = vec![Message::new("stop.done")];

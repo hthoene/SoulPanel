@@ -352,17 +352,14 @@ class Safety(Trial):
         draft = f"Okapi {price}{is_crash:d}"
         browser.change("shop", "settings", name=draft)
         server.kill() if is_crash else server.stop()
-        if is_crash:
-            self.check(f"{way}: a crash of the server is noticed", browser.shows("If your server was restarted"))
-        else:
-            self.check(f"{way}: the page says that the server has ended it", browser.shows("Your server has ended the session"), browser.text())
+        self.check(f"{way}: the page says that the server is gone", browser.shows("The connection to your server is lost"), browser.text())
         self.check(f"{way}: and shows what is typed", draft in browser.text() or browser.value("shop", "settings", "name") == draft, browser.text())
         self.server.run()
         self.mia = Player(server, "Mia")
-        self.enter(again=True)
+        browser.until_gone("The connection to your server is lost")
         browser.go("shop", "settings")
         browser.shows(f"was {name}")
-        self.check(f"{way}: which is there with a new link", browser.value("shop", "settings", "name") == draft)
+        self.check(f"{way}: which is there without a new link", browser.value("shop", "settings", "name") == draft)
         self.check(f"{way}: and is saved", browser.saves("shop") and self.file()["name"] == draft, self.file())
         self.check(f"{way}: no complaints", not browser.complaints, browser.complaints)
         broken = "new Promise((done) => { addEventListener('securitypolicyviolation', (e) => done(e.effectiveDirective)); fetch('https://127.0.0.1:1/').catch(() => 0); setTimeout(() => done('nothing'), 3000) })"

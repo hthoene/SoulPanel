@@ -3,7 +3,7 @@
 **Set up the plugins of a Soulshale server in the browser.** Type a command in the game, open the link, change limits, regions, flags or shops. The game server opens no port and decides about every value.
 
 > [!WARNING]
-> **Nothing here can be installed yet.** The parts work together: plugin, service and website can be built and tried from this repository. But there is no release and no public website, and for now only operators can use it, one at a time.
+> **Nothing here can be installed yet.** The parts work together: plugin, service and website can be built and tried from this repository. But there is no release and no public website so far.
 
 ## Try the website
 
@@ -27,7 +27,7 @@ PLUGIN=examples/shop PROFILE=trial scripts/package.sh --native  # dist/shop.soul
 
 Put both packages into `plugins/` of a Soulshale server and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
 
-`scripts/trial.py` does all this by itself and goes through a session with a real server, a player and a browser. `scripts/safety.py` tries whether it is safe: strangers with the link, forbidden requests, a full disk, a killed server, three browsers behind Caddy and nginx. `scripts/trial_order.py` moves objects of a table by hand, sorts them and changes the areas of regions, and compares the page with the disk.
+`scripts/trial.py` does all this by itself and goes through a session with a real server, a player and a browser. `scripts/safety.py` tries whether it is safe: strangers with the link, forbidden requests, a full disk, a killed server, three browsers behind Caddy and nginx. `scripts/trial_people.py` has several people with different roles at the same time. `scripts/trial_order.py` moves objects of a table by hand, sorts them and changes the areas of regions, and compares the page with the disk.
 
 ## Documents
 

@@ -161,6 +161,9 @@ class Browser(Program):
         self.order(until=f"{among}.innerText.replace(/\\s+/g, ' ').includes({json.dumps(text)})")
         return True
 
+    def until_gone(self, text):
+        self.order(until=f"!document.body.innerText.includes({json.dumps(text)})")
+
     def text(self):
         return self.order(see="document.body.innerText")
 
@@ -407,12 +410,11 @@ class Trial:
         browser, server = self.browser, self.server
         browser.change("shop", "settings", price=88)
         server.stop()
-        self.check("the page says that the server has stopped", browser.shows("Your server has ended the session"))
-        self.check("what was typed is there", browser.shows("88"), browser.text())
+        self.check("the page says that the server is gone", browser.shows("The connection to your server is lost"))
         server.run()
         self.mia = Player(server, "Mia")
-        self.enter(again=True)
-        self.check("and comes back with a new link", browser.value("shop", "settings", "price") == "88")
+        browser.until_gone("The connection to your server is lost")
+        self.check("the session goes on without a new link", browser.value("shop", "settings", "price") == "88")
         self.check("and is saved", browser.saves("shop"))
 
     def run(self, *parts):

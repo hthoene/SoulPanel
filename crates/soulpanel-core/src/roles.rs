@@ -344,6 +344,11 @@ impl Roles {
         Ok(all)
     }
 
+    /// Stands for all of them: another one if any is different.
+    pub fn digest(&self) -> String {
+        crate::data::sum(&[format!("{:?}", self.0).as_bytes()])
+    }
+
     /// The role with this name.
     pub fn get(&self, name: &str) -> Option<&Role> {
         self.0.get(name)
@@ -520,6 +525,14 @@ mod tests {
 
     #[test]
     fn stars_stand_for_any_letters() {
+        // Tries everything.
+        fn slow(pattern: &[u8], name: &[u8]) -> bool {
+            match pattern {
+                [] => name.is_empty(),
+                [b'*', rest @ ..] => (0..=name.len()).any(|at| slow(rest, &name[at..])),
+                [one, rest @ ..] => name.first() == Some(one) && slow(rest, &name[1..]),
+            }
+        }
         for (pattern, name, is_so) in [
             ("", "", true),
             ("", "a", false),
@@ -534,14 +547,6 @@ mod tests {
             ("Leo", "leo", false),
         ] {
             assert_eq!(fits(pattern, name), is_so, "{pattern} {name}");
-        }
-        // Against trying everything.
-        fn slow(pattern: &[u8], name: &[u8]) -> bool {
-            match pattern {
-                [] => name.is_empty(),
-                [b'*', rest @ ..] => (0..=name.len()).any(|at| slow(rest, &name[at..])),
-                [one, rest @ ..] => name.first() == Some(one) && slow(rest, &name[1..]),
-            }
         }
         let mut rng = Rng::new(3);
         for _ in 0..5000 {

@@ -29,6 +29,11 @@ settings! {
 settings! {
     /// Open pages.
     pub struct Sessions {
+        /// Sessions at the same time, of everybody together. Guests have a limit of their own.
+        most: u32 = 8 => Whole(1, 40); mark(careful),
+        /// Sessions one person has at the same time, such as one at the computer and one on the
+        /// phone.
+        per_person: u32 = 2 => Whole(1, 40); mark(careful),
         /// Minutes without a click until a session ends.
         idle_minutes: u32 = 30 => Whole(1, 1440); mark(careful),
         /// Hours after which a session ends in any case.
@@ -40,6 +45,9 @@ settings! {
         /// Seconds after which the pages somebody has open are read again, for plugins that do not
         /// tell of their changes. 0: never.
         look_seconds: u32 = 10 => Whole(0, 3600); mark(normal),
+        /// Whether open pages go on after a restart of the server. What is needed for that is in
+        /// sessions.json; nobody else should be able to read it.
+        survive_restart: bool = true => Switch; mark(careful),
     }
 }
 
@@ -63,6 +71,16 @@ settings! {
         ]); mark(locked),
         /// From which level on somebody counts as an operator here. /op gives level 4.
         operator_level: u8 = 4 => Whole(1, 4); mark(locked),
+    }
+}
+
+impl Rights {
+    /// From which level on operators may do everything. `None`: none of them may.
+    pub const fn level(&self) -> Option<u8> {
+        match self.operators {
+            Operators::Admin => Some(self.operator_level),
+            Operators::None => None,
+        }
     }
 }
 

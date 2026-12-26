@@ -13,11 +13,15 @@ Every command, permission and setting of SoulPanel. How they work together is in
 
 const PERMISSIONS: &str = "\
 Operators have all of them, nobody else has any. A plugin for permissions can deny an operator each
-page and each value: `soulpanel.edit.shop.prices` stands for everything on that page.";
+page and each value: `soulpanel.edit.shop.prices` stands for everything on that page. Others get
+single rights, or a role from `roles.toml` through `soulpanel.role.<name>`, and need `soulpanel.use`
+besides. A role counts only if the permission plugin denies nothing of the way.";
 
 const SETTINGS: &str = "\
 They are in `plugins/soulpanel/config.toml`; `/soulpanel reload` reads them again. A session that is
-open ends if the website, the rights or the plugins are others then.";
+open ends if the website, the rights or the plugins are others then. Roles are in `roles.toml` beside
+it, which explains itself; what somebody loses there they lose at once, what is new counts with their
+next link.";
 
 /// The permissions that belong to no command.
 const EXTRA: &[(&str, &str)] = &[
@@ -30,6 +34,10 @@ const EXTRA: &[(&str, &str)] = &[
         "Seeing a plugin, a page, or one value of it.",
     ),
     ("soulpanel.edit.<plugin>.<page>.<value>", "Changing values."),
+    (
+        "soulpanel.role.<name>",
+        "The role with this name in `roles.toml`. Operators have `admin`, no others by themselves.",
+    ),
     (
         "soulpanel.make.<plugin>.<page>",
         "Making something new on a page, such as a region.",

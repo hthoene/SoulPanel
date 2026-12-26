@@ -2,6 +2,7 @@
 //! path or a name of a file from anybody.
 
 mod journal;
+mod kept;
 mod open;
 
 use std::fs::{self, File, OpenOptions};
@@ -14,6 +15,7 @@ use ring::rand::{SecureRandom as _, SystemRandom};
 use crate::roles;
 
 pub use journal::Journal;
+pub use kept::Sessions;
 pub use open::{Care, Open, Opens};
 
 /// It is there while nobody may open anything.
@@ -27,6 +29,8 @@ pub struct Disk {
     pub journal: Journal,
     /// Saves whose end is not known: `open.jsonl`.
     pub opens: Opens,
+    /// Sessions that go on after a restart: `sessions.json`.
+    pub sessions: Sessions,
     secret: Mutex<Option<[u8; 32]>>,
 }
 
@@ -37,6 +41,7 @@ impl Disk {
             folder: folder.to_owned(),
             journal: Journal::new(folder.join("log")),
             opens: Opens::new(folder.join("open.jsonl")),
+            sessions: Sessions::new(folder.join("sessions.json")),
             secret: Mutex::default(),
         }
     }

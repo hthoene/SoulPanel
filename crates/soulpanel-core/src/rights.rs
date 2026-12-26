@@ -151,6 +151,8 @@ pub struct Known {
     is_frozen: bool,
     /// Whether they may do nothing any more.
     has_lost: bool,
+    /// How often any of this has become different.
+    changes: u64,
 }
 
 /// Whether the answer may be a remembered one.
@@ -213,6 +215,7 @@ impl Known {
             let is_admin = level.is_some_and(|level| standing.level >= level);
             self.is_admin = Some(is_admin && self.is_admin.unwrap_or(true));
             for node in asked {
+                let before = self.states.get(node).copied();
                 let is_in = |nodes: &[String]| nodes.contains(node);
                 let now = match (is_in(&standing.denied), is_in(&standing.allowed)) {
                     (true, _) => State::Denied,
@@ -226,6 +229,7 @@ impl Known {
                 };
                 let state = self.states.entry(node.clone()).or_insert(most);
                 *state = now.min(*state);
+                self.changes += u64::from(before != Some(*state));
             }
         } else {
             if is_for == For::Changing {
@@ -255,9 +259,9 @@ impl Known {
         self.has_lost
     }
 
-    /// How much is known, to see whether it is worth keeping again.
-    pub fn count(&self) -> (usize, bool) {
-        (self.states.len(), self.is_frozen)
+    /// Whether it is another one when this is, so that it has to be kept again.
+    pub const fn stamp(&self) -> (u64, bool, Option<bool>) {
+        (self.changes, self.is_frozen, self.is_admin)
     }
 
     fn state(&self, node: &str) -> State {
@@ -349,6 +353,7 @@ impl Known {
             is_admin: Some(from["admin"].as_bool()?),
             is_frozen: true,
             has_lost: false,
+            changes: 0,
         })
     }
 }
@@ -685,11 +690,9 @@ mod tests {
                                 let is = rights.grants(&node, page, Of::Nothing);
 
                                 let by_role = |role: Option<&str>| match (role, verb) {
-                                    (Some("admin"), _) => Grant::Yes,
-                                    (Some("look" | "propose" | "edits" | "trainee"), Verb::See) => {
-                                        Grant::Yes
-                                    }
-                                    (Some("propose"), Verb::Propose)
+                                    (Some("admin"), _)
+                                    | (Some("look" | "propose" | "edits" | "trainee"), Verb::See)
+                                    | (Some("propose"), Verb::Propose)
                                     | (Some("edits"), Verb::Do) => Grant::Yes,
                                     (Some("trainee"), Verb::Do) => Grant::Propose,
                                     _ => Grant::No,
@@ -794,7 +797,7 @@ mod tests {
                     player = change(&mut rng);
                     known.freeze();
                 }
-                if rng.below(5) == 0 && known.count().0 > 0 && !known.has_lost() {
+                if rng.below(5) == 0 && known.stamp().0 > 0 && !known.has_lost() {
                     // The server starts again.
                     known = Known::read(&serde_json::from_str(&known.write().to_string()).unwrap())
                         .unwrap();

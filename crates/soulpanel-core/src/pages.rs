@@ -195,6 +195,48 @@ fn each_value(from: &Data, see: &mut impl FnMut(&str, &Data)) {
     }
 }
 
+/// The description of a page with only these values, and what of them is closed.
+fn drawn(raw: &Data, fields: &BTreeMap<String, Field>) -> Option<Data> {
+    reduced(raw, &|path, from| {
+        let field = fields.get(path)?;
+        let Data::Fields(mut all) = from.clone() else {
+            return None;
+        };
+        if field.block.is_some() && all.contains_key("kind") {
+            all.insert("mark".to_owned(), field.mark.clone().into_data());
+            let missing = match &field.closed {
+                Some(Closed::Right(node)) => Some(node.as_str()),
+                Some(Closed::Newer) => Some("a newer SoulPanel on the server"),
+                // Its mark says it.
+                Some(Closed::Locked) | None => None,
+            };
+            if let Some(missing) = missing {
+                all.insert("missing".to_owned(), missing.into());
+            }
+            if field.proposes {
+                all.insert("proposes".to_owned(), true.into());
+            }
+        }
+        Some(Data::Fields(all))
+    })
+}
+
+/// The ids of the tables of a page, their columns, and the values that put rows in order.
+fn tables_of(page: &PageText) -> (Vec<String>, Vec<Column>, Vec<String>) {
+    let mut all = (Vec::new(), Vec::new(), Vec::new());
+    for block in &page.blocks {
+        find_tables(block, 0, &mut |table| {
+            all.0.push(table.id().to_owned());
+            all.1
+                .extend(table.get::<Vec<Column>>("columns").unwrap_or_default());
+            if let Some(Sequence { path, within, .. }) = table.get("order") {
+                all.2.extend(within.into_iter().chain([path]));
+            }
+        });
+    }
+    all
+}
+
 /// Parts of a block that are values or say what values may be, and no blocks.
 fn is_plain(name: &str) -> bool {
     matches!(name, "shape" | "default" | "none" | "when" | "sort" | "to")
@@ -625,28 +667,7 @@ impl Desk {
                 };
                 fields.insert(path, field);
             }
-            let description = reduced(raw, &|path, from| {
-                let field = fields.get(path)?;
-                let Data::Fields(mut all) = from.clone() else {
-                    return None;
-                };
-                if field.block.is_some() && all.contains_key("kind") {
-                    all.insert("mark".to_owned(), field.mark.clone().into_data());
-                    let missing = match &field.closed {
-                        Some(Closed::Right(node)) => Some(node.as_str()),
-                        Some(Closed::Newer) => Some("a newer SoulPanel on the server"),
-                        // Its mark says it.
-                        Some(Closed::Locked) | None => None,
-                    };
-                    if let Some(missing) = missing {
-                        all.insert("missing".to_owned(), missing.into());
-                    }
-                    if field.proposes {
-                        all.insert("proposes".to_owned(), true.into());
-                    }
-                }
-                Some(Data::Fields(all))
-            });
+            let description = drawn(raw, &fields);
             let mark = mark(&settings.marks, &name, info.mark.clone().known());
             let has_power = mark == Mark::Power;
             let mut can = Vec::new();
@@ -678,18 +699,7 @@ impl Desk {
                 changes,
                 |all, one| if all == one { all } else { Reach::default() },
             );
-            let mut tables = Vec::new();
-            let mut columns: Vec<Column> = Vec::new();
-            let mut order = Vec::new();
-            for block in &typed.blocks {
-                find_tables(block, 0, &mut |table| {
-                    tables.push(table.id().to_owned());
-                    columns.extend(table.get::<Vec<Column>>("columns").unwrap_or_default());
-                    if let Some(Sequence { path, within, .. }) = table.get("order") {
-                        order.extend(within.into_iter().chain([path]));
-                    }
-                });
-            }
+            let (tables, mut columns, mut order) = tables_of(&typed);
             let is_hidden = |column: &Column| !fields.contains_key(&column.path);
             let hides_searched = columns
                 .iter()
@@ -795,7 +805,7 @@ impl Desk {
         answer.push(("hash", hash.into()));
         let seen;
         if is_table {
-            let rows = self.first_rows(place, &view, content, until)?;
+            let rows = self.first_rows(place, &view, &content, until)?;
             seen = rows_digest(&rows);
             let tables = view.tables.iter().map(|id| (id.clone(), rows.clone()));
             answer.push(("rows", Data::Fields(tables.collect())));
@@ -860,7 +870,7 @@ impl Desk {
         let content = self.read(self.first(place, is_table), until)?;
         if is_table {
             return Ok(Content::Rows {
-                rows: self.first_rows(place, &view, content, until)?,
+                rows: self.first_rows(place, &view, &content, until)?,
                 is_ordered: !view.order.is_empty(),
             });
         }
@@ -1086,12 +1096,12 @@ impl Desk {
     }
 
     /// The first rows of a table, of which its plugin has just sent these.
-    fn first_rows(&self, place: &Place, view: &View, content: Data, until: Instant) -> Answer {
+    fn first_rows(&self, place: &Place, view: &View, content: &Data, until: Instant) -> Answer {
         if is_sifted(view, false) {
             let first = List::new(&place.page);
             return self.sifted(place, view, first, (0, FIRST_ROWS), until);
         }
-        Ok(Self::rows(view, &content, 0))
+        Ok(Self::rows(view, content, 0))
     }
 
     /// Rows for somebody who may not see all of them: the plugin does not know that, so everything

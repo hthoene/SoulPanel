@@ -12,6 +12,7 @@ pub mod ask;
 mod data;
 mod desk;
 pub mod disk;
+mod kept;
 mod limit;
 mod pages;
 pub mod rights;
@@ -19,6 +20,7 @@ pub mod roles;
 mod save;
 mod server;
 mod session;
+mod sessions;
 pub mod settings;
 #[cfg(test)]
 mod tests;
@@ -30,12 +32,16 @@ use soulkit::config::Current;
 
 pub use data::{Answer, plain};
 pub use desk::{Desk, Guest, Owner, Scope, Way};
+pub use kept::Kept;
 pub use save::Reply;
 pub use server::{Ask, Away, Offers, Server, Standing};
 pub use session::{Browser, CAN, Do, Over, Session, Ticket};
 
+pub use sessions::{Full, Listed, Sessions};
+
 use ask::Questions;
 use disk::Disk;
+use rights::{For, Known};
 use roles::{Mistake, Roles};
 use settings::Settings;
 
@@ -50,6 +56,8 @@ pub struct Shared {
     pub disk: Disk,
     /// Questions to people in the game.
     pub questions: Questions,
+    /// Those that are open.
+    pub sessions: Sessions,
     roles: Mutex<Arc<Roles>>,
     settled: save::Settled,
     is_stopping: AtomicBool,
@@ -80,6 +88,25 @@ impl Shared {
         Ok(())
     }
 
+    /// What a player may do of these at this moment. `None`: they are not in the game, so nobody can
+    /// say.
+    pub fn known_now(&self, player: u128, nodes: &[String]) -> Option<Known> {
+        let roles = self.roles();
+        let asked = Known::asked(nodes, &roles);
+        let names: Vec<_> = asked.iter().map(String::as_str).collect();
+        let standing = self.server.standing(player, &names)?;
+        let level = self.settings.get().rights.level();
+        let mut known = Known::default();
+        let nobody = || Away {
+            is_operator: false,
+            may_join: false,
+        };
+        known
+            .take(&asked, Some(standing), level, For::Changing, None, nobody)
+            .ok()?;
+        Some(known)
+    }
+
     /// Nothing is open yet, and nothing was read.
     pub fn new(settings: Current<Settings>, server: Arc<dyn Server>, disk: Disk) -> Self {
         Self {
@@ -87,6 +114,7 @@ impl Shared {
             server,
             disk,
             questions: Questions::default(),
+            sessions: Sessions::default(),
             roles: Mutex::default(),
             settled: save::Settled::default(),
             is_stopping: AtomicBool::new(false),

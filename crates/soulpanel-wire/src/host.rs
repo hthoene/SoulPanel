@@ -153,6 +153,11 @@ impl Host {
         })
     }
 
+    /// Whether a browser that waits here is shown this code, for somebody who has several sessions.
+    pub fn shows(&self, code: &str) -> bool {
+        self.door.shows(code)
+    }
+
     /// The person has typed a code. With [`Typed::Wrong`] and nothing left the session is over, and
     /// the steps say so to everybody.
     pub fn typed(&mut self, code: &str) -> (Typed, Vec<Step>) {

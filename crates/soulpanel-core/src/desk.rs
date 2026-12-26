@@ -15,14 +15,17 @@ use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Reason, Refused, Value as _};
 
 use crate::Shared;
-use crate::data::{Answer, Place, count, digest_of, hidden, no_answer, nothing, sent, sum, text};
+use crate::data::{
+    Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sent, sum, text,
+};
 use crate::limit::Bucket;
-use crate::pages::Described;
+use crate::pages::{Described, OTHERS};
 use crate::rights::{For, Grant, Known, Of, Rights, Verb, page_name};
 use crate::roles::{ADMIN, Roles};
 use crate::save::Saves;
 use crate::server::{Ask, Away};
-use crate::settings::{Operators, fits};
+use crate::session::Over;
+use crate::settings::fits;
 
 /// How long the plugins have to say which pages they have, all together.
 const DESCRIBING: Duration = Duration::from_secs(1);
@@ -163,6 +166,11 @@ impl Desk {
         }
     }
 
+    /// The number of its session.
+    pub const fn number(&self) -> u32 {
+        self.number
+    }
+
     /// Who it belongs to.
     pub const fn owner(&self) -> &Owner {
         &self.owner
@@ -250,13 +258,85 @@ impl Desk {
     }
 
     /// What is known of their rights, to go on after a restart.
-    pub fn known(&self) -> Known {
+    pub(crate) fn known(&self) -> Known {
         self.state().known.clone()
     }
 
+    /// Whether that is different, by another stamp.
+    pub(crate) fn stamp(&self) -> (u64, bool, Option<bool>) {
+        self.state().known.stamp()
+    }
+
     /// Goes on with it.
-    pub fn go_on(&self, known: Known) {
+    pub(crate) fn go_on(&self, known: Known) {
         self.state().known = known;
+    }
+
+    /// Stands for the roles its session began with.
+    pub(crate) fn roles_digest(&self) -> String {
+        self.roles.digest()
+    }
+
+    /// The sessions this person may see: their own with those of their guests, or all.
+    fn sessions(&self) -> Answer {
+        if self.owner.guest.is_some() {
+            return Err(hidden());
+        }
+        let sees_all = self.holds(OTHERS, For::Showing).unwrap_or(false);
+        let mut all = self.shared.sessions.list();
+        all.retain(|one| sees_all || one.owner.who == self.owner.who);
+        let one = |one: crate::Listed| {
+            let kind = match (&one.owner.guest, one.owner.player()) {
+                (Some(_), _) => "guest",
+                (None, Some(_)) => "player",
+                (None, None) => "console",
+            };
+            let mut all = vec![
+                ("id", one.number.into_data()),
+                ("person", one.owner.shown().into()),
+                ("kind", kind.into()),
+                ("since", one.since.into_data()),
+                (
+                    "here",
+                    one.browser
+                        .as_ref()
+                        .is_some_and(|browser| browser.is_here)
+                        .into(),
+                ),
+                ("can-end", true.into()),
+            ];
+            all.extend(one.owner.inviter().map(|by| ("by", by.into())));
+            if let Some(browser) = one.browser {
+                all.push(("browser", browser.name.into()));
+                all.push(("sign", browser.sign.into()));
+            }
+            if one.number == self.number {
+                all.push(("this", true.into()));
+            }
+            fields(all)
+        };
+        Ok(data!({ "sessions": all.into_iter().map(one).collect::<Vec<_>>() }))
+    }
+
+    /// Ends one of them. That takes something away, so their own ones end also while they are not in
+    /// the game.
+    fn end_session(&self, question: &Data) -> Answer {
+        let number = count(question, "session").and_then(|number| u32::try_from(number).ok());
+        let all = self.shared.sessions.list();
+        let one = all.iter().find(|one| Some(one.number) == number);
+        let one = one
+            .filter(|_| self.owner.guest.is_none())
+            .ok_or_else(hidden)?;
+        if one.owner.who != self.owner.who && !self.holds(OTHERS, For::Changing)? {
+            return Err(hidden());
+        }
+        let over = if one.number == self.number {
+            Over::Browser
+        } else {
+            Over::Game
+        };
+        self.shared.sessions.end(one.number, over);
+        Ok(Data::Fields(BTreeMap::new()))
     }
 
     /// The same as far as it is known already, without asking.
@@ -278,11 +358,7 @@ impl Desk {
         let Some(player) = self.owner.player() else {
             return Ok(then(&Rights::new(None, roles, guest)));
         };
-        let settings = self.shared.settings.get();
-        let level = match settings.rights.operators {
-            Operators::Admin => Some(settings.rights.operator_level),
-            Operators::None => None,
-        };
+        let level = self.shared.settings.get().rights.level();
         let asked = Known::asked(nodes, &self.roles);
         let server = &self.shared.server;
         let names: Vec<_> = asked.iter().map(String::as_str).collect();
@@ -393,6 +469,8 @@ impl Desk {
                 Place::read(question).and_then(|place| self.options(&place, question, until))
             }
             "find" => Ok(self.find(text(question, "text").unwrap_or_default(), until)),
+            "sessions" => self.sessions(),
+            "end-session" => self.end_session(question),
             "log" => Ok(self.log(count(question, "count").unwrap_or(8))),
             // A newer site has asked although we have not named the ability.
             _ => Err(Refused::new(

@@ -61,9 +61,16 @@ Refuses a change from the browser that gives power over the server.
 
 ### `/soulpanel reload`
 
-Reads the settings and texts again.
+Reads the settings, roles and texts again.
 
 - Permission: `soulpanel.reload`
+
+### `/soulpanel roles [name]`
+
+Lists the roles there are and what they allow, or one of them.
+
+- `name` – a text; put it in quotes if it contains spaces
+- Permission: `soulpanel.roles`
 
 ### `/soulpanel sessions`
 
@@ -89,6 +96,14 @@ Emergency stop: ends all sessions and lets nobody open the panel, also after a r
 
 - Permission: `soulpanel.stop`
 
+### `/soulpanel test <person> <right>`
+
+Shows who decides about a right of a player in the game, such as edit.shop.prices.
+
+- `person` – the name of a player in the game
+- `right` – a verb and a place, such as edit.shop.prices
+- Permission: `soulpanel.roles`
+
 ### `/soulpanel yes <code>`
 
 Lets the browser in that shows this code.
@@ -99,7 +114,9 @@ Lets the browser in that shows this code.
 ## Permissions
 
 Operators have all of them, nobody else has any. A plugin for permissions can deny an operator each
-page and each value: `soulpanel.edit.shop.prices` stands for everything on that page.
+page and each value: `soulpanel.edit.shop.prices` stands for everything on that page. Others get
+single rights, or a role from `roles.toml` through `soulpanel.role.<name>`, and need `soulpanel.use`
+besides. A role counts only if the permission plugin denies nothing of the way.
 
 | Permission | Default | Allows |
 |---|---|---|
@@ -110,6 +127,8 @@ page and each value: `soulpanel.edit.shop.prices` stands for everything on that 
 | `soulpanel.private.<plugin>.<page>.<value>` | operators | Seeing what tells something about people, besides `soulpanel.see`. |
 | `soulpanel.reload` | operators | `/soulpanel reload`, `/soulpanel status` |
 | `soulpanel.remove.<plugin>.<page>` | operators | Removing it. |
+| `soulpanel.role.<name>` | operators | The role with this name in `roles.toml`. Operators have `admin`, no others by themselves. |
+| `soulpanel.roles` | operators | `/soulpanel roles`, `/soulpanel test` |
 | `soulpanel.see.<plugin>.<page>.<value>` | operators | Seeing a plugin, a page, or one value of it. |
 | `soulpanel.sessions.others` | operators | Seeing and ending the sessions of others. |
 | `soulpanel.stop` | operators | `/soulpanel start`, `/soulpanel stop` |
@@ -118,7 +137,9 @@ page and each value: `soulpanel.edit.shop.prices` stands for everything on that 
 ## Settings
 
 They are in `plugins/soulpanel/config.toml`; `/soulpanel reload` reads them again. A session that is
-open ends if the website, the rights or the plugins are others then.
+open ends if the website, the rights or the plugins are others then. Roles are in `roles.toml` beside
+it, which explains itself; what somebody loses there they lose at once, what is new counts with their
+next link.
 
 ### `[site]`
 
@@ -144,10 +165,13 @@ Open pages.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `most` | `8` | Sessions at the same time, of everybody together. Guests have a limit of their own. |
+| `per-person` | `2` | Sessions one person has at the same time, such as one at the computer and one on the phone. |
 | `idle-minutes` | `30` | Minutes without a click until a session ends. |
 | `most-hours` | `8` | Hours after which a session ends in any case. |
 | `after-leaving-minutes` | `30` | Minutes a session goes on after its player has left the game. Meanwhile pages can be read, but nothing can be changed, since nobody can say what the player may do then. 0: it ends when they leave. |
 | `look-seconds` | `10` | Seconds after which the pages somebody has open are read again, for plugins that do not tell of their changes. 0: never. |
+| `survive-restart` | `true` | Whether open pages go on after a restart of the server. What is needed for that is in sessions.json; nobody else should be able to read it. |
 
 ### `[rights]`
 

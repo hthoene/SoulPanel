@@ -5,7 +5,7 @@ use soulkit_api::sdk::data;
 
 use super::shop::Way;
 use super::{MIA, Scene, at, owner, results, save, set};
-use crate::{Guest, Owner};
+use crate::{Guest, Over, Owner};
 
 fn page(name: &str) -> Data {
     data!({ "ask": "page", "plugin": "shop", "page": name })
@@ -243,4 +243,67 @@ fn a_guest_has_what_the_role_and_the_inviter_have_now() {
         .insert("soulpanel.invite".into());
     assert!(desk.has_lost());
     assert_eq!(desk.owner().who, MIA);
+}
+
+#[test]
+fn everybody_sees_and_ends_their_own_sessions_and_others_only_with_the_right() {
+    let scene = Scene::new("list", &[("shop", Way::Fine)]);
+    scene.only(&["soulpanel.see"], "");
+    let ended = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let tom = Owner {
+        who: soulkit::command::Sender::Player(9),
+        name: "Tom".into(),
+        guest: None,
+    };
+    for (number, owner) in [(2, owner()), (3, guest("look")), (4, tom)] {
+        let ended = std::sync::Arc::clone(&ended);
+        let listed = crate::Listed {
+            number,
+            owner,
+            since: 5,
+            browser: None,
+        };
+        let end = Box::new(move |over| ended.lock().unwrap().push((number, over)));
+        let entered = scene
+            .shared
+            .sessions
+            .enter(listed, None, end, Box::new(|_| {}));
+        entered.unwrap();
+    }
+    let ask = |desk: &crate::Desk| {
+        let Data::List(all) = at(&desk.answer(&data!({ "ask": "sessions" })), "sessions").clone()
+        else {
+            return Vec::new();
+        };
+        let names = all.iter().map(|one| at(one, "person").clone());
+        names.collect()
+    };
+    let end = |desk: &crate::Desk, number: i64| {
+        at(
+            &desk.answer(&data!({ "ask": "end-session", "session": number })),
+            "refused",
+        )
+        .clone()
+    };
+    let desk = scene.desk_of(owner());
+    assert_eq!(ask(&desk), ["Mia".into(), "Lena".into()]);
+    // Tom's is answered like one there is not.
+    assert_eq!(
+        desk.answer(&data!({ "ask": "end-session", "session": 4 })),
+        desk.answer(&data!({ "ask": "end-session", "session": 40 }))
+    );
+    assert_eq!(end(&desk, 3), Data::Null);
+    // A guest learns nothing of it.
+    let lena = scene.desk_of(guest("look"));
+    assert_eq!((ask(&lena), end(&lena, 2)), (vec![], "not-found".into()));
+    let right = "soulpanel.sessions.others".to_owned();
+    scene.town.allowed.lock().unwrap().insert(right);
+    let desk = scene.desk_of(owner());
+    assert_eq!(ask(&desk), ["Mia".into(), "Tom".into()]);
+    assert_eq!((end(&desk, 4), end(&desk, 2)), (Data::Null, Data::Null));
+
+    assert_eq!(
+        *ended.lock().unwrap(),
+        [(3, Over::Game), (4, Over::Game), (2, Over::Browser)]
+    );
 }
