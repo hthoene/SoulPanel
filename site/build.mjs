@@ -118,6 +118,8 @@ const once = {
     };
     await collect(join(root, 'src/style/door.css'));
     await collect(join(root, 'src/style/site.css'));
+    // A page of its own, where nothing is there yet.
+    there.add(join(root, PRIVACY));
     build.onResolve({ filter: /\.css$/ }, ({ kind, path, importer }) => {
       if (kind !== 'import-rule' || there.has(importer)) return undefined;
       const file = path.startsWith('.')

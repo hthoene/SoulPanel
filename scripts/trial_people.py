@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | whitelist | guests | later | asked | buttons | files | several | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | whitelist | guests | later | asked | buttons | files | several | website | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
@@ -13,6 +13,7 @@ usage: trial_people.py [roles | two | loses | whitelist | guests | later | asked
 - buttons     what a button does, work that goes on for longer, and who may do and see that
 - files       a list into a plugin and out of it, a lost connection, hostile files, and all settings as
               a text into another plugin
+- website     buttons, a question about several objects, and proposals, all of it in two browsers
 - restart     both go on after a restart, and a role that is another one meanwhile does not
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
@@ -269,7 +270,12 @@ class People(Safety):
         self.warden("forget", "Mia soulpanel.edit.shop.settings.price")
         mia.leave()
         self.server.wait_for("Mia lost connection", 10)
-        answer = page.saves(change(72, page.values()["price"]["version"], "price"))
+        # The line comes a moment before the server has let go of her.
+        for _ in range(20):
+            answer = page.saves(change(72, page.values()["price"]["version"], "price"))
+            if answer.get("refused") == "offline" or "saved" in str(answer):
+                break
+            time.sleep(0.1)
         self.check("nothing while the inviter is away", answer.get("refused") == "offline" and "Mia" in answer["text"], answer)
         self.mia = mia = self.joins("Mia")
         self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "A browser on another system")
@@ -568,6 +574,91 @@ class People(Safety):
         self.check("which nobody has saved", answer["values"]["price"]["value"] == price == self.file()["price"], answer)
         self.check("what gives power stays in the browser", reads(command="op Mia").get("refused") == "not-allowed")
 
+    def website(self):
+        browser, other, mia, tom = self.browser, self.other, self.mia, self.tom
+        self.ends()
+        self.warden("forget", "Tom soulpanel.role.shop")
+        for node in ("see.shop", "propose.shop"):
+            self.warden("allow", f"Tom soulpanel.{node}")
+        self.lets_in(mia, browser)
+        self.lets_in(tom, other)
+        dialog = "document.querySelector('dialog[open]')"
+
+        browser.go("shop", "settings")
+        browser.press("Suggest a price")
+        browser.order(until=f"!!{dialog}?.querySelector('input')")
+        browser.order(type="7", into="dialog[open] input")
+        browser.press("Suggest a price")
+        self.check("a button proposes a value", browser.shows("It proposes 1 change"), browser.text())
+        browser.press("Discard")
+        browser.change("shop", "settings", price=12)
+        self.check("it saves", browser.saves("shop"))
+        browser.press("Count all eggs")
+        self.check("work goes on and ends", browser.shows("eggs"), browser.text())
+
+        # What a mark of the server makes stricter is asked about in the game, for all of them at once.
+        text = self.settings.read_text()
+        self.settings.write_text(re.sub(r"^power = \[\]", 'power = ["shop.animals.feed"]', text, flags=re.M))
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+        self.ends()
+        self.lets_in(mia, browser)
+        weighs = lambda: [self.animals()[name]["weight"] for name in ("leo", "max")]
+        before = weighs()
+        for word, more in (("refuse", 0), ("allow", 1)):
+            browser.go("shop", "animals")
+            browser.chooses("leo", "max")
+            start = len(mia.lines)
+            browser.press("Feed")
+            browser.shows("leo and max", dialog)
+            browser.press("Feed")
+            asked = mia.hears("gives power over the server", start)
+            self.check("the game asks", asked, mia.lines[start:])
+            named = mia.hears("leo.*max", start)
+            self.check("and names all of them", named, mia.lines[start:])
+            mia.say(f"soulpanel {word}")
+            done = browser.shows("done to 2 animals") if more else browser.shows("You have said no", "document.body")
+            time.sleep(1)
+            self.check(f"{word}: that counts", done and weighs() == [weight + more for weight in before], (before, weighs()))
+            browser.order(see="location.reload()")
+            browser.shows("leo")
+        self.settings.write_text(text)
+        self.expect("soulpanel reload", "read again|loaded|Settings")
+
+        self.ends()
+        self.lets_in(mia, browser)
+        self.lets_in(tom, other)
+        price = self.file()["price"]
+        other.change("shop", "settings", price=price + 9, name="Toms shop")
+        other.press("Review and propose")
+        other.order(type="for the sale", into="dialog[open] textarea")
+        other.press("Propose 2 changes")
+        self.check("he is told that somebody else decides", other.shows("Somebody else decides about it"), other.text())
+        self.check("nothing has changed", self.file()["price"] == price, self.file())
+        browser.go("proposals")
+        self.check("she sees it with the reason", browser.shows("2 changes by Tom") and browser.shows("for the sale"), browser.text())
+        browser.press("2 changes by Tom")
+        browser.shows("What would change")
+        for title, choice in (("Price of an egg", "Yes"), ("Name", "No")):
+            group = f"[...document.querySelectorAll('.sp-decisions li')].find((li) => li.innerText.includes({json.dumps(title)}))"
+            pick = f"[...{group}.querySelectorAll('label, button, [role=radio]')].find((one) => one.innerText.trim() === {json.dumps(choice)})"
+            browser.order(until=f"!!{pick}")
+            browser.order(see=f"{pick}.click()")
+        browser.order(until="!!document.querySelector('form.sp-form textarea')")
+        browser.order(type="the name stays", into="form.sp-form textarea")
+        start = len(tom.lines)
+        browser.press("Agree to 1 change, refuse 1")
+        self.check("she decides about each", browser.shows("Decided"), browser.text())
+        self.check("the price is saved, the name is not", self.reaches("price", price + 9) and self.file()["name"] != "Toms shop", self.file())
+        self.hears("he hears the reason in the game", tom.hears("The reason", start) or "", "the name stays")
+        for node in ("see.shop", "propose.shop"):
+            self.warden("forget", f"Tom soulpanel.{node}")
+        self.warden("allow", "Tom soulpanel.role.shop")
+        browser.go("proposals")
+        self.check("nothing waits any more", browser.shows("Nothing waits"), browser.text())
+        for node in ("see.shop", "propose.shop"):
+            self.warden("forget", f"Tom soulpanel.{node}")
+        self.warden("allow", "Tom soulpanel.role.shop")
+
     def restart(self):
         browser, other, server = self.browser, self.other, self.server
         self.ends()
@@ -604,6 +695,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "whitelist", "guests", "later", "asked", "buttons", "files", "several", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "whitelist", "guests", "later", "asked", "buttons", "website", "files", "several", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

@@ -2,13 +2,36 @@
 
 The service delivers SoulPanel's website and passes sealed messages between browsers and game servers. It is one program without a database, a volume or accounts, and it cannot read what it passes on ([protocol](protocol.md), section 5). Most people use the hosted one; this page is for everybody who wants their own.
 
-**State: there is no release yet.** Until then `scripts/image.sh` builds image and program from this repository.
+**State: there is no release yet,** and so no image to download: [build it yourself](#until-there-is-a-release) first.
+
+| You want | Go to |
+|---|---|
+| a website of your own with a domain | [With Docker and Caddy](#with-docker-and-caddy), from nothing to running |
+| to put it behind a web server you have | [Behind nginx or another proxy](#behind-nginx-or-another-proxy) |
+| only to try it, or use it alone | [Without Docker](#without-docker-on-ones-own-computer) |
+| to update, block somebody, or see what goes on | [What the operator can do](#what-the-operator-can-do-while-it-runs) and [What to watch](#what-to-watch) |
 
 ## With Docker and Caddy
 
-1. Copy [`deploy/compose.yaml`](../deploy/compose.yaml) and [`deploy/Caddyfile`](../deploy/Caddyfile) into a folder and put your domain into `compose.yaml`. The domain has to lead to this machine, and the ports 80 and 443 have to be open. Caddy gets the certificate.
-2. `docker compose up -d`
-3. In SoulPanel's settings on the game server: `site.address = "https://panel.example.org"`
+You need a Linux machine (x86-64) that can be reached from the internet, with [Docker](https://docs.docker.com/engine/install/), and a domain or a subdomain.
+
+1. **Domain:** let it lead to the machine, with a record `A` for its IPv4 address, and `AAAA` if it has IPv6. Open the ports 80 and 443 in the firewall.
+2. **Files:** copy [`deploy/compose.yaml`](../deploy/compose.yaml) and [`deploy/Caddyfile`](../deploy/Caddyfile) into a folder.
+3. **Fill in** two things in `compose.yaml`: `DOMAIN`, and `SOULPANEL_OPERATOR`, [who you are](#the-page-about-privacy).
+4. **Start:** `docker compose up -d` in this folder. Caddy gets the certificate by itself, which takes a moment the first time.
+5. **Look:** `https://<your domain>/healthz` answers `ok`. If not, `docker compose logs` says why; mostly the domain does not lead there yet, or port 80 is closed.
+6. **Tell the game server:** `site.address = "https://<your domain>"` in `plugins/soulpanel/config.toml`, then `/soulpanel reload`. `/soulpanel` gives the first link, or says why the website cannot be reached.
+
+### Until there is a release
+
+On a computer with Rust, Node.js 24 and `musl-gcc` (Debian: `musl-tools`), in a copy of this repository:
+
+```sh
+IMAGE=ghcr.io/hthoene/soulpanel:1 scripts/image.sh     # with docker, podman or buildah
+docker save ghcr.io/hthoene/soulpanel:1 | ssh <your machine> docker load
+```
+
+The name is the one in `compose.yaml`, so nothing has to be changed there. `docker compose up -d` takes the image that is there.
 
 ## Behind nginx or another proxy
 
@@ -28,6 +51,18 @@ docker run -d --read-only --cap-drop ALL -p 127.0.0.1:8080:8080 \
 
 `scripts/image.sh` also leaves the program as a single file in `target/image/`. It runs on any Linux (x86-64) without anything else: `SOULPANEL_LISTEN=127.0.0.1:8080 ./soulpanel-service`. Browsers allow the encryption only with HTTPS or on `localhost`, so `http://localhost:8080` works, also through an SSH tunnel, and `http://192.0.2.7:8080` does not.
 
+## The page about privacy
+
+The website has a page `privacy.html`, linked before a session begins. It says what the service stores and for how long, as in [What is stored](#what-is-stored). **Whoever runs the service is responsible for it and fills in who they are,** in `SOULPANEL_OPERATOR`: name, postal address, a way to reach them such as a mail address, and the company at which the machine stands. Every line there is a line on the page. Without it the page says that nobody has written it down.
+
+Then look whether the rest is true for you:
+
+- **Addresses in the log** are off by default. If you switch them on, delete the log [after 14 days](#what-is-stored).
+- **Something in front of the service,** such as a proxy with a log, a protection against attacks or a content delivery network, sees addresses as well. The files in `deploy/` keep no such log. Whatever else you use belongs on the page.
+- **Another text:** take the website out of the program (`site/dist` after `npm run build` in `site/`), put it into a folder `1` below the one `SOULPANEL_SITE` names, and change `1/privacy.html` there. After an update it has to be done again.
+
+This is no legal advice. The text is a draft until the first release.
+
 ## Settings
 
 Environment variables, all with a default. A wrong value is named and stops the start. `soulpanel-service --help` prints the same table.
@@ -40,6 +75,7 @@ Environment variables, all with a default. A wrong value is named and stops the 
 | `SOULPANEL_MORE_FOR` | nobody | Addresses that get more, such as those of hosting companies, where many game servers share one. |
 | `SOULPANEL_ORDERS` | none | The file with the operator's orders. It is read at the start and after the signal HUP. |
 | `SOULPANEL_SITE` | the one in the program | A folder with another website, with one folder for each main version. |
+| `SOULPANEL_OPERATOR` | nobody | Who runs the service, for the page `privacy.html`: name, address, a way to reach them, and which company the machine stands at. Lines are kept. |
 | `SOULPANEL_LOG_ADDRESSES` | false | Whether messages about limits name addresses. If so, delete the log after 14 days. |
 | `SOULPANEL_ROOMS` | 500 | Rooms at the same time. |
 | `SOULPANEL_ROOM_MB` | 100 | What a room passes on in its whole life, in MB. Then it ends. |
@@ -91,11 +127,27 @@ version-off 1              # an old main version of site and protocol
 - `end` takes the name from the list, or **the first 23 letters behind the `#` of a link** that somebody reports. The rest of a link is secret and is refused, so that it does not lie around in this file.
 - With Docker mount the **folder** of the file, read-only (`./orders:/orders:ro`). Of a single file the container keeps seeing the old one after many editors have saved.
 
-**Stopping and updating:** the service tells both sides, which come back by themselves within seconds, with the same session and no new code. It needs less than 6 seconds to stop.
+**Blocking somebody:** let the service list the rooms (`USR1`), find the address in the log, write `block <address>` into the orders and let it read them again (`HUP`). Without the list: whoever reports a link gives you its beginning for `end`. For orders the example with Docker has two lines to switch on in `compose.yaml`; the file `orders/orders.txt` has to be there before the start.
+
+**Updating:** `docker compose pull && docker compose up -d`, and the same without `pull` after building the image yourself. The plugin on the game servers need not be updated at the same time.
+
+**Stopping:** the service tells both sides, which come back by themselves within seconds, with the same session and no new code. It needs less than 6 seconds to stop.
 
 **Old main versions:** a main version of site and protocol is delivered for at least 12 months after the next one has come. It is switched off earlier only if it has a hole that cannot be closed. Whoever then opens an old link reads that the plugin has to be updated.
 
 `/healthz` answers `ok`, `/version.json` names the version and the main versions it delivers.
+
+## What to watch
+
+| Look at | It is fine if | Otherwise |
+|---|---|---|
+| `https://<your domain>/healthz` | `ok`; a program that watches websites can ask for it every minute | `docker compose ps` and `docker compose logs` |
+| the log: `docker compose logs soulpanel` | next to nothing stands there | `limits in the last minute: …` names the limit. Now and then is normal. If it goes on, list the rooms: one address with many is abuse, or a hosting company with many game servers, which belongs into `SOULPANEL_MORE_FOR` |
+| `amount of the day` in such a line | it is not there | all rooms together have used up `SOULPANEL_DAY_GB`; raise it if your machine has the traffic |
+| `no connection could be taken in` | it is not there | too many open files: raise the limit of the system |
+| memory: `docker stats` | some 10 MB | up to `SOULPANEL_WAITING_MB` more is somebody who reads slowly on purpose, and goes away by itself |
+
+Nothing has to be backed up: what the service knows is over with it. Only `compose.yaml`, `Caddyfile` and your orders are worth a copy.
 
 ## What is stored
 
@@ -108,7 +160,7 @@ Nothing on a disk. In memory:
 | Sealed messages | pass them on | until the other side has taken them, 30 seconds at most for each |
 | Time and amount | limits | while the room exists; for an address 24 hours |
 
-**The log** holds start and stop, warnings and once a minute how often limits were reached. It never holds tokens, names of rooms, links, addresses of pages or contents. **Addresses of visitors** stand in it only with `SOULPANEL_LOG_ADDRESSES=true` and after `USR1`. Whoever wants that deletes the log after 14 days at the latest, for instance with the journal of systemd: `MaxRetentionSec=14day` in `journald.conf` and `driver: journald` in `compose.yaml`; Docker's own log is limited by size only.
+**The log** holds start and stop, warnings and once a minute how often limits were reached. It never holds tokens, links, addresses of pages or contents, and the beginning of the name of a room only in the list after `USR1`. **Addresses of visitors** stand in it only with `SOULPANEL_LOG_ADDRESSES=true` and after `USR1`. Whoever wants that deletes the log after 14 days at the latest, for instance with the journal of systemd: `MaxRetentionSec=14day` in `journald.conf` and `driver: journald` in `compose.yaml`; Docker's own log is limited by size only.
 
 There are no cookies, no accounts, no analytics and nothing from other servers. A proxy may keep a log of its own: Caddy does not by itself, nginx does, so the example turns it off.
 

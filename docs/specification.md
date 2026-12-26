@@ -801,13 +801,13 @@ What the service processes, as a base for the privacy page:
 | Data | Why | How long |
 |---|---|---|
 | IP address of browser and game server | the connection, limits | while connected; counters 1 hour, that of the amount 24 hours. In the log only if the operator wants it, then at most 14 days |
-| Name of a room (random) | brings both together | while it exists; not in the log |
+| Name of a room (random) | brings both together | while it exists; in the log only its beginning, if the operator has the rooms listed |
 | Time and amount of sealed messages | limits | while the room exists; for an address 24 hours |
 | Contents: names, settings, regions | **not readable for the service** | passed on; in memory until the other side has them, 30 seconds at most |
 
-[hosting.md](hosting.md#what-is-stored) has the same with the log and proxies.
+[hosting.md](hosting.md#what-is-stored) has the same with the log and proxies. The page `privacy.html` of the website says it to visitors, with who runs the service (`SOULPANEL_OPERATOR`).
 
-No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: language, light or dark, and the key by which it is recognised (30 days; a button removes everything). On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
+No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: language, light or dark, descriptions of pages (encrypted, 30 days), what was typed and not saved, and the key by which it is recognised, which stays until a button or the browser removes it. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
 
 ## 17. Settings
 
