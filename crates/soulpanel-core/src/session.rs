@@ -35,6 +35,9 @@ pub const CAN: [&str; 11] = [
     "undo-1",
 ];
 
+/// How often the server is asked whether somebody who is out of the game could come back.
+const AWAY: Duration = Duration::from_secs(5);
+
 /// How long a browser has to greet.
 const GREETING: Duration = Duration::from_secs(10);
 /// Shorter breaks of its connection are not worth a word in the game.
@@ -189,6 +192,8 @@ pub struct Session {
     silent: BTreeMap<At, Instant>,
     /// Since when its person is out of the game.
     left: Option<Instant>,
+    /// When the server was asked last whether they could come back.
+    checked: Instant,
     /// When the invitation of a guest ends.
     until: Option<Instant>,
     questions: Bucket,
@@ -291,6 +296,7 @@ impl Session {
             since: now,
             used: now,
             looked: now,
+            checked: now,
             browser: None,
             opened: 0,
             at: None,
@@ -710,12 +716,19 @@ impl Session {
         is_wanted.then(|| self.looked + Duration::from_secs(u64::from(seconds)))
     }
 
+    /// When to ask the server again about somebody who is out of the game: it says nothing by itself
+    /// of a ban or a change of the whitelist.
+    fn checks(&self) -> Option<Instant> {
+        self.left.map(|left| self.checked.max(left) + AWAY)
+    }
+
     /// When [`tick`](Self::tick) has something to do next.
     pub fn next(&self) -> Instant {
         let ends = self.ends().map(|(at, _)| at);
         let silent = self.silent.values().map(|since| *since + GREETING);
         ends.chain(silent)
             .chain(self.looks())
+            .chain(self.checks())
             .min()
             .unwrap_or(self.since)
     }
@@ -728,6 +741,12 @@ impl Session {
             Some((_, Over::Idle)) if self.desk.saves.are_running() => self.used = now,
             Some((_, over)) => return self.end(over),
             None => {}
+        }
+        if self.checks().is_some_and(|at| at <= now) {
+            self.checked = now;
+            if self.desk.has_lost() {
+                return self.end(Over::Rights);
+            }
         }
         let late: Vec<_> = self
             .silent
