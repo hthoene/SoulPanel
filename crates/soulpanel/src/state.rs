@@ -100,6 +100,7 @@ impl State {
         let settings = self.shared.settings.get();
         let texts = self.live.texts();
         texts.use_name(&settings.messages.prefix);
+        texts.use_default_language(&settings.messages.default_language);
         texts.use_palette(settings.colors.palette());
     }
 

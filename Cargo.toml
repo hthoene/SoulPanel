@@ -15,10 +15,10 @@ soulpanel-wire = { path = "crates/soulpanel-wire" }
 soulpanel-link = { path = "crates/soulpanel-link" }
 soulpanel-core = { path = "crates/soulpanel-core" }
 # What all plugins share. It brings the SDK of Soulshale along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "05791fc88a8f01b4273ab643de7888af7d43b5de", default-features = false }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "05791fc88a8f01b4273ab643de7888af7d43b5de" }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "05791fc88a8f01b4273ab643de7888af7d43b5de" }
-soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "05791fc88a8f01b4273ab643de7888af7d43b5de" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "7e4773f5df02edec90fb096332f995ee22ba8311", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "7e4773f5df02edec90fb096332f995ee22ba8311" }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "7e4773f5df02edec90fb096332f995ee22ba8311" }
+soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "7e4773f5df02edec90fb096332f995ee22ba8311" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # Files people edit by hand that are no settings, such as roles.toml. The version SoulKit uses.

@@ -242,7 +242,7 @@ impl Shared {
         let heads = Desk::aside(self, owner).heads();
         let count = heads.iter().filter(|head| !head.is_own).count();
         if count > 0 {
-            let line = Message::new("proposals.wait").arg(count);
+            let line = Message::new("proposals.wait").arg(Message::count(count));
             self.server.tell(Sender::Player(player), vec![line]);
         }
     }

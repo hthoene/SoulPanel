@@ -18,7 +18,7 @@ fn line(head: &Head) -> Message {
     };
     let names: Vec<_> = head.places.iter().take(MOST_PLACES).map(|(.., name)| name.clone()).collect();
     let more = if head.places.len() > MOST_PLACES { ", …" } else { "" };
-    let line = Message::new("proposals.line").arg(head.number).arg(person).arg(head.count);
+    let line = Message::new("proposals.line").arg(head.number).arg(person).arg(Message::count(head.count));
     let line = line.arg(format!("{}{more}", names.join(", "))).arg(now().saturating_sub(head.at) / 60);
     let line = line.arg(time(head.until));
     if head.why.is_empty() {
