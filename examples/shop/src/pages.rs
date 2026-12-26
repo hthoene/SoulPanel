@@ -1,7 +1,7 @@
 //! What the pages are made of.
 
 use soulkit_api::panel::{
-    Block, Choice, Column, Description, Mark, Noun, PageInfo, PageText, Shape,
+    Block, Choice, Column, Description, FILES, Mark, Noun, PageInfo, PageText, Shape,
 };
 
 /// The page of settings.
@@ -25,7 +25,9 @@ pub fn description() -> Description {
     let mut animals = PageInfo::objects(ANIMALS, "Animals");
     animals.verbs = ["change", "make", "remove"].map(Into::into).into();
     animals.mark = Mark::Careful;
-    Description::new(vec![PageInfo::new(SETTINGS, "Settings"), animals])
+    let mut pages = Description::new(vec![PageInfo::new(SETTINGS, "Settings"), animals]);
+    pages.can.push(FILES.to_owned());
+    pages
 }
 
 fn settings() -> PageText {

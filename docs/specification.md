@@ -702,7 +702,7 @@ Drawing freely, a painter for pixel art, a node editor for quests, a 3D view, a 
 
 ### 12.1 Into the server
 
-A `file` field or button names the kinds (`schem`, `csv`, `yml`, `png`), the largest size, one or several.
+A block `import` names the kinds (`schem`, `csv`, `yml`, `png`), the largest size, one or several.
 
 1. The browser shows name and size and checks both.
 2. The server checks the right `import`, the limits, and asks the plugin whether it would take the file.
@@ -715,7 +715,9 @@ Cancelled, not confirmed within an hour, or the server stopped: the plugin's hel
 
 ### 12.2 Out of the server
 
-`export`: the plugin gives the pieces, the browser puts them together. Schematics, a list as CSV, regions, **all settings of a plugin** as one text without secrets, which can be imported on another server as ordinary changes with a comparison first.
+`export`: the plugin gives the pieces, the browser puts them together. Schematics, a list as CSV, regions. Whoever has the file has every value in it, so it takes the right `export` and those to see all of the page.
+
+**All settings of a plugin** as one text without secrets, which can be imported on another server as ordinary changes with a comparison first. SoulPanel makes it from the pages, so a plugin has nothing to do for it. Pages of objects are in it only if the plugin says that they are settings, too; what players have made is not.
 
 ### 12.3 Every file is hostile
 
@@ -831,7 +833,7 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 | `guests.enabled`, `.most`, `.valid-days`, `.wait-hours` • | `true`, 20, 7, 24 | guests do not count for `sessions.most` |
 | `guests.standing` | `false` | P3 |
 | `proposals.most`, `.keep-days`, `.own` • | 100, 30, `false` | 20 of one person at most |
-| `files.enabled`, `.max-size`, `.per-day` | `true`, 32 MB, 500 MB | |
+| `files.enabled`, `.most-mb`, `.per-day-mb` • | `true`, 32, 500 | one file, and all of everybody in 24 hours, in both directions |
 | `limits.saves-a-minute` • | 30 | for each session |
 | `log.days`, `.size-mb` • | 90, 50 | |
 | `log.values`, `.also-console` • | `true`, `false` | |

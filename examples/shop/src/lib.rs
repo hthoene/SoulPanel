@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod files;
 mod pages;
 mod shop;
 
@@ -128,19 +129,22 @@ impl ConcurrentPlugin for ShopPlugin {
         let path: PathBuf = folder.join("shop.cbor");
         let bytes = read(&path).map_err(|error| failed(&error))?;
         let shop = if bytes.is_empty() {
-            Shop::new()
+            Shop::new(None)
         } else {
-            Shop::from_file(&Data::decode(&bytes)?)?
+            Shop::from_file(&Data::decode(&bytes)?, None)?
         };
         fs::create_dir_all(&folder).map_err(|error| failed(&error))?;
+        shop.clean();
         let shop = Arc::new(shop);
 
-        // It answers from memory, so it may do so anywhere.
+        // It answers from memory, so it may do so anywhere, except for files: those refuse a tick
+        // themselves.
         let answers = Arc::clone(&shop);
         let offer = Offer::new(load, &format!("{id}:{}", panel::NAME), panel::VERSION);
         let has = |function: &str| shop.has(function);
         panel::offer(offer.in_background(), has, move |function, _, call| {
-            answers.answer(function, call.data())
+            let caller = (call.caller(), call.caller_kind());
+            answers.answer_to(caller, function, call.data())
         })
         .register()?;
 
@@ -201,7 +205,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("shop-by-hand-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join("shop.cbor");
-        let (shop, mut known) = (Shop::new(), Vec::new());
+        let (shop, mut known) = (Shop::new(None), Vec::new());
         write(&path, &shop, &mut known).unwrap();
         assert!(shop.set_by_hand("price", "33"));
         fs::write(&path, b"by hand").unwrap();

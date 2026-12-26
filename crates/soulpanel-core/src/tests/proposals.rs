@@ -1,6 +1,7 @@
 //! Changes that wait for somebody else, and the question to others.
 
 use soulkit::command::Sender;
+use soulkit_api::panel::{Block, Mark, Shape};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
@@ -286,4 +287,19 @@ fn for_a_guest_the_inviter_is_asked_or_whoever_may_approve() {
         files.contains("\"by\":\"Mia\"") && files.contains("\"person\":\"Lena\""),
         "{files}"
     );
+}
+
+#[test]
+fn whoever_decides_sees_people_by_their_names() {
+    let scene = Scene::new("propose-names", &[("shop", Way::Fine)]);
+    let people = Shape::list(Shape::player(), 9);
+    let owners = Block::field("owners", "Owners", people).mark(Mark::Normal);
+    scene.town.shops().get_mut("shop").unwrap().more = vec![owners];
+    let tom = scene.joins(8, Some(&PROPOSES));
+    let mia = "00000000-0000-0000-0000-000000000007";
+    let change = set("shop", "owners", vec![Data::from(mia)], "none");
+    does(&tom, &propose("a", vec![change], ""));
+    let seen = scene.ask(&data!({ "ask": "proposal", "proposal": 1 }));
+    let names = at(&seen, "changes/0/names");
+    assert_eq!(at(names, mia), &"Mia".into(), "{seen:?}");
 }

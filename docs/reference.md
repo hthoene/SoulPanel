@@ -271,6 +271,16 @@ How much a browser may ask for.
 |---|---|---|
 | `saves-a-minute` | `30` | Saves a minute. |
 
+### `[files]`
+
+Files somebody brings into a plugin or takes out of one in the browser. SoulPanel hands them on piece by piece and keeps none.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Whether that is possible at all. |
+| `most-mb` | `32` | Megabytes of one file. A plugin can allow less for its own. |
+| `per-day-mb` | `500` | Megabytes of all files of everybody in 24 hours. |
+
 ### `[proposals]`
 
 Changes of people who may only propose them, or which nobody could agree to in time. They are in proposals/ until somebody decides.
