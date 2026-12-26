@@ -16,11 +16,14 @@ use super::agree::Wish;
 use super::apply::{APPLYING, NOT_CERTAIN};
 use super::judge::{Seen, asked_by};
 use super::{CHECKING, Job, Part, at};
-use crate::data::{Answer, Place, asked, field, fields, hidden, map, plain, shown, text};
+use crate::data::{
+    Answer, MOST_ASKED, Place, asked, field, fields, hidden, map, plain, short, shown, text,
+};
 use crate::desk::{Desk, Owner};
 use crate::disk::{Care, Open};
-use crate::pages::{View, of_place};
-use crate::raw::{Button, blocks_for};
+use crate::files::{Moving, Way};
+use crate::pages::{Closed, View, of_place};
+use crate::raw::{Button, blocks_for, rank};
 use crate::rights::{For, Grant, Verb};
 
 /// Work of all people that is remembered. The oldest that is over goes first.
@@ -66,12 +69,15 @@ impl Orders {
 }
 
 /// What a button is called, and what was typed, for the question and the log.
+#[derive(Clone)]
 struct Said {
     title: String,
     asks: Vec<Message>,
     /// Without secrets.
     detail: String,
     names: String,
+    /// The file whose preview was agreed to.
+    file: Option<Moving>,
 }
 
 impl Desk {
@@ -99,16 +105,28 @@ impl Desk {
         {
             return Err(refused.clone());
         }
-        let (button, fields) = self.may_press(&view, name)?;
+        let file = text(question, "file").map(|id| {
+            let file = self.files.get(Way::In, id);
+            let file = file.filter(|file| file.place == place && file.block == name);
+            file.ok_or_else(|| {
+                let text = "This file is not there any more. Begin again.";
+                Refused::new(Reason::NotFound, text)
+            })
+        });
+        let file = file.transpose()?;
+        let (button, fields) = self.may_press(&view, name, file.as_ref())?;
         verify(&fields, &typed)?;
         let step = question.field("step");
         if step.is_some_and(|step| *step != Data::Null) {
             // The interface cannot ask a plugin about one step, and with all of it, it would be done.
             return Ok(data!({ "done": Data::Fields(BTreeMap::new()) }));
         }
-        let said = said(&seen, &view, &place, &button, &fields, &typed);
-        if button.mark == Mark::Power {
-            self.agree_to_press(job, &place, &seen, name, &said.asks)?;
+        let mut said = said(&seen, &view, &place, &button, &fields, &typed);
+        if let Some(file) = file {
+            said.add(file)?;
+        }
+        if rank(&button.mark) == rank(&Mark::Power) {
+            self.agree_to_press(job, &place, &seen, name, &said)?;
         }
         self.send(job, &part, &seen, name, &typed, &said)
     }
@@ -123,7 +141,13 @@ impl Desk {
 
     /// Whether they may do it, and the fields that are typed before. A field that tells its plugin
     /// what stands in it is one as well, if it may be changed.
-    fn may_press(&self, view: &View, name: &str) -> Answer<(Button, BTreeMap<String, Block>)> {
+    /// Of what takes a file, `file` is the one whose preview was seen.
+    fn may_press(
+        &self,
+        view: &View,
+        name: &str,
+        file: Option<&Moving>,
+    ) -> Answer<(Button, BTreeMap<String, Block>)> {
         self.is_open()?;
         let by_path = |blocks: Vec<Block>| {
             let named = blocks
@@ -135,14 +159,26 @@ impl Desk {
             if let Some(closed) = &button.closed {
                 return Err(Refused::new(Reason::NotAllowed, closed.text()));
             }
+            let mut button = button.clone();
+            if button.block.is_export() || !button.block.is_import() && file.is_some() {
+                return Err(hidden());
+            }
+            if button.block.is_import() {
+                let preview = file.and_then(|file| Some((file, file.preview.as_ref()?)));
+                let (file, (_, mark)) = preview.ok_or_else(|| {
+                    let text = "Look first at what the file would do.";
+                    Refused::new(Reason::Invalid, text)
+                })?;
+                self.raise(&mut button, mark, file)?;
+            }
             let inner = button.block.blocks().into_iter();
             let fields = inner.flat_map(|block| block.values()).collect();
-            return Ok((button.clone(), by_path(fields)));
+            return Ok((button, by_path(fields)));
         }
         let field = view.fields.get(name);
         let block = field.and_then(|field| field.block.as_ref());
         let block = block.filter(|block| block.get::<bool>("tell") == Some(true));
-        let (Some(field), Some(block)) = (field, block) else {
+        let (Some(field), Some(block), None) = (field, block, file) else {
             return Err(hidden());
         };
         if let Some(closed) = &field.closed {
@@ -160,29 +196,48 @@ impl Desk {
         Ok((button, by_path(vec![block.clone()])))
     }
 
+    /// A file can give more power than others, and then needs more rights.
+    fn raise(&self, button: &mut Button, mark: &Mark, file: &Moving) -> Answer<()> {
+        button.raise(mark);
+        let refuse = |closed: Closed| Err(Refused::new(Reason::NotAllowed, closed.text()));
+        if button.mark == Mark::Locked {
+            return refuse(Closed::Locked);
+        }
+        for verb in button.needs() {
+            let (place, path) = (&file.place, Some(&*file.block));
+            if self.grants(verb, place, path, For::Changing)? != Grant::Yes {
+                let node = verb.node(&place.plugin, &place.page, path);
+                return refuse(Closed::Right(node));
+            }
+        }
+        Ok(())
+    }
+
     fn agree_to_press(
         &self,
         job: Job<'_>,
         place: &Place,
         seen: &Seen,
         name: &str,
-        asks: &[Message],
+        said: &Said,
     ) -> Answer<()> {
+        let file = said.file.as_ref();
         let may = |desk: &Self| {
             let view = desk.pressed_view(place, seen);
-            view.and_then(|view| desk.may_press(&view, name)).is_ok()
+            let pressed = view.and_then(|view| desk.may_press(&view, name, file));
+            pressed.is_ok()
         };
         let approves =
             |desk: &Self| desk.grants(Verb::Approve, place, None, For::Changing) == Ok(Grant::Yes);
         let wish = Wish {
-            asks,
+            asks: &said.asks,
             may: &may,
             approves: &approves,
         };
         let agreed = self.agree_to(job, &wish).map_err(super::No::refused);
         // It may have taken minutes, and rights can be gone since.
         agreed.and_then(|()| {
-            self.may_press(&self.pressed_view(place, seen)?, name)
+            self.may_press(&self.pressed_view(place, seen)?, name, file)
                 .map(drop)
         })
     }
@@ -197,6 +252,12 @@ impl Desk {
         said: &Said,
     ) -> Answer {
         let order = crate::data::random_name()?;
+        // It is used up by this, whatever becomes of it.
+        if let Some(file) = &said.file
+            && self.files.take(Way::In, &file.id).is_none()
+        {
+            return Err(hidden());
+        }
         let (_, change) = part.changes.first().ok_or_else(hidden)?;
         let place = part.place(change);
         let has_values = self.shared.settings.get().log.values;
@@ -244,7 +305,8 @@ impl Desk {
         let mut press = Press::new(&*order, &*place.page, name);
         press.object.clone_from(&place.object);
         press.values.clone_from(typed);
-        let ended = self.sent(job, part, seen, &mut press);
+        press.file = said.file.as_ref().map(|file| file.file.clone());
+        let ended = self.sent(job, part, seen, &mut press, said);
         let (word, says, why, is_over) = match &ended {
             Ended::Done(..) => ("saved", "done", String::new(), true),
             Ended::Unsaved(..) => (
@@ -327,7 +389,14 @@ impl Desk {
     }
 
     /// Sends it, a second time only if the plugin wants a yes, and that is another request.
-    fn sent(&self, job: Job<'_>, part: &Part, seen: &Seen, press: &mut Press) -> Ended {
+    fn sent(
+        &self,
+        job: Job<'_>,
+        part: &Part,
+        seen: &Seen,
+        press: &mut Press,
+        said: &Said,
+    ) -> Ended {
         let place = Place {
             plugin: part.plugin.clone(),
             page: press.page.clone(),
@@ -356,8 +425,11 @@ impl Desk {
             if number > 0 {
                 break;
             }
-            let asks = [asked_by(part, seen, &wants)];
-            if let Err(no) = self.agree_to_press(job, &place, seen, &press.button, &asks) {
+            let said = Said {
+                asks: vec![asked_by(part, seen, &wants)],
+                ..said.clone()
+            };
+            if let Err(no) = self.agree_to_press(job, &place, seen, &press.button, &said) {
                 return Ended::Refused(no);
             }
             press.id.push_str("-asked");
@@ -541,6 +613,26 @@ impl Desk {
     }
 }
 
+impl Said {
+    /// The same with a file: whoever is asked in the game sees all its plugin has said of it.
+    fn add(&mut self, file: Moving) -> Answer<()> {
+        let (text, mark) = file.preview.clone().ok_or_else(hidden)?;
+        let name = format!("{}, {} bytes", file.name, file.bytes);
+        if rank(&mark) == rank(&Mark::Power) && text.chars().count() > MOST_ASKED {
+            let text = "This file gives power over the server, and what it would do is too long to be \
+                        shown in the game, where you would have to agree to it.";
+            return Err(Refused::new(Reason::Limit, text));
+        }
+        let shown = Message::text(format!("{name}: {text}")).tone(Tone::Value);
+        self.asks
+            .push(Message::new("ask.value").arg(self.title.clone()).arg(shown));
+        self.detail = format!("{name}: {}", short(&text, 200));
+        "a file".clone_into(&mut self.names);
+        self.file = Some(file);
+        Ok(())
+    }
+}
+
 /// How pressing a button has ended.
 enum Ended {
     Done(Box<Pressed>),
@@ -625,5 +717,6 @@ fn said(
         asks,
         detail: line(&|value| shown(Some(value))),
         names: typed.keys().map(name).collect::<Vec<_>>().join(", "),
+        file: None,
     }
 }

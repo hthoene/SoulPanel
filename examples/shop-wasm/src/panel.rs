@@ -136,8 +136,8 @@ impl Objects for Categories {
         Ok(())
     }
 
-    fn saving(&self) -> &Soon {
-        &self.0.saving
+    fn saving(&self) -> Option<&Soon> {
+        Some(&self.0.saving)
     }
 
     fn title(&self, _: &str, category: &Category) -> Option<String> {
@@ -201,8 +201,8 @@ impl Objects for Items {
         Ok(())
     }
 
-    fn saving(&self) -> &Soon {
-        &self.0.saving
+    fn saving(&self) -> Option<&Soon> {
+        Some(&self.0.saving)
     }
 }
 

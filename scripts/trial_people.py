@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | guests | later | buttons | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | guests | later | buttons | files | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
@@ -9,12 +9,17 @@ usage: trial_people.py [roles | two | loses | guests | later | buttons | restart
 - guests      somebody without an account of the game, whoever has invited them, and how that ends
 - later       proposals, a question to somebody else, taking a change back, and the log
 - buttons     what a button does, work that goes on for longer, and who may do and see that
+- files       a list into a plugin and out of it, a lost connection, hostile files, and all settings as
+              a text into another plugin
 - restart     both go on after a restart, and a role that is another one meanwhile does not
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
 By starting the server you accept Minecraft's EULA (https://aka.ms/MinecraftEULA).
 """
 
+import base64
+import hashlib
+import json
 import re
 import sys
 import time
@@ -351,6 +356,121 @@ class People(Safety):
         log = [one["text"] for one in hers.asks("log", count=9)["log"]]
         self.check("the log names it", any("Sell an egg" in one for one in log), log)
 
+    def files(self):
+        mia, tom = self.mia, self.tom
+        self.ends()
+        for node in ("use", "see.shop"):
+            self.warden("allow", f"Tom soulpanel.{node}")
+        self.warden("forget", "Tom soulpanel.role.shop")
+        his, hers = self.sits_down(tom), self.sits_down(mia)
+        place = {"plugin": "shop", "page": "animals"}
+        size = 64 << 10
+        begins = lambda page, id, text, name="list.csv", block="bring": page.asks(
+            "import", id=id, block=block, name=name, bytes=len(text), **place
+        )
+        piece = lambda page, id, text, at: page.asks(
+            "import", id=id, at=at, piece={"bytes": base64.b64encode(text[at : at + size]).decode()}
+        )
+        ends = lambda page, id, text: page.asks("import", id=id, checksum=hashlib.sha256(text).hexdigest())
+        confirms = lambda page, id, **more: page.sends(save() | {"ask": "do", "button": "bring", "file": id} | place)
+
+        def brings(page, id, text):
+            at = begins(page, id, text).get("at")
+            while at is not None and at < len(text):
+                at = piece(page, id, text, at).get("at")
+            answer = ends(page, id, text)
+            while "preview" not in answer and "refused" not in answer:
+                answer = ends(page, id, text)
+            return answer
+
+        kept = self.plugins / "shop/.files"
+        start = hers.asks("start")
+        self.check("the start names the limits", start["files"] == {"most": 32 << 20, "piece": size}, start.get("files"))
+        text = ("name,kind,weight\n" + "".join(f"animal {n} {'x' * 40},ape,{n + 1}\n" for n in range(1990))).encode()
+        self.check("a file is taken", begins(hers, "a", text) == {"at": 0})
+        self.check("the first piece", piece(hers, "a", text, 0) == {"at": size})
+        self.check("it lies under a name of its own", [one.stat().st_size for one in kept.iterdir()] == [size] and "list" not in str(list(kept.iterdir())))
+        hers.say(json.dumps({"again": True}))
+        self.check("after a lost connection it goes on", begins(hers, "a", text) == {"at": size})
+        self.check("with what is missing", piece(hers, "a", text, size) == {"at": len(text)})
+        before = self.file()
+        seen = brings(hers, "a", text)
+        self.check("the plugin says what it would do", seen["preview"]["text"] == "1990 animals, 1990 new, 0 change" and seen["preview"]["mark"] == "careful", seen)
+        self.check("and does nothing yet", self.file() == before)
+        answer = hers.answer(confirms(hers, "a"))
+        self.check("with a yes it does", "1990 animals" in str(answer.get("done")), answer)
+        self.check("the table has them", hers.asks("list", block="all", **{"from": 0}, count=5, **place)["total"] == 1993)
+        self.check("nothing of the file is left", not kept.exists() or not list(kept.iterdir()))
+        # Whatever is wrong with a file ends it.
+        for name, what in {"list.exe": text, "../../ops.csv.sh": text, "list.csv": b"", "big.csv": b" " * (300 << 10)}.items():
+            answer = begins(hers, "b", what, name)
+            self.check(f"{name} is not taken", answer.get("refused") == "invalid", answer)
+        begins(hers, "c", b"leo,lion,1")
+        piece(hers, "c", b"leo,lion,1", 0)
+        self.check("a damaged file is refused", ends(hers, "c", b"leo,lion,2").get("refused") == "invalid")
+        answer = brings(hers, "d", b"leo,tree,1")
+        self.check("a wrong line is named", "Line 1" in answer.get("text", ""), answer)
+        answer = begins(his, "e", text)
+        self.check("Tom brings nothing", answer.get("refused") == "not-allowed", answer)
+        # A file with power is asked about in the game.
+        heavy = "Dumbo,zebra,6000".encode()
+        seen = brings(hers, "f", heavy)
+        self.check("one file can give more power than others", seen["preview"]["mark"] == "power" and "Dumbo" in str(seen["preview"]["blocks"]), seen)
+        start = len(mia.lines)
+        waiting = confirms(hers, "f")
+        self.hears("the game names the file and what it does", mia.hears("list.csv", start) or "", "16 bytes: 1 animals, 1 new")
+        self.check("nothing yet", "Dumbo" not in self.file()["animals"])
+        mia.say("soulpanel allow")
+        answer = hers.answer(waiting)
+        self.check("then it is done", "done" in answer, answer)
+        # A right that goes ends the file, and so does the end of the session.
+        self.warden("allow", "Tom soulpanel.import.shop")
+        his = self.sits_down(tom)
+        begins(his, "g", text)
+        self.check("Tom may now", piece(his, "g", text, 0) == {"at": size})
+        self.warden("deny", "Tom soulpanel.import.shop.animals.bring")
+        answer = piece(his, "g", text, size)
+        self.check("not any more", answer.get("refused") == "not-allowed", answer)
+        self.check("and his file is gone", not kept.exists() or not list(kept.iterdir()))
+        begins(hers, "h", text)
+        self.check("one is on its way", len(list(kept.iterdir())) == 1)
+        mia.types("soulpanel end", "ended")
+        time.sleep(1)
+        self.check("it goes with the session", not kept.exists() or not list(kept.iterdir()))
+        hers = self.sits_down(mia)
+        # Out again.
+        whole, given = b"", {}
+        hers.asks("export", id="x", block="take", **place)
+        while len(whole) < given.get("bytes", 1):
+            answer = hers.asks("export", id="x", at=len(whole))
+            if "file" not in answer:
+                self.check("the file is being made", answer == {}, answer)
+                continue
+            given = answer["file"]
+            whole += bytes.fromhex(answer["piece"])
+        self.check("the list comes out", given["name"] == "animals.csv" and hashlib.sha256(whole).hexdigest() == given["checksum"], given)
+        self.check("as it is", b"Dumbo,zebra,6000" in whole and whole.count(b"\n") == 1995, whole[:200])
+        # All settings of one shop for the other one.
+        values = hers.values()
+        hers.saves(change(77, values["price"]["version"]))
+        sheet = hers.asks("settings", plugin="shop")
+        self.check("all settings are a text", '"price": 77' in sheet["text"] and "sesame" not in sheet["text"], sheet)
+        self.check("that names what is not in it", [one["path"] for one in sheet["left"]] == ["door.password"], sheet["left"])
+        text = sheet["text"].replace('"plugin": "shop"', '"plugin": "zoo"')
+        self.check("it is for one plugin", hers.asks("settings", plugin="zoo", text=sheet["text"]).get("refused") == "invalid")
+        found = hers.asks("settings", plugin="zoo", text=text)
+        price = next(one for one in found["changes"] if one["path"] == "price")
+        self.check("it is compared first", price["value"] == 77 and self.file("zoo")["price"] == price["now"] != 77, found)
+        answer = hers.saves(*(change(one["value"], one["version"], one["path"], "zoo") for one in found["changes"] if one["mark"] == "normal"))
+        self.check("and saved like anything else", results(answer) == {"zoo": "saved"} and self.file("zoo")["price"] == 77, answer)
+        log = [one["text"] for one in hers.asks("log", count=40)["log"]]
+        for word in ("Import animals: done", "a file was taken out", "settings were taken out"):
+            self.check(f"the log: {word}", any(word in one for one in log), log)
+        self.warden("forget", "Tom soulpanel.import.shop.animals.bring")
+        for node in ("import.shop", "see.shop"):
+            self.warden("forget", f"Tom soulpanel.{node}")
+        self.warden("allow", "Tom soulpanel.role.shop")
+
     def restart(self):
         browser, other, server = self.browser, self.other, self.server
         self.ends()
@@ -387,6 +507,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "later", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "later", "buttons", "files", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

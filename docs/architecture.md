@@ -134,7 +134,7 @@ Draft 0.2. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs
 | `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?` |
 | `do` | `id`, `page`, `object?`, `button`, `values?`, `asked?` | as `apply`; `done` holds values, a text, a link or blocks |
 
-Only `describe`, `page`, `read` and `apply` are needed for a settings page, and `order` if something is saved later than it is answered. A function that is there can be used: the list of the interface says so, nobody repeats it. Files (`file`, in pieces) come with PA16 and order by dragging (`move {from, group, behind}`: where the object was and what it goes behind, not a version, so that two people can sort at the same time) with the first page that needs it, each as an addition of the kind 6.1 describes. Event: `<plugin id>:panel-changed` with `page`, `object?`, `paths?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens. Without `paths` anything on the page may be different.
+Only `describe`, `page`, `read` and `apply` are needed for a settings page, and `order` if something is saved later than it is answered. A function that is there can be used: the list of the interface says so, nobody repeats it. Files in pieces are the functions `import` and `export`, and `file` of `do` (ability `file-1`). Order by dragging (`move {from, group, behind}`: where the object was and what it goes behind, not a version, so that two people can sort at the same time) comes with the first page that needs it, as an addition of the kind 6.1 describes. Event: `<plugin id>:panel-changed` with `page`, `object?`, `paths?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens. Without `paths` anything on the page may be different.
 
 **Every request can have hints:** fields that begin with `_`. Whoever does not know a hint passes over it, so a hint never makes a request narrower or stricter.
 
@@ -234,7 +234,8 @@ Every message with its fields: [messages.md](messages.md). In short:
 | `start` | short list: answers of all `describe`, reduced to what the person may see |
 | `page {plugin, page, object?, have: hash}` | description if the hash differs, and values and first rows in the same answer. All objects of a page share one description |
 | `leave` | nobody looks at that page any more, so its news stop |
-| `list`, `options`, `check`, `save`, `do`, `file` | the owner, after rights and limits |
+| `list`, `options`, `check`, `save`, `do`, `import`, `export` | the owner, after rights and limits |
+| `settings {plugin, text?}` | SoulPanel, from all pages of settings of the owner |
 | `saved {id}` | what became of a save whose answer was lost |
 | `find {text}` | search in SoulPanel (specification 18.5) |
 | `drop {question}` | an answer nobody wants any more |
@@ -440,6 +441,8 @@ Open saves stand in `open.jsonl` before anything else is written, and until thei
 
 `config.toml`, `roles.toml`, `guests.toml`, `proposals/`, `log/`, `undo.jsonl`, `sessions.json`, `open.jsonl`, `secret.key` (makes the keys for the browser's store). All in SoulPanel's own folder. **There is no function in the code that takes a path from a plugin or a browser**, and a lint forbids `std::fs` outside one module.
 
+**Files on their way (PA16) are not among them.** `soulpanel-core/src/files.rs` holds for each session one that comes in and one that goes out: number, place, size, how far it is, and the mark of its preview. A piece is checked (rights, place in the file, size, amount of the day), handed to the plugin and forgotten, and the next one is taken only then, so there are never more than 64 kB of a file here. The plugin knows a file by a number SoulPanel makes up, since that of a browser could be the one of somebody else. With the end of a session its files are given up; whatever the plugin does not hear it forgets by itself after an hour. `sheet.rs` makes one text of all settings from what the pages say, and compares such a text with what is there.
+
 ## 8. What goes into SoulKit
 
 | Part | Now [R] | New |
@@ -451,7 +454,7 @@ Open saves stand in `open.jsonl` before anything else is written, and until thei
 | `Current` and restart | a value counts at once for whoever asks | keeps "live" and "stored" apart for settings marked `restart`; `waiting()` names them without touching the file, and `reload` tells them. **Done (PA2)** |
 | `Named` | sections with free names over a base | `make`, `remove`, `from: above`: with the plugins that need them (PA8, PA9) |
 | `soulkit-api::panel` | | types, `describe` by builder, checks of 6.1, `Reader` for SoulPanel and SoulMCP. **Done (PA3)** |
-| `soulkit-server::panel` | | `Settings` page from `Current`; `Objects` trait (`list`, `get`, `apply`); numbers of orders; the two answers with `Soon`; event. **Done (PA3).** Files (temporary folder, names, limits) come with PA16 |
+| `soulkit-server::panel` | | `Settings` page from `Current`; `Objects` trait (`list`, `get`, `apply`); numbers of orders; the two answers with `Soon`; event. **Done (PA3).** `Import`, `Export`, `Plan`, `Bounds`, `plain_name` for `Settings` and `Table`, and `Files` for a plugin that answers by hand: temporary folder, names, limits, bounded unpacking. **Done (PA16)** |
 | `Soon` | saves some time after a change | tells when something asked for is on the disk (`after`), and `hurry` for a waiting person. **Done (PA3)** |
 | `soulkit-api::panel::testing` | | the test kit (specification 8.9), `Trial`; also for a plugin in Java or any other language. **Done (PA3)** |
 
@@ -597,7 +600,7 @@ flowchart LR
 | **PA11** SoulWorlds | together with its own packages | PA7, SoulWorlds |
 | **PA12** Rights | roles, `only`, guests, questions, proposals, log, undo, `test`; the whole table of specification 6 and 7 as tests | PA7 |
 | **PA15** Site: catalog | all blocks of P1, each with example and states; keyboard and phone; German | PA7 |
-| **PA16** Files | pieces, helper, preview, export | PA7 |
+| **PA16** Files | pieces, helper, preview, export. Plugin and helper are there; the pages of the site are open | PA7 |
 | **PA13** Launch | **security review by somebody who did not write it** (recommended before the public launch), privacy page with the table of specification 16, documentation, self-hosting package, recorded messages of 1.0 | all of P1 |
 | **PA14** SoulMCP | reads `<id>:panel` for its settings functions | PA3 |
 | **PA17** P2 | map, item grid, trees, comparing groups, daily check of the delivered site | PA13 |

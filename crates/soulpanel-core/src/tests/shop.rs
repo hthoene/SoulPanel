@@ -8,14 +8,16 @@ use std::time::Instant;
 use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel::{
-    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, End, List, Mark, Order,
-    Outcome, PageAsk, PageInfo, PageText, Press, Pressed, Progress, Read, Row, Rows, Sequence,
-    Shape, Stamped, Values, Where, refused,
+    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, End, Export, Given,
+    Import, Incoming, List, Mark, Order, Outcome, PageAsk, PageInfo, PageText, Press, Pressed,
+    Preview, Progress, Read, Row, Rows, Sequence, Shape, Stamped, Taken, Values, Where, Whole,
+    refused,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error, ErrorCode, data};
-use soulkit_api::{Reason, Refused, Value as _, Version};
+use soulkit_api::{Bytes, Reason, Refused, Value as _, Version};
 
+use crate::data::{digest_of, hex};
 use crate::{Ask, Away, Offers, Server, Standing};
 
 /// Never to be found anywhere outside the shop.
@@ -64,7 +66,23 @@ pub struct Shop {
     pub works: BTreeMap<String, Progress>,
     /// More that a later version says of its page.
     pub more: Vec<Block>,
+    /// What has come in files, by their numbers. `None`: it passes none on.
+    pub files: Option<BTreeMap<String, Coming>>,
+    /// Whether its animals are settings, too.
+    pub has_settings: bool,
+    /// Whether its table names who looks after them.
+    pub has_keepers: bool,
 }
+
+/// A file on its way into a shop.
+#[derive(Clone, Debug)]
+pub struct Coming {
+    pub said: Incoming,
+    pub came: Vec<u8>,
+}
+
+/// What a shop gives as a file.
+pub const LIST: &[u8] = &[b'x'; 70_000];
 
 impl Shop {
     pub fn new(way: Way) -> Self {
@@ -112,7 +130,8 @@ impl Shop {
         let has = all
             .into_iter()
             .filter(|name| !is_old || !["check", "order", "do"].contains(name));
-        has.map(str::to_owned).collect()
+        let files = self.files.iter().flat_map(|_| ["import", "export"]);
+        has.chain(files).map(str::to_owned).collect()
     }
 
     fn page(&self, name: &str) -> Option<PageText> {
@@ -137,8 +156,11 @@ impl Shop {
             "animals" => {
                 let mut column = Column::new("weight", "Weight", whole.clone());
                 column.sort = true;
+                let people = Shape::list(Shape::player(), 9);
+                let keepers = Column::new("keepers", "Keepers", people);
+                let keepers = self.has_keepers.then_some(keepers);
                 let mut page = PageText::new(vec![
-                    Block::table("all", [column])
+                    Block::table("all", [column].into_iter().chain(keepers))
                         .order(Sequence::by("place"))
                         .filters(["weight"]),
                 ]);
@@ -180,6 +202,26 @@ impl Shop {
         }
         if function == "options" {
             return Ok(data!({ "options": Vec::from([data!({ "value": 190 })]) }));
+        }
+        if let ("import", Some(files)) = (function, &mut self.files) {
+            let read = Asked::read::<Import>(request);
+            let (_, step) = read.map_err(|no| Error::new(ErrorCode::Other, no.text))?;
+            return Ok(import(files, step).unwrap_or_else(refused));
+        }
+        if function == "export" {
+            let read = Asked::read::<Export>(request);
+            let (_, step) = read.map_err(|no| Error::new(ErrorCode::Other, no.text))?;
+            let mut given = Given::new();
+            if let Some(at) = step.at.map(|at| usize::try_from(at).unwrap()) {
+                given.file = Some(Whole {
+                    name: "../list\n.csv".into(),
+                    bytes: LIST.len() as u64,
+                    checksum: hex(&digest_of(LIST)),
+                });
+                let end = LIST.len().min(at + 65_536);
+                given.piece = Some(Bytes(LIST[at..end].to_vec()));
+            }
+            return Ok(given.into_data());
         }
         if function != "apply" {
             return Ok(self.told(function, request).unwrap_or_else(refused));
@@ -246,7 +288,10 @@ impl Shop {
                 let mut animals = PageInfo::objects("animals", "Animals");
                 animals.verbs = ["change", "make", "remove"].map(Into::into).into();
                 animals.mark = Mark::Normal;
-                Description::new(vec![PageInfo::new("prices", "Prices"), animals]).into_data()
+                animals.settings = self.has_settings;
+                let mut said = Description::new(vec![PageInfo::new("prices", "Prices"), animals]);
+                said.can.extend(self.files.iter().map(|_| "file-1".into()));
+                said.into_data()
             }
             "page" => {
                 let (_, PageAsk { page }) = Asked::read(request)?;
@@ -413,6 +458,40 @@ impl Shop {
     }
 }
 
+fn import(files: &mut BTreeMap<String, Coming>, step: Import) -> Result<Data, Refused> {
+    if let Some(said) = step.begin {
+        let came = Vec::new();
+        let file = files.entry(step.id).or_insert(Coming { said, came });
+        return Ok(Taken::new(file.came.len() as u64).into_data());
+    }
+    if step.cancel {
+        files.remove(&step.id);
+        return Ok(data!({ "at": 0 }));
+    }
+    let file = files
+        .get_mut(&step.id)
+        .ok_or_else(|| Refused::not_found("file"))?;
+    if let Some(piece) = step.piece {
+        assert_eq!(piece.at, file.came.len() as u64);
+        file.came.extend(piece.bytes.0);
+    }
+    let mut taken = Taken::new(file.came.len() as u64);
+    if let Some(sum) = step.checksum {
+        if sum != hex(&digest_of(&file.came)) {
+            files.remove(&step.id);
+            return Err(Refused::new(Reason::Invalid, "the file is damaged"));
+        }
+        let mut preview = Preview::new(format!("{} bytes", file.came.len()));
+        preview.blocks = Some(vec![
+            Block::text("more", "What is in it."),
+            Block::field("visitors", "Visitors", Shape::text(1, None)),
+        ]);
+        preview.mark = file.came.starts_with(b"/").then_some(Mark::Power);
+        taken.preview = Some(preview);
+    }
+    Ok(taken.into_data())
+}
+
 pub fn version(count: u64) -> Version {
     count.to_string().parse().unwrap()
 }
@@ -530,8 +609,8 @@ impl Server for Town {
         mia.into_iter().chain(others).collect()
     }
 
-    fn player_name(&self, _: u128) -> Option<String> {
-        None
+    fn player_name(&self, player: u128) -> Option<String> {
+        (player == 7).then(|| "Mia".to_owned())
     }
 
     fn name(&self) -> String {

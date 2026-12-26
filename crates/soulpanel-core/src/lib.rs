@@ -12,6 +12,7 @@ pub mod ask;
 mod data;
 mod desk;
 pub mod disk;
+mod files;
 pub mod guests;
 mod kept;
 mod limit;
@@ -25,6 +26,7 @@ mod server;
 mod session;
 mod sessions;
 pub mod settings;
+mod sheet;
 #[cfg(test)]
 mod tests;
 
@@ -68,6 +70,8 @@ pub struct Shared {
     roles: Mutex<Arc<Roles>>,
     settled: save::Settled,
     orders: save::Orders,
+    /// What came and went in files during the last day.
+    amount: files::Amount,
     is_stopping: AtomicBool,
 }
 
@@ -127,6 +131,7 @@ impl Shared {
             roles: Mutex::default(),
             settled: save::Settled::default(),
             orders: save::Orders::default(),
+            amount: files::Amount::default(),
             is_stopping: AtomicBool::new(false),
         }
     }

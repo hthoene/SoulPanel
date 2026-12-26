@@ -195,7 +195,7 @@ The aim is that main version 1 stays for good. Everything new is an addition, an
 
 ### Tried on paper
 
-**Files as they are.** Files travel as CBOR in 256 KiB messages. Later they shall go as raw frames of 1 MiB.
+**Files as they are.** Files travel as questions with pieces of 64 kB in CBOR ([messages](messages.md), `file-1`). Later they shall go as raw frames of 1 MiB.
 
 - Frame kind 5 `piece` has to be understood, so it needs `pieces-1` in the sealed `can` of both sides. Larger messages need `message` from the service and `most` from the receiver.
 - *Old plugin, new site:* no `pieces-1`, so files go as today. *New plugin, old site:* the same. *Both new, old service:* it names no `message`, so raw frames of 256 KiB; faster than today, though not as fast as possible. *Old site by mistake gets kind 5:* it ends the connection instead of showing half a file.

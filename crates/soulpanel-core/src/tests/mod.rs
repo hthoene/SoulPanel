@@ -1,5 +1,6 @@
 //! Pages, saves and whole sessions against made-up plugins.
 
+mod files;
 mod log;
 mod pages;
 mod people;
@@ -7,6 +8,7 @@ mod press;
 mod proposals;
 mod saves;
 mod session;
+mod sheet;
 mod shop;
 mod undo;
 

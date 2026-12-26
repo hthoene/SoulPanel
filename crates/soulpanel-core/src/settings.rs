@@ -157,6 +157,19 @@ settings! {
 }
 
 settings! {
+    /// Files somebody brings into a plugin or takes out of one in the browser. SoulPanel hands them on
+    /// piece by piece and keeps none.
+    pub struct Files {
+        /// Whether that is possible at all.
+        enabled: bool = true => Switch; mark(careful),
+        /// Megabytes of one file. A plugin can allow less for its own.
+        most_mb: u64 = 32 => Whole(1, 10_000); mark(careful),
+        /// Megabytes of all files of everybody in 24 hours.
+        per_day_mb: u64 = 500 => Whole(1, 1_000_000); mark(careful),
+    }
+}
+
+settings! {
     /// What is changed in the browser is written into log/<day>.jsonl.
     pub struct Log {
         /// Days it is kept.
@@ -215,6 +228,7 @@ settings! {
         marks: Marks,
         plugins: Plugins,
         limits: Limits,
+        files: Files,
         proposals: Proposals,
         log: Log,
         undo: Undo,

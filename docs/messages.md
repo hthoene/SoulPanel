@@ -37,8 +37,9 @@ Times (`at`) are seconds since 1970.
 | `server`, `person`, `role` | names, to be shown. `role` is by what the person is here: `Operator`, `Console`, or the names of their roles |
 | `may?` | what the person may do beside pages: `sessions`, `guests`, `proposals`, `log`, `undo`. Whether the plugin can do it, too, its abilities say |
 | `keep` | 32 bytes: the key for what this browser keeps (specification 18.2). The same for the same person and browser |
-| `plugins` | `[{id, title, version, help?, state?, pages: [{id, title, count?}]}]`, reduced to what the person may see. `state` says in words why a plugin cannot be used |
+| `plugins` | `[{id, title, version, help?, state?, pages: [{id, title, count?}]}]`, reduced to what the person may see. `state` says in words why a plugin cannot be used. `settings?`: what they may do with all settings of the plugin as a text, `export` and `import` (`settings-1`) |
 | `waiting` | `[{place, path, text}]`: values that are saved and count after a restart |
+| `files?` | `{most, piece}`: bytes of one file and of a piece at most. Missing: files are switched off here, or the plugin is older than `file-1` |
 
 ## 3. A page
 
@@ -162,6 +163,8 @@ A `section` can lie in another. With `folded: true` it is closed until somebody 
 |---|---|
 | `button` | `title` says what happens. `mark` (`careful`: a yes first; `power`: a yes in the game; missing: `power`), `confirm?: true`, `type-to-confirm?`: a word to be typed, `missing?`, `blocks?`: fields that are asked for first. Their values belong to the button, not to the page |
 | `steps` | the same with each of its `blocks` as a step of its own. Every finished step is sent with `step` and only checked; nothing happens before the last |
+| `import` | takes a file: `title`, `help?`, `mark`, `missing?`, `kinds: [ending]` in small letters without a dot, `most`: bytes, `several?`: more than one can be chosen, and each goes its own way. Ability `file-1` |
+| `export` | gives a file: `title`, `help?`, `mark`, `missing?`. Ability `file-1` |
 
 A field with `tell: true` tells its owner what was typed, like a button with its path as name, and gets proposals for other fields.
 
@@ -243,7 +246,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 ## 7. How it grows
 
-- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `read-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1`, `map-1` and `proposals-1`.
+- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `read-1`, `file-1`, `settings-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1`, `map-1` and `proposals-1`.
 - **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.
@@ -276,7 +279,7 @@ The plugin names an ability in `open` once it has everything of it. `may` in the
 | `proposal` | `proposal`: its number | the same with `changes`, below |
 | `decide` | `id`, `proposal`, `yes: [{index, version?}]`, `no: [index]`, `why?` | like `save`, with `plugins` empty if there is only a no. Taking one's own back is a no to all of it |
 
-A change of a proposal is `{index, plugin, page, object?, where, title, verb, path?, was?, value?, now?, version?, shape?, names?, mark, state, can?, missing?}`. `names` as beside a value: without it ids of players are shown as they are. `index` stays the same as long as there is the proposal; what is decided is not in the list any more. `where` and `title` are for people. `verb` is `set`, `unset`, `add`, `take`, `make` or `remove`; of `make` the `value` is a map, and `titles` names its values. `was` is what it was then, `now` what it is, with its `version`, which goes back with the yes: so nobody agrees to something else than they have seen. `state` is `same`, `changed` (since it was proposed), `gone` (the object or the value) or `done` (it is so already). `can` says that this person may agree, else `missing` says why not.
+A change of a proposal is `{index, plugin, page, object?, where, title, verb, path?, was?, value?, now?, version?, shape?, mark, names?, state, can?, missing?}`. `index` stays the same as long as there is the proposal; what is decided is not in the list any more. `where` and `title` are for people. `verb` is `set`, `unset`, `add`, `take`, `make` or `remove`; of `make` the `value` is a map, and `titles` names its values. `names` is that of a value: `{id: name}` for the people in any of its values. `was` is what it was then, `now` what it is, with its `version`, which goes back with the yes: so nobody agrees to something else than they have seen. `state` is `same`, `changed` (since it was proposed), `gone` (the object or the value) or `done` (it is so already). `can` says that this person may agree, else `missing` says why not.
 
 `save` can answer `proposal` as well, to a site that names `proposals-1`: if somebody else has to agree in the game (`confirm.power = "other"`) and nobody who may is there, the change waits as a proposal.
 
@@ -293,5 +296,36 @@ A change of a proposal is `{index, plugin, page, object?, where, title, verb, pa
 - The news `work` and the question `saved` are those of a save. If the server was restarted meanwhile, `saved` answers with `plugins`, as for a save. `refused: "unknown"` means that nobody knows whether it was done: a site never presses again by itself.
 
 **`read-1`: there.** What is not there or may not be seen is missing in `values`. With `with` it is refused (`not-understood`) until the interface to plugins can take values that are not saved.
+
+**`file-1`: there.** Files into a plugin and out of it, in pieces. SoulPanel hands each piece on and keeps none.
+
+| `ask` | With | Answer |
+|---|---|---|
+| `import` | `id`, place, `block`, `name`, `bytes` | `{at}`: from here on it is sent. The same again after a lost connection says how much is there |
+| `import` | `id`, `at`, `piece`: up to `files.piece` bytes, as bytes | `{at}`: the next piece begins here, **whatever was sent** |
+| `import` | `id`, `checksum`: SHA-256 of the whole in hexadecimal digits | `{at, preview: {text, mark, blocks?}}`. Without `preview`: is `at` smaller than the file, something is missing; else the plugin still reads it, and the same is asked again after half a second |
+| `do` | `id`: a new one, place, `button`: the id of the block, `file`: the `id` of the import | like any `do`, with `work`, `saved`, and the question in the game if `preview.mark` is `power` |
+| `export` | `id`, place, `block` | an empty map: it is being made. Or as below |
+| `export` | `id`, `at` | `{file: {name, bytes, checksum}, piece}`: what begins there. Without `file` it is still being made, and the same is asked again after half a second. After the last piece the browser compares the checksum |
+| `import`, `export` | `id`, `cancel: true` | an empty map, also if there is nothing under the `id` |
+
+- `id` has 1 to 64 letters and is made up for each file. **One step is asked after the other has been answered.** One file at a time comes in for a session, and one goes out.
+- **What passes** and keeps the file: `busy` without `running`, `offline`, `limit` (many questions, or the amount of the day: `text` says which), `no-answer`. The same is asked again after a second. **Any other refusal ends the file,** and nothing of it is left: `invalid` (kind, size, checksum, or the plugin cannot read it: `text` says what), `not-allowed` (also in the middle, if the right is gone), `not-found` (it is not on its way any more, for instance after a restart: begin again), `off`, `failed`.
+- `busy` with `running: {id, plugin, page, object?, block, name, bytes, at}`: another file of this session is on its way, for instance from before the page was loaded anew. It can be gone on with, if the person chooses the same file again, or cancelled. After ten minutes without a step it gives way by itself.
+- `do` with `file`: `invalid` if nobody has seen a preview yet. A no in the game keeps the file, so that it can be confirmed again. Once the plugin was asked, the file is used up, whatever it has answered. A preview nobody confirms is gone after an hour, and with the session.
+- `mark` of a preview is the stronger one of the block and of this file: a list with a command in it can be `power` although others are not.
+- `missing` of an `export` can name a right to see something: the file has every value, so only who may see all of them gets it.
+
+**`settings-1`: there.** All settings of a plugin as one text, for each plugin with pages, whether it knows of files or not.
+
+| `ask` | With | Answer |
+|---|---|---|
+| `settings` | `plugin` | `{name, text, left}`: a name for the file, the text to be saved, and what is not in it, such as secrets |
+| `settings` | `plugin`, `text` | `{changes, left, same}`: what would be different. **Nothing is changed** |
+
+- `changes` are like those of a proposal: `{index, plugin, page, object?, where, title, verb, path?, now?, value?, version?, shape?, mark, names?, titles?, proposes?}` with the verbs `set`, `unset` and `make`. Those the person wants are put into the bar like typed ones and saved with `save`, which asks for all rights again. `same` counts values that are as in the text.
+- `left` is `[{plugin, page, object?, path?, title?, text}]`, and `text` says why: a secret, a value there is not, one that does not fit or may not be changed.
+- Refused with `invalid` if the text is none of these, is of another plugin or of a newer SoulPanel, and with `limit` above 512 kB or 200 objects of a page.
+- What counts as a setting: pages without objects, and those whose objects are settings as well (`settings: true` in `describe`, such as limits for each group). Which rights it takes: `soulpanel.export.<plugin>.<page>` and `soulpanel.import.<plugin>.<page>`; pages without it are left out.
 
 **News without content:** `sessions`, `guests` and `proposals` say that the list is different. Whoever shows it asks again.

@@ -17,6 +17,7 @@ use crate::Shared;
 use crate::data::{
     Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sent, sum, text,
 };
+use crate::files::{Files, Way as Going};
 use crate::guests::Invited;
 use crate::limit::Bucket;
 use crate::pages::{Described, OTHERS};
@@ -114,6 +115,7 @@ pub struct Desk {
     roles: Arc<Roles>,
     state: Mutex<State>,
     pub(crate) saves: Saves,
+    pub(crate) files: Files,
     is_closed: AtomicBool,
     is_looking: AtomicBool,
 }
@@ -166,6 +168,7 @@ impl Desk {
                 saves_left: Bucket::new(saves.min(10.0), saves / 60.0, Instant::now()),
             }),
             saves: Saves::default(),
+            files: Files::default(),
             is_closed: AtomicBool::new(false),
             is_looking: AtomicBool::new(false),
             shared,
@@ -539,6 +542,9 @@ impl Desk {
             "read" => {
                 Place::read(question).and_then(|place| self.read_some(&place, question, until))
             }
+            "import" => self.file(Going::In, question, until),
+            "export" => self.file(Going::Out, question, until),
+            "settings" => self.settings(question),
             "proposals" => self.proposals(),
             "proposal" => self.proposal(question, until),
             // A newer site has asked although we have not named the ability.

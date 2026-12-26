@@ -254,7 +254,10 @@ impl Work {
                     });
                 }
                 Do::Look => self.beside(|desk, _| desk.refresh()),
-                Do::End(_) => is_over = true,
+                Do::End(_) => {
+                    is_over = true;
+                    self.beside(|desk, _| desk.forget_files());
+                }
                 Do::Rest => {
                     is_over = true;
                     self.line.link = None;
