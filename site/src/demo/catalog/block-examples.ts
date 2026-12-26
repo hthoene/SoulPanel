@@ -304,6 +304,68 @@ export const blocks: readonly Example[] = [
     answer: { done: { text: 'The world is there.' } },
   },
   {
+    kind: 'import',
+    use: 'Takes a file. The plugin says what it would do, and only a yes does it.',
+    block: {
+      kind: 'import',
+      id: 'bring',
+      title: 'Import animals',
+      help: 'Lines of name,kind,weight. Animals that are not in it stay.',
+      mark: 'careful',
+      kinds: ['csv'],
+      most: 256 << 10,
+    },
+    answer: { done: { text: '212 animals are there.' } },
+    file: {
+      name: 'animals.csv',
+      bytes: 180_000,
+      preview: { text: '212 animals, 4 new, 30 change', mark: 'careful' },
+    },
+  },
+  {
+    kind: 'import',
+    also: 'of pictures, several',
+    use: 'Each goes its own way, one after the other. Only PNG and JPEG are shown.',
+    block: {
+      kind: 'import',
+      id: 'pictures',
+      title: 'Add pictures',
+      mark: 'normal',
+      kinds: ['png', 'jpg', 'jpeg'],
+      most: 2 << 20,
+      several: true,
+    },
+    answer: { done: { text: 'The picture hangs in the gallery.' } },
+    file: {
+      name: 'A very long name for a picture of the harbour in the evening, seen from the lighthouse.png',
+      content: PICTURE,
+      preview: {
+        text: '24 × 16 dots, hung as one map',
+        mark: 'power',
+        blocks: [
+          {
+            kind: 'facts',
+            id: 'about',
+            title: 'Where it hangs',
+            facts: [{ title: 'Wall', value: 'Gallery, north' }],
+          },
+        ],
+      },
+    },
+  },
+  {
+    kind: 'export',
+    use: 'Gives a file. It is saved once all of it is there and right.',
+    block: {
+      kind: 'export',
+      id: 'take',
+      title: 'Export animals',
+      help: 'All animals as a list.',
+      mark: 'normal',
+    },
+    file: { name: 'animals.csv', bytes: 180_000 },
+  },
+  {
     kind: 'progress',
     use: 'How far something is that takes longer.',
     block: { kind: 'progress', id: 'pre', title: 'Drawing the map' },

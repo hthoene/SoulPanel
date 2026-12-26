@@ -18,9 +18,12 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Proposals: who may only propose a change leaves it to somebody else, who agrees to all of it or to parts and sees what is there now. `/soulpanel proposals` lists them.
 - `confirm.power` lets somebody else, or the console, agree to what gives power over the server. For guests also those with the right to approve are asked.
 - `/soulpanel undo` takes a change back by its number in the log, unless somebody was there since. The log also has sessions, questions, invitations, proposals and refusals.
-- Files: a page can take files and give some, such as a list as CSV. They travel in pieces, go on after a lost connection, and change nothing before somebody has seen what the plugin makes of them. Each piece needs the right `import`; the section `files` has the limits. The server side is there, the website follows.
-- All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change.
+- Files: a page can take files and give some, such as a list as CSV. They travel in pieces, go on after a lost connection, and change nothing before somebody has seen what the plugin makes of them. Each piece needs the right `import`; the section `files` has the limits. On the website a file can be paused, given up and goes on by itself; what is taken out is saved only once all of it is there and right.
+- All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change. The page “Settings as a file” does both.
 - Whoever decides about a proposal is told the names of the people in it, and rows with people bring their names.
 - A button for several objects chosen in a table: pressed once, with rights and versions checked for each, and an answer for each. Values that follow from others can be shown with what is typed and not saved yet, unless that gives power or is secret.
 - What a plugin wants to be agreed to is asked about once in the game and not a second time while it is saved, unless it wants something else by then.
 - Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.
+- The service also limits what a whole /48 of IPv6 gets, by default four times what one address does (`SOULPANEL_NETWORK_TIMES`).
+- Proposals of guests count for whoever has invited them: 20 of one person at most.
+- A session ends when its person is out of the game and could not come back, because of a ban or the whitelist.

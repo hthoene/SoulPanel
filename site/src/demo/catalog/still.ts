@@ -9,7 +9,10 @@ import {
   readValues,
   readWork,
 } from '../../read/answers.ts';
+import { at, flag, number } from '../../read/parts.ts';
+import { sha256 } from '../../wire/bytes.ts';
 import type { Fields } from '../../wire/news.ts';
+import type { ExampleFile } from './examples.ts';
 
 /** What a state of an example begins with. */
 export type Scene = {
@@ -26,7 +29,19 @@ export type Scene = {
   readonly work?: Fields;
   /** Nothing is answered, or that it cannot be. */
   readonly silent?: 'waiting' | 'failing';
+  /** What a block for files works with, and where it stays for somebody to look at. */
+  readonly file?: ExampleFile & { readonly stop?: FileStop };
 };
+
+export type FileStop = 'sending' | 'lost' | 'reading' | 'blocked' | 'refused' | 'off';
+
+const PIECE = 16 << 10;
+
+/** The same each time, and long enough to be on its way for a while. */
+export const contentOf = ({ content, bytes = 0 }: ExampleFile): Uint8Array<ArrayBuffer> =>
+  content ? new Uint8Array(content) : new Uint8Array(bytes).fill(46);
+
+const never = () => new Promise<never>(() => undefined);
 
 const NAMES: Readonly<Record<string, readonly Fields[]>> = {
   item: ['wooden_axe', 'stick', 'bone', 'bread', 'apple'].map(named),
@@ -70,8 +85,15 @@ const has = (text: string) => (option: Option) =>
 /** A game server that knows one page, for a single example. It answers at once and saves nothing. */
 export class StillServer implements Connection {
   readonly phase = { phase: 'open' } as const;
-  readonly online = true;
-  readonly can: ReadonlySet<string> = new Set(['names-1', 'here-1', 'with-1', 'do-1', 'read-1']);
+  online = true;
+  readonly can: ReadonlySet<string> = new Set([
+    'names-1',
+    'here-1',
+    'with-1',
+    'do-1',
+    'read-1',
+    'file-1',
+  ]);
   readonly #scene: Scene;
   readonly #ears = new Set<(news: News) => void>();
   #news: Values = new Map();
@@ -99,6 +121,7 @@ export class StillServer implements Connection {
       may: new Set<string>(),
       plugins: [],
       waiting: [],
+      ...(this.#scene.file?.stop !== 'off' && { files: { most: 32 << 20, piece: PIECE } }),
     });
 
   log = () => Promise.resolve([]);
@@ -160,7 +183,66 @@ export class StillServer implements Connection {
 
   find = () => Promise.resolve([]);
 
-  ask = () => this.#quiet<Fields>({});
+  ask = (question: Fields): Promise<Fields> => {
+    const { file } = this.#scene;
+    if (file && question.ask === 'import') return this.#bring(file, question);
+    if (file && question.ask === 'export') return this.#take(file, question);
+    return this.#quiet<Fields>({});
+  };
+
+  #blocked = true;
+
+  async #bring({ stop, preview }: NonNullable<Scene['file']>, question: Fields): Promise<Fields> {
+    if (flag(question, 'cancel')) {
+      this.#blocked = false;
+      return {};
+    }
+    const here = number(question, 'at');
+    const piece = at(question, 'piece');
+    if (here !== undefined && piece instanceof Uint8Array) {
+      if (here > 4 * PIECE && (stop === 'sending' || stop === 'lost')) return this.#stay(stop);
+      return { at: here + piece.length };
+    }
+    if (question.checksum === undefined) {
+      if (stop !== 'blocked' || !this.#blocked) return { at: 0 };
+      const running = { id: 'before', name: 'animals of yesterday.csv' };
+      throw new NoAnswer('Another file is on its way.', 'other', new Map(), {
+        refused: 'busy',
+        running,
+      });
+    }
+    if (stop === 'reading') return never();
+    if (stop === 'refused') {
+      const text = 'Line 3: “heavy” is no weight. A weight is a whole number of kilograms.';
+      throw new NoAnswer(text, 'other', new Map(), { refused: 'invalid' });
+    }
+    return { at: Infinity, preview: preview ?? {} };
+  }
+
+  async #take(file: NonNullable<Scene['file']>, question: Fields): Promise<Fields> {
+    const { stop, name } = file;
+    const here = number(question, 'at');
+    if (here === undefined) return {};
+    if (stop === 'reading') return never();
+    if (stop === 'refused') {
+      const text = 'The animals cannot be read just now.';
+      throw new NoAnswer(text, 'other', new Map(), { refused: 'failed' });
+    }
+    if (here > 4 * PIECE && (stop === 'sending' || stop === 'lost')) return this.#stay(stop);
+    const content = contentOf(file);
+    const sum = Array.from(await sha256(content), (byte) => byte.toString(16).padStart(2, '0'));
+    return {
+      file: { name, bytes: content.length, checksum: sum.join('') },
+      piece: content.slice(here, here + PIECE),
+    };
+  }
+
+  #stay(stop: 'sending' | 'lost'): Promise<never> {
+    if (stop === 'sending') return never();
+    this.online = false;
+    this.tell({ kind: 'online', online: false });
+    return Promise.reject(new NoAnswer('The connection is lost.'));
+  }
 
   send() {
     const { refusal } = this.#scene;

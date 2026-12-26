@@ -56,9 +56,11 @@ impl Game {
         let now = Instant::now();
         let shared = Arc::clone(&scene.shared);
         let session = Session::new(shared, 1, owner(), Scope::default(), Box::new(|_| {}), now);
+        let session = session.unwrap();
+        session.desk().learn();
         Self {
             scene,
-            session: session.unwrap(),
+            session,
             now,
         }
     }
@@ -248,6 +250,19 @@ fn a_session_ends_by_itself() {
 }
 
 #[test]
+fn whoever_could_not_come_back_has_no_session_any_more() {
+    let mut game = Game::new("unwanted");
+    game.enter(&Browser::new().unwrap(), 1);
+    *game.scene.town.is_away.lock().unwrap() = true;
+    game.session.person_is_here(false, game.now);
+    assert_eq!(over(&game.after(5)), None);
+    // Nobody asks anything in the browser, and the server does not tell.
+    *game.scene.town.is_unwanted.lock().unwrap() = true;
+    assert!(game.session.next() <= game.now + Duration::from_secs(5));
+    assert_eq!(over(&game.after(5)), Some(Over::Rights));
+}
+
+#[test]
 fn a_silent_browser_and_too_many_questions_are_turned_away() {
     let mut game = Game::new("silent");
     game.session.heard(&came(1), game.now).unwrap();
@@ -352,6 +367,7 @@ fn invited(name: &str, seconds: u64) -> Game {
     let shared = Arc::clone(&game.scene.shared);
     let way = Box::new(|_| {});
     game.session = Session::new(shared, 1, owner, Scope::default(), way, game.now).unwrap();
+    game.session.desk().learn();
     game
 }
 

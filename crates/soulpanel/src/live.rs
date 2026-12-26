@@ -10,9 +10,10 @@ use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel;
 use soulkit_api::sdk::calls::{Data, PluginApi, apis};
+use soulkit_server::sdk::abi::server::access_list;
 use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{
-    self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, info, server, warn,
+    self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, info, raw, server, warn,
 };
 use soulkit_server::texts::Texts;
 use soulkit_server::who;
@@ -46,6 +47,15 @@ struct Waiting {
     way: Way<(usize, sdk::Result<Data>)>,
     /// Nobody waits any more, but the plugin is still at it.
     is_late: bool,
+}
+
+/// Whether the server would let somebody in, from what its lists say of them. Operators need not be
+/// on the whitelist.
+fn could_join(is_on: impl Fn(u32) -> sdk::Result<bool>) -> sdk::Result<bool> {
+    Ok(!is_on(access_list::BAN)?
+        && (!is_on(access_list::WHITELIST_ON)?
+            || is_on(access_list::WHITELIST)?
+            || is_on(access_list::OPERATOR)?))
 }
 
 impl fmt::Debug for Live {
@@ -265,11 +275,12 @@ impl Server for Live {
     }
 
     fn away(&self, player: u128) -> Away {
-        let player = OfflinePlayer::of(Uuid::from_u128(player));
-        let is_operator = player.is_op().unwrap_or(false);
+        let player = Uuid::from_u128(player);
+        let is_operator = OfflinePlayer::of(player).is_op().unwrap_or(false);
         Away {
             is_operator,
-            may_join: !player.is_banned().unwrap_or(true),
+            // Whoever cannot answer has let nobody in.
+            may_join: could_join(|list| raw::server::access_get(list, player, "")).unwrap_or(false),
         }
     }
 
@@ -306,6 +317,30 @@ impl Server for Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lists_of_the_server_say_who_could_join() {
+        use access_list::{BAN, OPERATOR, WHITELIST, WHITELIST_ON};
+        let could = |lists: &[u32]| could_join(|list| Ok(lists.contains(&list))).unwrap();
+        for lists in [
+            &[][..],
+            &[WHITELIST],
+            &[WHITELIST_ON, WHITELIST],
+            &[WHITELIST_ON, OPERATOR],
+        ] {
+            assert!(could(lists), "{lists:?}");
+        }
+        for lists in [&[BAN][..], &[WHITELIST_ON], &[BAN, WHITELIST_ON, WHITELIST]] {
+            assert!(!could(lists), "{lists:?}");
+        }
+        for silent in [BAN, WHITELIST_ON] {
+            let answer = |list| match list {
+                list if list == silent => Err(Error::new(ErrorCode::Unclear, "")),
+                _ => Ok(false),
+            };
+            assert!(could_join(answer).is_err());
+        }
+    }
 
     #[test]
     fn the_name_of_a_server_is_plain() {

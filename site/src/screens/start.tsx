@@ -97,7 +97,7 @@ export function StartScreen() {
             />
           )}
           {!start && [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />)}
-          {plugins.map(({ id, title, version, help, state, pages }) => (
+          {plugins.map(({ id, title, version, help, state, pages, settings }) => (
             <Card key={id} heading={title} headingAs="h2">
               <p className="sp-help">{[help, version].filter(Boolean).join(' · ')}</p>
               {state && <p>{state}</p>}
@@ -110,6 +110,13 @@ export function StartScreen() {
                     </a>
                   </li>
                 ))}
+                {settings.size > 0 && (
+                  <li>
+                    <a href={ownAddress('settings-file', new URLSearchParams({ plugin: id }))}>
+                      <span>{t('Settings as a file')}</span>
+                    </a>
+                  </li>
+                )}
               </ul>
             </Card>
           ))}

@@ -287,7 +287,7 @@ Changes of people who may only propose them, or which nobody could agree to in t
 
 | Setting | Default | What it does |
 |---|---|---|
-| `most` | `100` | Proposals at the same time, 20 of one person at most. |
+| `most` | `100` | Proposals at the same time, 20 of one person and their guests at most. |
 | `keep-days` | `30` | Days one is kept. |
 | `own` | `false` | Whether somebody who may do both can agree to what they have proposed themselves. |
 
