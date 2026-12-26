@@ -153,6 +153,46 @@ fn of_a_limited_role_only_its_objects_are_there() {
 }
 
 #[test]
+fn a_button_for_several_objects_keeps_to_the_limit_of_a_role() {
+    let scene = carer("limited-chosen");
+    let role = CARER.replace("'edit.shop.animals'", "'do.shop.animals'");
+    scene.only(&["soulpanel.role.carer"], &role);
+    scene.town.shops().get_mut("shop").unwrap().is_newer = true;
+    let desk = scene.desk_of(owner());
+    // Its version comes with a row although nothing else of it may be changed.
+    let rows = desk.answer(&page("animals"));
+    let row = at(&rows, "rows/all/rows/0");
+    let version = at(row, "3/version");
+    assert_eq!((at(row, "0"), version), (&"tom".into(), &"4".into()));
+    let press = |id: &str, names: &[&str]| {
+        let one = |name: &&str| data!({ "object": *name, "version": "4" });
+        let objects: Vec<_> = names.iter().map(one).collect();
+        let question = data!({
+            "ask": "do", "id": id, "plugin": "shop", "page": "animals", "button": "weigh",
+            "objects": objects
+        });
+        super::answer_of(&desk, |desk, reply| desk.save(&question, reply))
+    };
+    let answer = press("a", &["max", "tom", "nobody"]);
+    // What there is and may not be seen looks like what there is not.
+    let hidden = |at_: &str| at(&answer, at_).clone();
+    assert_eq!(
+        hidden("done/objects/0/refused"),
+        "not-found".into(),
+        "{answer:?}"
+    );
+    assert_eq!(hidden("done/objects/0/text"), hidden("done/objects/2/text"));
+    assert_eq!(hidden("done/objects/1/refused"), Data::Null, "{answer:?}");
+    let shops = scene.town.shops();
+    let pressed = shops["shop"].pressed[0].objects.clone().unwrap();
+    assert_eq!((pressed.len(), &*pressed[0].object), (1, "tom"));
+    drop(shops);
+    // With nobody left their plugin is not asked at all.
+    press("b", &["max"]);
+    assert_eq!(scene.town.shops()["shop"].pressed.len(), 1);
+}
+
+#[test]
 fn a_column_of_some_objects_shows_nothing_of_the_others() {
     let scene = Scene::new("column", &[("shop", Way::Fine)]);
     let roles = "[roles.a]\nrights = ['see.shop.animals', '-see.shop.animals.weight']\n\

@@ -21,4 +21,6 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Files: a page can take files and give some, such as a list as CSV. They travel in pieces, go on after a lost connection, and change nothing before somebody has seen what the plugin makes of them. Each piece needs the right `import`; the section `files` has the limits. The server side is there, the website follows.
 - All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change.
 - Whoever decides about a proposal is told the names of the people in it, and rows with people bring their names.
+- A button for several objects chosen in a table: pressed once, with rights and versions checked for each, and an answer for each. Values that follow from others can be shown with what is typed and not saved yet, unless that gives power or is secret.
+- What a plugin wants to be agreed to is asked about once in the game and not a second time while it is saved, unless it wants something else by then.
 - Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is and can be stopped.

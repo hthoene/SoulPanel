@@ -243,13 +243,14 @@ impl Desk {
         Err(Refused::new(Reason::Invalid, first).at_places(wrong))
     }
 
-    /// Asks the plugins that can say it whether it would work. What a person has to agree to first.
+    /// Asks the plugins that can say it whether it would work. What a person has to
+    /// agree to first, in the words of the plugin.
     pub(super) fn check(
         &self,
         parts: &[Part],
         seen: &[Seen],
         until: Instant,
-    ) -> Vec<Answer<Option<Message>>> {
+    ) -> Vec<Answer<Option<String>>> {
         let can = parts.iter().zip(seen).filter(|(_, seen)| seen.has("check"));
         let ask = |(part, _): (&Part, &Seen)| Ask {
             plugin: part.plugin.clone(),
@@ -265,7 +266,7 @@ impl Desk {
             }
             let answer = answers.next().unwrap_or_else(|| Err(nothing()));
             match Checked::read(answer) {
-                Ok(Checked::Ask(text)) => Ok(Some(asked_by(part, seen, &text))),
+                Ok(Checked::Ask(text)) => Ok(Some(text)),
                 Ok(_) => Ok(None),
                 Err(Fault::Refused(refused)) => Err(refused),
                 Err(fault) => Err(self

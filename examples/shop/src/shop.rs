@@ -1,16 +1,16 @@
 //! The values and what is answered. Everything is under one lock and changes at once; the file
 //! follows, and only then something counts as saved.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulkit_api::panel::{
-    Apply, Asked, At, Block, Change, Changed, Check, Checked, End, List, Mark, Order, Outcome,
-    Owner, PageAsk, Press, Pressed, Progress, Read, Row, Rows, Stamped, State, Values, Would,
-    not_understood,
+    Apply, Asked, At, Block, Change, Changed, Check, Checked, Each, End, Limits, List, Mark, Order,
+    Outcome, Owner, PageAsk, Press, Pressed, Progress, Read, Row, Rows, Stamped, State, Values,
+    Would, not_understood,
 };
 use soulkit_api::sdk::calls::{Data, FromData, PluginKind};
 use soulkit_api::sdk::{Error, ErrorCode, Result as SdkResult};
@@ -18,7 +18,9 @@ use soulkit_api::{Reason, Refused, Value as _, Version};
 use soulkit_server::panel::Files;
 
 use crate::files;
-use crate::pages::{ANIMALS, COUNT, PASSWORD, SELL, SETTINGS, SUGGEST, WRITING, description, page};
+use crate::pages::{
+    ANIMALS, COUNT, DOZEN, FEED, PASSWORD, SELL, SETTINGS, SUGGEST, WRITING, description, page,
+};
 
 /// So many answers are kept for whoever asks what became of a request.
 const KEPT: usize = 1000;
@@ -276,6 +278,77 @@ impl Stock {
         Ok(done)
     }
 
+    /// What a dozen costs, with the price as it is or as somebody has typed it.
+    fn dozen(&self, with: Option<&BTreeMap<String, Data>>) -> Result<Stamped, Refused> {
+        for (path, value) in with.into_iter().flatten() {
+            if path == PASSWORD {
+                return Err(Refused::new(
+                    Reason::Invalid,
+                    "a secret is only sent to be saved",
+                ));
+            }
+            check(SETTINGS, path, value, 0)?;
+        }
+        let typed = with.and_then(|with| with.get("price"));
+        let price = typed.or_else(|| Some(&self.settings.get("price")?.0));
+        let price = price.and_then(|price| i64::from_data(price).ok());
+        let price = price.ok_or_else(|| Refused::not_found("price"))?;
+        let count = self.settings.get("price").map_or(0, |(_, count)| *count);
+        Ok(Stamped::new(price * 12, version(count)))
+    }
+
+    /// Feeds the animals somebody has chosen, each for itself.
+    fn feed(&mut self, press: &Press) -> Result<Pressed, Refused> {
+        let chosen = press.objects.as_deref().unwrap_or_default();
+        let names: BTreeSet<_> = chosen.iter().map(|one| &one.object).collect();
+        if names.is_empty() || names.len() < chosen.len() || press.object.is_some() {
+            return Err(Refused::new(
+                Reason::Invalid,
+                "Say which animals, each once.",
+            ));
+        }
+        if names.len() > Limits::new().most().changes {
+            return Err(Refused::new(Reason::Limit, "These are too many at once."));
+        }
+        let count = self.count + 1;
+        let mut each = Vec::new();
+        let mut fed = 0;
+        for one in chosen {
+            let name = &*one.object;
+            let Some(held) = self.animals.get_mut(name) else {
+                each.push(Each::refused(name, Refused::not_found(name)));
+                continue;
+            };
+            let refuse = |reason, text: &str| Each::refused(name, Refused::new(reason, text));
+            if whole(held) != one.version {
+                let text = "Somebody else has changed it meanwhile.";
+                let mut refused = refuse(Reason::Conflict, text);
+                refused.version = Some(whole(held));
+                each.push(refused);
+                continue;
+            }
+            let weight = held
+                .get("weight")
+                .and_then(|(now, _)| i64::from_data(now).ok());
+            let heavier = Data::Int(weight.unwrap_or(0) + 1);
+            if check(ANIMALS, "weight", &heavier, 0).is_err() {
+                each.push(refuse(Reason::Invalid, "It cannot get any heavier."));
+                continue;
+            }
+            held.insert("weight".to_owned(), (heavier, count));
+            let mut done = Each::done(name);
+            done.version = Some(whole(held));
+            each.push(done);
+            fed += 1;
+        }
+        if fed > 0 {
+            self.count = count;
+        }
+        let mut pressed = Pressed::text(format!("{fed} were fed."));
+        pressed.objects = Some(each);
+        Ok(pressed)
+    }
+
     fn list(&self, list: &List) -> Result<Rows, Refused> {
         if list.page != ANIMALS {
             return Err(Refused::not_found("page with objects"));
@@ -491,7 +564,7 @@ impl Shop {
         if let Some((answer, _)) = inner.answers.get(&press.id) {
             return Ok(answer.clone());
         }
-        if press.file.is_some() {
+        if press.file.is_some() && press.objects.is_none() {
             drop(inner);
             // It is used up by this, so nobody does it twice.
             let done = self.files.press(&press, caller)?;
@@ -500,6 +573,19 @@ impl Shop {
             let count = inner.state.count;
             inner.keep(press.id, &answer, count);
             return Ok(answer);
+        }
+        if (&*press.page, &*press.button) == (ANIMALS, FEED) {
+            let before = inner.state.count;
+            let done = inner.state.feed(&press)?;
+            let count = inner.state.count;
+            let answer = Outcome::done(done, count == before).into_data();
+            inner.keep(press.id, &answer, count);
+            drop(inner);
+            locked(&self.shared.changed)();
+            return Ok(answer);
+        }
+        if press.objects.is_some() {
+            return Err(Refused::new(Reason::Invalid, "It is not for several."));
         }
         let done = match (&*press.page, &*press.button) {
             (SETTINGS, SUGGEST) => {
@@ -595,7 +681,28 @@ impl Shop {
                 let (_, read): (_, Read) = Asked::read(request)?;
                 let inner = locked(&self.shared.inner);
                 let held = inner.state.held(&read.page, read.object.as_deref())?;
-                let mut values = Values::new(all(held, read.paths.as_deref())?);
+                let is_wanted = read.page == SETTINGS
+                    && read
+                        .paths
+                        .as_ref()
+                        .is_none_or(|paths| paths.iter().any(|path| path == DOZEN));
+                if read.with.is_some() && read.page != SETTINGS {
+                    return Err(Refused::new(
+                        Reason::Invalid,
+                        "Nothing here follows from others.",
+                    ));
+                }
+                let own = read.paths.map(|mut paths| {
+                    paths.retain(|path| read.page != SETTINGS || path != DOZEN);
+                    paths
+                });
+                let mut values = Values::new(all(held, own.as_deref())?);
+                let dozen = inner.state.dozen(read.with.as_ref());
+                if is_wanted {
+                    values.values.insert(DOZEN.to_owned(), dozen?);
+                } else if read.with.is_some() {
+                    dozen?;
+                }
                 values.version = read.object.is_some().then(|| whole(held));
                 for (path, value) in &mut values.values {
                     if held

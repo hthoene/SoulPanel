@@ -470,6 +470,11 @@ class Order(Safety):
         run("rg define inn -w world -b 0,60,0,9,70,9")
         run("rg define park -w world -b 100,60,100,120,70,120")
 
+        # Whoever owns one is a player and no number.
+        run("rg addowner inn Mia -w world", "Mia|owner")
+        browser.go("soulguard", "regions")
+        self.check("a table names the people in it", browser.shows("Mia", "document.querySelector('main table')"), browser.text())
+
         def info(name):
             start = guard.say(f"rg info {name} -w world")
             time.sleep(1)

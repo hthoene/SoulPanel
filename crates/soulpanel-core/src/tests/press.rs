@@ -268,10 +268,115 @@ fn some_values_are_read_and_none_that_may_not_be_seen() {
     assert_eq!(at(&answer, "values/visitors"), &Data::Null);
     assert_eq!(at(&answer, "values/motd"), &Data::Null);
     assert!(!format!("{answer:?}").contains(SECRET));
-    // What would be with other values nobody can say yet, and the present ones are no answer.
-    let mut read = read;
-    if let Data::Fields(read) = &mut read {
-        read.insert("with".into(), data!({ "price": 3 }));
+    // What would be with other values this one cannot say, and the present ones are no answer.
+    assert_eq!(
+        at(&scene.ask(&with(3)), "refused"),
+        &"not-understood".into()
+    );
+    // Nothing is typed.
+    let answer = scene.ask(&with(10));
+    assert_eq!(at(&answer, "values/price/value"), &10.into(), "{answer:?}");
+}
+
+/// Reads with a price nobody has saved.
+fn with(price: i64) -> Data {
+    let paths = ["price", "twice"].map(Data::from).to_vec();
+    data!({
+        "ask": "read", "plugin": "shop", "page": "prices", "paths": paths,
+        "with": data!({ "price": price })
+    })
+}
+
+#[test]
+fn what_is_typed_is_worked_with_unless_it_gives_power_or_is_secret() {
+    let scene = scene("read-typed", Way::Fine);
+    scene.town.shops().get_mut("shop").unwrap().is_newer = true;
+    let twice = |price| at(&scene.ask(&with(price)), "values/twice/value").clone();
+    assert_eq!((twice(3), twice(10)), (6.into(), 20.into()));
+    let answer = scene.ask(&with(3));
+    assert_eq!(at(&answer, "values/price/value"), &10.into(), "{answer:?}");
+    let answer = scene.ask(&with(300));
+    assert_eq!(at(&answer, "refused"), &"invalid".into(), "{answer:?}");
+    assert_eq!(at(&answer, "at/0/path"), &"price".into(), "{answer:?}");
+    let other = |path: &str| {
+        let mut read = with(3);
+        if let Data::Fields(read) = &mut read {
+            let typed = [(path.to_owned(), Data::from("op me"))].into();
+            read.insert("with".into(), Data::Fields(typed));
+        }
+        read
+    };
+    for path in ["command", "password"] {
+        let answer = scene.ask(&other(path));
+        assert_eq!(at(&answer, "refused"), &"not-allowed".into(), "{answer:?}");
     }
-    assert_eq!(at(&scene.ask(&read), "refused"), &"not-understood".into());
+    // Somebody who may not see a value cannot try it out either.
+    let sees = scene.joins(8, Some(&[SEES]));
+    let answer = sees.answer(&other("visitors"));
+    assert_eq!(at(&answer, "refused"), &"not-found".into(), "{answer:?}");
+    assert_eq!(at(&sees.answer(&with(3)), "values/twice/value"), &6.into());
+}
+
+fn chosen(id: &str, button: &str, objects: &[(&str, &str)]) -> Data {
+    let one = |(object, version): &(&str, &str)| data!({ "object": *object, "version": *version });
+    let objects: Vec<_> = objects.iter().map(one).collect();
+    data!({
+        "ask": "do", "id": id, "plugin": "shop", "page": "animals", "button": button,
+        "objects": objects
+    })
+}
+
+/// What has become of each object, in words.
+fn ends(answer: &Data) -> String {
+    let Data::List(all) = at(answer, "done/objects") else {
+        panic!("{answer:?}")
+    };
+    let word = |one: &Data| match (at(one, "object"), at(one, "refused")) {
+        (Data::Text(object), Data::Text(why)) => format!("{object}: {why}"),
+        (Data::Text(object), _) => object.clone(),
+        _ => panic!("{one:?}"),
+    };
+    all.iter().map(word).collect::<Vec<_>>().join(", ")
+}
+
+#[test]
+fn a_button_for_several_objects_is_pressed_once_and_each_has_its_own_end() {
+    let scene = scene("press-chosen", Way::Fine);
+    scene.town.shops().get_mut("shop").unwrap().is_newer = true;
+    let all = [("max", "3"), ("leo", "1"), ("nobody", "2"), ("tom", "4")];
+    let wanted = chosen("a", "weigh", &all);
+    let answer = scene.save(&wanted);
+    assert_eq!(ends(&answer), "max, leo: conflict, nobody: not-found, tom");
+    assert_eq!(scene.save(&wanted), answer);
+    assert_eq!(pressed(&scene), 1);
+    let files = scene.files();
+    assert!(
+        files.contains("leo: conflict, nobody: not-found"),
+        "{files}"
+    );
+    for (id, wanted) in [
+        ("b", chosen("b", "weigh", &[("max", "5"), ("max", "5")])),
+        ("c", chosen("c", "weigh", &[])),
+    ] {
+        let answer = scene.save(&wanted);
+        assert_eq!(
+            at(&answer, "refused"),
+            &"not-understood".into(),
+            "{id} {answer:?}"
+        );
+    }
+    // One for several needs to know which, and another one takes none.
+    let answer = scene.save(&data!({
+        "ask": "do", "id": "d", "plugin": "shop", "page": "animals", "button": "weigh"
+    }));
+    assert_eq!(at(&answer, "refused"), &"invalid".into(), "{answer:?}");
+    assert_eq!(pressed(&scene), 1);
+    // With power the game names all of them.
+    let answering = super::saves::reply(&scene, crate::ask::Said::No, || {});
+    let answer = scene.save(&chosen("e", "sell", &[("max", "5"), ("tom", "6")]));
+    answering.join().unwrap();
+    assert_eq!(at(&answer, "refused"), &"not-agreed".into(), "{answer:?}");
+    let told = scene.told();
+    assert!(told.contains("max") && told.contains("tom"), "{told}");
+    assert_eq!(pressed(&scene), 1);
 }

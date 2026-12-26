@@ -1,7 +1,8 @@
 //! What the pages are made of.
 
 use soulkit_api::panel::{
-    Block, Choice, Column, Description, FILES, Mark, Noun, PageInfo, PageText, Shape,
+    Block, CHOSEN, Choice, Column, Description, FILES, Mark, Noun, PageInfo, PageText, Shape, Size,
+    UNSAVED,
 };
 
 /// The page of settings.
@@ -12,7 +13,11 @@ pub const ANIMALS: &str = "animals";
 pub const PASSWORD: &str = "door.password";
 /// How long it takes until a change is on the disk, to try out what happens meanwhile.
 pub const WRITING: &str = "writing-seconds";
+/// What twelve eggs cost, which follows from the price of one.
+pub const DOZEN: &str = "dozen";
 
+/// Gives some food to the animals somebody has chosen in the table.
+pub const FEED: &str = "feed";
 /// Calculates a price.
 pub const SUGGEST: &str = "suggest";
 /// Goes on for longer.
@@ -26,7 +31,9 @@ pub fn description() -> Description {
     animals.verbs = ["change", "make", "remove"].map(Into::into).into();
     animals.mark = Mark::Careful;
     let mut pages = Description::new(vec![PageInfo::new(SETTINGS, "Settings"), animals]);
-    pages.can.push(FILES.to_owned());
+    pages
+        .can
+        .extend([FILES, CHOSEN, UNSAVED].map(str::to_owned));
     pages
 }
 
@@ -50,7 +57,14 @@ fn settings() -> PageText {
         Block::field("price", "Price of an egg", Shape::whole(1, 1000))
             .mark(Mark::Normal)
             .default(10)
-            .unit("coins"),
+            .unit("coins")
+            .sized(Size::Half),
+        Block::field(DOZEN, "Price of a dozen", Shape::whole(12, 12_000))
+            .help("Follows from the price of one, also while it is typed.")
+            .mark(Mark::Locked)
+            .made_of(["price"])
+            .unit("coins")
+            .sized(Size::Half),
         Block::field("command", "Command after a sale", Shape::text(0, Some(200)))
             .help("The console runs it, so it can do everything.")
             .mark(Mark::Power),
@@ -90,7 +104,10 @@ fn animals() -> PageText {
     (first.sort, second.sort, second.unit) = (true, true, Some("kg".to_owned()));
     let table = Block::table("all", [first, second])
         .filters(["kind"])
-        .noun(Noun::new("animal", "animals"), "No animals yet.");
+        .noun(Noun::new("animal", "animals"), "No animals yet.")
+        .for_chosen([Block::button(FEED, "Feed")
+            .help("Each gains a kilogram.")
+            .mark(Mark::Normal)]);
     let mut page = PageText::new(vec![table]);
     page.object = Some(vec![
         Block::field("kind", "Kind", kind).mark(Mark::Normal),

@@ -663,7 +663,7 @@ class Safety(Trial):
         self.expect("soulshale plugins enable shop", "enabled")
         self.check("the save that is lost is closed", self.closes(20), self.is_open())
         self.server.expect("the log says that it is lost", "soulpanel log shop", "never came to the disk.*price = 34")
-        self.check("the file counts", browser.value("shop", "settings", "name") == "Korner shop", browser.text())
+        self.check("the file counts", browser.becomes("shop", "settings", "name", value="Korner shop"), browser.text())
         report("    the page says:", browser.text()[-400:])
 
         self.at_once()

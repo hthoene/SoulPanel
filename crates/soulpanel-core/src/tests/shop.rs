@@ -8,7 +8,7 @@ use std::time::Instant;
 use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel::{
-    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, End, Export, Given,
+    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, Each, End, Export, Given,
     Import, Incoming, List, Mark, Order, Outcome, PageAsk, PageInfo, PageText, Press, Pressed,
     Preview, Progress, Read, Row, Rows, Sequence, Shape, Stamped, Taken, Values, Where, Whole,
     refused,
@@ -72,6 +72,10 @@ pub struct Shop {
     pub has_settings: bool,
     /// Whether its table names who looks after them.
     pub has_keepers: bool,
+    /// Whether it does things to several objects, and works with what is not saved.
+    pub is_newer: bool,
+    /// What it wants to be agreed to when it is asked whether a change would work.
+    pub doubts: Option<String>,
 }
 
 /// A file on its way into a shop.
@@ -151,6 +155,10 @@ impl Shop {
                         .mark(Mark::Private),
                 ];
                 blocks.extend(self.more.clone());
+                if self.is_newer {
+                    let twice = Block::field("twice", "Two of them", Shape::whole(2, 200));
+                    blocks.push(twice.mark(Mark::Locked).made_of(["price"]));
+                }
                 PageText::new(blocks)
             }
             "animals" => {
@@ -159,11 +167,14 @@ impl Shop {
                 let people = Shape::list(Shape::player(), 9);
                 let keepers = Column::new("keepers", "Keepers", people);
                 let keepers = self.has_keepers.then_some(keepers);
-                let mut page = PageText::new(vec![
-                    Block::table("all", [column].into_iter().chain(keepers))
-                        .order(Sequence::by("place"))
-                        .filters(["weight"]),
-                ]);
+                let mut table = Block::table("all", [column].into_iter().chain(keepers))
+                    .order(Sequence::by("place"))
+                    .filters(["weight"]);
+                if self.is_newer {
+                    let weigh = Block::button("weigh", "Weigh").mark(Mark::Normal);
+                    table = table.for_chosen([weigh, Block::button("sell", "Sell")]);
+                }
+                let mut page = PageText::new(vec![table]);
                 page.object = Some(vec![
                     Block::field("weight", "Weight", whole.clone()).mark(Mark::Normal),
                     Block::field("place", "Place", whole)
@@ -266,6 +277,32 @@ impl Shop {
             self.works.insert("counting".into(), Progress::going_on());
             return Ok(Outcome::<Data>::Order("counting".into()).into_data());
         }
+        if let Some(chosen) = &press.objects {
+            let mut done = Pressed::text("Weighed.");
+            let mut each = Vec::new();
+            for one in chosen {
+                let held = self
+                    .places
+                    .get_mut(&(press.page.clone(), one.object.clone()));
+                let Some(held) = held else {
+                    each.push(Each::refused(&*one.object, Refused::not_found("animal")));
+                    continue;
+                };
+                if whole(held) != one.version {
+                    let refused = Refused::new(Reason::Conflict, "it is another one by now");
+                    each.push(Each::refused(&*one.object, refused));
+                    continue;
+                }
+                self.count += 1;
+                held.insert("weight".into(), (77.into(), self.count));
+                let mut one = Each::done(&*one.object);
+                one.version = Some(whole(held));
+                each.push(one);
+            }
+            done.objects = Some(each);
+            self.pressed.push(press);
+            return Ok(Outcome::done(done, true).into_data());
+        }
         let secret = ("password".to_owned(), Data::from(SECRET));
         let price = ("price".to_owned(), Data::from(12));
         let mut done = Pressed::text("The animals are fed.");
@@ -291,6 +328,9 @@ impl Shop {
                 animals.settings = self.has_settings;
                 let mut said = Description::new(vec![PageInfo::new("prices", "Prices"), animals]);
                 said.can.extend(self.files.iter().map(|_| "file-1".into()));
+                if self.is_newer {
+                    said.can.extend(["chosen-1", "unsaved-1"].map(Into::into));
+                }
                 said.into_data()
             }
             "page" => {
@@ -308,6 +348,14 @@ impl Shop {
                     .ok_or_else(|| Refused::not_found("object"))?;
                 let mut values = Values::new(Self::values(held));
                 values.version = read.object.map(|_| whole(held));
+                if self.is_newer && values.version.is_none() {
+                    let typed = read.with.as_ref().and_then(|with| with.get("price"));
+                    let price = typed.or_else(|| Some(&held.get("price")?.0));
+                    if let Some(Data::Int(price)) = price {
+                        let twice = Stamped::new(price * 2, version(1));
+                        values.values.insert("twice".into(), twice);
+                    }
+                }
                 values.into_data()
             }
             "list" => {
@@ -341,6 +389,9 @@ impl Shop {
                 let done = self.change(&changes);
                 (self.places, self.count) = before;
                 done?;
+                if let Some(text) = &self.doubts {
+                    return Ok(Outcome::<Data>::Ask(text.clone()).into_data());
+                }
                 data!({ "checked": Vec::<Data>::new() })
             }
             "order" => {
@@ -496,7 +547,7 @@ pub fn version(count: u64) -> Version {
     count.to_string().parse().unwrap()
 }
 
-fn whole(held: &Held) -> Version {
+pub fn whole(held: &Held) -> Version {
     version(held.values().map(|(_, count)| *count).max().unwrap_or(0))
 }
 

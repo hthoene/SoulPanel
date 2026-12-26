@@ -205,6 +205,15 @@ class Browser(Program):
         row = self.field(place, path)
         return self.order(see=f"document.querySelector({json.dumps(row)}).querySelector('input, textarea').value")
 
+    def becomes(self, *place, value):
+        """Waits until a field shows this, such as after its plugin was gone."""
+        *place, path = place
+        self.go(*place)
+        row = self.field(place, path)
+        shown = f"document.querySelector({json.dumps(row)})?.querySelector('input, textarea')?.value"
+        self.order(until=f"{shown} === {json.dumps(value)}")
+        return True
+
     def save(self):
         self.press("Review and save")
         self.press("Save ")

@@ -126,7 +126,7 @@ A **choice** is `{value, title?, help?}`. Up to four with a `help` stand below e
 |---|---|
 | `section` | `blocks` |
 | `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
-| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column: `word` and `yes-no` are chosen, numbers are asked for as `{from?, to?}`, and what has `options` is searched for, of a list one entry. `narrow`: the column stays on a narrow screen. `edit`: the value can be changed in its row, also of several objects at once, if its field in `object` can be changed and the cell comes with its version. For `order` see below |
+| `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`, `chosen?: [button]`: for several objects (`do-2`, section 8). The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column: `word` and `yes-no` are chosen, numbers are asked for as `{from?, to?}`, and what has `options` is searched for, of a list one entry. `narrow`: the column stays on a narrow screen. `edit`: the value can be changed in its row, also of several objects at once, if its field in `object` can be changed and the cell comes with its version. For `order` see below |
 | `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
 | `tabs` | `blocks`, each of them behind a tab with its `title`. A tab with unsaved changes has a mark |
 | `columns` | `blocks`, up to three beside each other where there is room; `weights?: [number]` |
@@ -170,7 +170,7 @@ A field with `tell: true` tells its owner what was typed, like a button with its
 
 | Question | Answer | Ability |
 |---|---|---|
-| `do {id, place, button, values?: {path: value}, step?, asked?}` | `{done: {text?, values?, link?, blocks?}}`: `values` become changes on the page that nobody has saved, `link` is a place the site goes to, `blocks` are shown below the button. `{order: id}`: it goes on. `{ask, text}`: nothing has happened yet; with a yes the same comes again with `asked: true`. Refused with `at: [{path, text}]`. `saved` asks about it if the connection breaks | `do-1` |
+| `do {id, place, button, values?: {path: value}, step?, asked?, objects?}` | `{done: {text?, values?, link?, blocks?}}`: `values` become changes on the page that nobody has saved, `link` is a place the site goes to, `blocks` are shown below the button. `{order: id}`: it goes on. `{ask, text}`: nothing has happened yet; with a yes the same comes again with `asked: true`. Refused with `at: [{path, text}]`. `saved` asks about it if the connection breaks | `do-1` |
 | `orders` | `{orders: [{id, plugin, title, page?, object?, by?, since, share?, text?, end?, cancel?}]}`: what goes on or has ended lately. `end`: `done`, `unsaved`, `refused`, any other means that a part may have happened. `cancel`: it can be stopped | `do-1` |
 | `cancel {order}` | an empty map | `do-1` |
 | `read {place, paths, with?: {path: value}}` | `{values}` | `read-1` |
@@ -201,7 +201,7 @@ A page has at most 400 parts in 8 levels.
 
 ## 4. Rows
 
-`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], names?, total?, all?, more?}`. `paths` names the cells once. `names` is `{id: name}` for ids in all of the cells. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row or make up an [order](#3-a-page), `version` (of the whole object) where it can be removed there. Cells without versions are only shown.
+`{paths, rows: [[id, title, cells, {help?, colour?, versions?, version?}]], names?, total?, all?, more?}`. `paths` names the cells once. `names` is `{id: name}` for ids in all of the cells. `total` counts what was found, `all` everything; without them the site only knows whether there is `more`. `versions` (of the cells) is needed where they can be edited in the row or make up an [order](#3-a-page), `version` (of the whole object) where it can be changed or removed there, or one of the buttons in `chosen` can be pressed for it. Cells without versions are only shown.
 
 ## 5. Saving
 
@@ -246,7 +246,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 ## 7. How it grows
 
-- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `read-1`, `file-1`, `settings-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1`, `map-1` and `proposals-1`.
+- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `do-2`, `read-1`, `read-2`, `file-1`, `settings-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1`, `map-1` and `proposals-1`.
 - **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.
@@ -295,7 +295,22 @@ A change of a proposal is `{index, plugin, page, object?, where, title, verb, pa
 - `orders` holds what this person has begun: what goes on, also since before a restart of the game server if its plugin still knows it, and for ten minutes what is over. `answer` is that of `do` once it is over. `cancel` takes `plugin`, too, and answers when the plugin has heard it; whether it stops, `orders` says. What somebody else has begun is not there.
 - The news `work` and the question `saved` are those of a save. If the server was restarted meanwhile, `saved` answers with `plugins`, as for a save. `refused: "unknown"` means that nobody knows whether it was done: a site never presses again by itself.
 
-**`read-1`: there.** What is not there or may not be seen is missing in `values`. With `with` it is refused (`not-understood`) until the interface to plugins can take values that are not saved.
+**`do-2`: there.** A button for several objects somebody has chosen in a table. Such buttons are blocks `button` in the list `chosen` of a `table`, with `mark` and `missing` like any other.
+
+- `do {id, plugin, page, button, objects: [{object, version}], values?}` presses it once for all of them. There is no `object` beside `objects`. `version` is that of the row (section 4). There are 1 to 100, none twice.
+- The answer is `{done: {text?, link?, blocks?, objects: [{object, refused?, text?, version?}]}}`, with one entry for each in the order of the request. Without `refused` it was done to this one, and `version` is its new one. `refused` is `not-found` (also for one this person may not see), `conflict`, `not-allowed`, `invalid`, `unknown` (nobody can say), or a word of the plugin; `text` says why. **It is `done` also if every one was refused.**
+- `{order, objects?}`: it goes on. `objects` are only those refused before it began; the others stand in the `answer` of `orders`.
+- **The whole request is refused,** and nothing was done: `not-understood` (no objects, one twice, or the plugin cannot do it), `limit` (more than 100, or with power more names than the game can show), `invalid` (a button that is not in `chosen` with `objects`, or one that is without; fields as for one, with `at`), `not-allowed` (the button itself), `not-agreed`.
+- `careful` and `power` hold as for one object: `careful` is asked about once in the browser, with the number of objects, and `power` once in the game, which names all of them.
+
+**`read-1`: there.** What is not there or may not be seen is missing in `values`.
+
+**`read-2`: there.** `with: {path: value}` names values as they are typed and not saved, `null` for one that is not there. The answer has the values of `paths` as they would be then. Only what is worked out of others changes, a block with `with: [path]` in its description; any other value comes as it stands. It never changes anything, and needs only the rights to see.
+
+- Every value of `with` can be sent, also those nobody has touched: what is the same as on the server does not count.
+- `not-understood`: the plugin cannot say it before it is saved. `not-allowed`: a value that gives power or is a secret, which is only sent to be saved. `invalid` with `at`: it does not fit its field, such as a number somebody is still typing. `not-found`: a path this person may not see. The site keeps what it shows then, marked as the saved state.
+
+**`size` of a field:** `short`, `half` or `full` says how much room it needs. It is a hint from the plugin; without it or with another word the site chooses.
 
 **`file-1`: there.** Files into a plugin and out of it, in pieces. SoulPanel hands each piece on and keeps none.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | guests | later | buttons | files | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | guests | later | buttons | files | several | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
@@ -471,6 +471,33 @@ class People(Safety):
             self.warden("forget", f"Tom soulpanel.{node}")
         self.warden("allow", "Tom soulpanel.role.shop")
 
+    def several(self):
+        """A button for several animals, and a price nobody has saved."""
+        hers = self.sits_down(self.mia)
+        place = {"plugin": "shop", "page": "animals"}
+        found = hers.asks("list", block="all", **{"from": 0}, count=5, **place)
+        seen = {row[0]: row[3]["version"] for row in found["rows"][:3]}
+        names = list(seen)
+        weighs = lambda: [self.file()["animals"][name]["weight"] for name in names]
+        before = weighs()
+        presses = lambda objects: hers.answer(hers.sends(save() | {"ask": "do", "button": "feed", "objects": objects} | place))
+        chosen = [{"object": name, "version": version} for name, version in seen.items()]
+        chosen.insert(1, {"object": "nobody", "version": "1"})
+        answer = presses(chosen)
+        ends = [one.get("refused") for one in answer["done"]["objects"]]
+        self.check("all but the one there is not are fed", ends == [None, "not-found", None, None], answer)
+        time.sleep(1)
+        self.check("and the file has it", weighs() == [weight + 1 for weight in before], (before, weighs()))
+        answer = presses(chosen)
+        ends = [one.get("refused") for one in answer["done"]["objects"]]
+        self.check("who has seen something old feeds nobody", ends == ["conflict", "not-found", "conflict", "conflict"], answer)
+        price = self.file()["price"]
+        reads = lambda **typed: hers.asks("read", plugin="shop", page="settings", paths=["dozen", "price"], **{"with": typed})
+        answer = reads(price=price + 5)
+        self.check("a dozen with the typed price", answer["values"]["dozen"]["value"] == 12 * price + 60, answer)
+        self.check("which nobody has saved", answer["values"]["price"]["value"] == price == self.file()["price"], answer)
+        self.check("what gives power stays in the browser", reads(command="op Mia").get("refused") == "not-allowed")
+
     def restart(self):
         browser, other, server = self.browser, self.other, self.server
         self.ends()
@@ -507,6 +534,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "later", "buttons", "files", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "guests", "later", "buttons", "files", "several", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

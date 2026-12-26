@@ -21,8 +21,9 @@ use crate::limit::Bucket;
 use crate::{Shared, digest_name};
 
 /// What this plugin can do beyond the first version of the messages.
-pub const CAN: [&str; 11] = [
+pub const CAN: [&str; 13] = [
     "do-1",
+    "do-2",
     "file-1",
     "find-1",
     "guests-1",
@@ -30,6 +31,7 @@ pub const CAN: [&str; 11] = [
     "log-2",
     "proposals-1",
     "read-1",
+    "read-2",
     "sessions-1",
     "settings-1",
     "undo-1",

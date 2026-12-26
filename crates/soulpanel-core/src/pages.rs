@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use soulkit_api::panel::{
-    self, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk, PageInfo,
-    PageText, Read, Shape, Sort, Verb as Can, Where,
+    self, At, Block, Column, Description, Holds, Kind, Limits, List, Mark, Options, PageAsk,
+    PageInfo, PageText, Read, Shape, Sort, Verb as Can, Where,
 };
 use soulkit_api::sdk::calls::{Data, FromData};
 use soulkit_api::sdk::{self, data};
@@ -16,8 +16,8 @@ use soulkit_api::{Reason, Refused, Unknown, Value as _};
 use crate::data::{Answer, Place, count, field, fields, hidden, list, map, nothing, sum, text};
 use crate::desk::{Content, Desk, digest_of_values, rows_digest, texts};
 use crate::raw::{
-    Button, OF_VALUES, buttons_in, drawn, each_button, each_value, mark, nodes_of, proposed_of,
-    rights_of_button, tables_of, values_in,
+    Button, OF_VALUES, buttons_in, drawn, each_button, each_value, is_for_chosen, mark, nodes_of,
+    proposed_of, rights_of_button, tables_of, values_in,
 };
 use crate::rights::{For, Grant, INVITE, Of, Reach, Rights, Verb, page_name};
 use crate::server::{Ask, Offers};
@@ -163,6 +163,8 @@ pub struct View {
     /// The objects they may see, and those they may change.
     pub reach: Reach,
     pub changes: Reach,
+    /// The objects for which each button may be pressed that is for several.
+    presses: Vec<Reach>,
     /// Whether a search of the plugin looks into columns they may not see.
     hides_searched: bool,
 }
@@ -619,6 +621,15 @@ impl Desk {
                 });
                 button.closed = button.closed_by(!info.needs_to_change.is_empty(), missing);
             }
+            let is_open = |(id, button): &(&String, &Button)| {
+                button.closed.is_none() && is_for_chosen(&typed, id)
+            };
+            let pressing = |(id, button): (&String, &Button)| {
+                let all = reach(Verb::See, None);
+                let and = |all: Reach, verb| all.and(reach(verb, Some(id)));
+                button.needs().fold(all, and)
+            };
+            let presses = buttons.iter().filter(is_open).map(pressing).collect();
             let description = drawn(raw, &all_paths, &fields, &buttons);
             let mark = mark(&settings.marks, &name, info.mark.clone().known());
             let has_power = mark == Mark::Power;
@@ -666,6 +677,7 @@ impl Desk {
                 reach: reach(Verb::See, None),
                 hides_searched,
                 changes,
+                presses,
             })
         })?
     }
@@ -960,7 +972,7 @@ impl Desk {
             let cells = cells.collect();
             // Without its versions a row is only looked at.
             let is_changed = view.changes.has(&object);
-            if !is_changed {
+            if !is_changed && !view.presses.iter().any(|reach| reach.has(&object)) {
                 more.remove("version");
             }
             if is_edited && is_changed {
@@ -1184,25 +1196,41 @@ impl Desk {
         let Some(Data::List(paths)) = question.field("paths") else {
             return Err(hidden());
         };
-        if question
-            .field("with")
-            .is_some_and(|with| *with != Data::Null)
-        {
-            // The present ones would look as if they went with what is not saved yet.
-            let text = "This server cannot say it before the changes are saved.";
-            return Err(Refused::new(Reason::NotUnderstood, text));
-        }
-        let (_, view) = self.known_view(place, until)?;
+        let typed = match question.field("with") {
+            None | Some(Data::Null) => BTreeMap::new(),
+            Some(Data::Fields(typed)) => typed.clone(),
+            Some(_) => return Err(hidden()),
+        };
+        let (described, view) = self.known_view(place, until)?;
         let is_known = |path: &Data| match path {
             Data::Text(path) => view.fields.contains_key(path).then(|| path.clone()),
             _ => None,
         };
         let paths: BTreeSet<_> = paths.iter().filter_map(is_known).collect();
+        for path in typed.keys() {
+            let field = view.fields.get(path).ok_or_else(hidden)?;
+            if field.is_secret() {
+                let text = "What stands here is only sent once it is saved.";
+                return Err(Refused::new(Reason::NotAllowed, text));
+            }
+        }
         let mut read = Read::new(&place.page, place.object.as_deref());
-        read.paths = Some(paths.iter().cloned().collect());
+        let both: BTreeSet<_> = paths.iter().chain(typed.keys()).cloned().collect();
+        read.paths = Some(both.into_iter().collect());
         let mut content = Data::Null;
         if !paths.is_empty() {
-            content = self.read(self.ask_of(place, "read", read), until)?;
+            content = self.read(self.ask_of(place, "read", read.clone()), until)?;
+            let new = unsaved(typed, &view, &content)?;
+            if !new.is_empty() {
+                if !described.said.can.iter().any(|can| can == panel::UNSAVED) {
+                    // The present ones would look as if they went with what is not saved yet.
+                    let text = "This plugin cannot say it before the changes are saved.";
+                    return Err(Refused::new(Reason::NotUnderstood, text));
+                }
+                read.paths = Some(paths.iter().cloned().collect());
+                read.with = Some(new);
+                content = self.read(self.ask_of(place, "read", read), until)?;
+            }
         }
         // A plugin may also send all it has.
         if let Data::Fields(content) = &mut content
@@ -1329,6 +1357,49 @@ fn common(mut all: impl Iterator<Item = Reach>) -> Reach {
         first,
         |all, one| if all == one { all } else { Reach::default() },
     )
+}
+
+/// Those of these values that differ from what is there, if they can be told to a plugin before they
+/// are saved: they fit, and give no power.
+fn unsaved(
+    typed: BTreeMap<String, Data>,
+    view: &View,
+    content: &Data,
+) -> Answer<BTreeMap<String, Data>> {
+    let now = content.field("values");
+    let mut new = BTreeMap::new();
+    let mut wrong = Vec::new();
+    for (path, value) in typed {
+        let now = now.and_then(|now| now.field(&path));
+        let stands = |name: &str| now.and_then(|now| now.field(name));
+        if value
+            == *stands("stored")
+                .or_else(|| stands("value"))
+                .unwrap_or(&Data::Null)
+        {
+            continue;
+        }
+        let field = view.fields.get(&path).ok_or_else(hidden)?;
+        let Some(block) = field.block.as_ref().filter(|_| !field.has_power()) else {
+            let text = "What stands here is only sent once it is saved.";
+            return Err(Refused::new(Reason::NotAllowed, text));
+        };
+        let checked = match (&value, block.shape().and_then(|shape| shape.usable())) {
+            (Data::Null, _) if block.is_optional() => Ok(()),
+            (_, None) => Err("This version does not know what it may be.".to_owned()),
+            _ => block.check(&value).map_err(|wrong| format!("{wrong}.")),
+        };
+        if let Err(text) = checked {
+            wrong.push(At::new(0).path(&path).text(text));
+        }
+        new.insert(path, value);
+    }
+    if wrong.is_empty() {
+        return Ok(new);
+    }
+    let first = wrong.iter().find_map(|at| at.text.clone());
+    let refused = Refused::new(Reason::Invalid, first.unwrap_or_default());
+    Err(refused.at_places(wrong))
 }
 
 /// The first right somebody lacks to click on something. `lacks` says it for one of them.

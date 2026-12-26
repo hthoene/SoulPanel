@@ -63,27 +63,28 @@ fn names_of_new(part: &Part, done: Option<&[Changed]>) -> Option<Data> {
 }
 
 impl Desk {
-    /// Sends everything and answers a result for each plugin.
+    /// Sends everything and answers a result for each plugin. `agreed`: what each has wanted to be
+    /// agreed to before, which a person has done.
     pub(super) fn apply_all(
         &self,
         job: Job<'_>,
         parts: &[Part],
         seen: &[Seen],
-        orders: &[String],
+        (orders, agreed): (&[String], &[Option<String>]),
         lines: &[Vec<Words>],
     ) -> Vec<Data> {
         let id = job.id;
         self.work(id, "saving", None);
         let mut stands = Vec::new();
         let mut all_made = Vec::new();
-        for ((part, seen), order) in parts.iter().zip(seen).zip(orders) {
+        for (((part, seen), order), agreed) in parts.iter().zip(seen).zip(orders).zip(agreed) {
             // The plugins before may have taken their time, and rights can be gone since.
             let may = self
                 .is_open()
                 .and_then(|()| self.judge(part, seen, Manner::Saves));
             let mut made = None;
             let stand = match may {
-                Ok(_) => self.apply(job, part, seen, order, &mut made),
+                Ok(_) => self.apply(job, (part, seen), (order, agreed.as_deref()), &mut made),
                 Err(no) => Stand::Refused(no),
             };
             all_made.push(made);
@@ -145,7 +146,13 @@ impl Desk {
         results
     }
 
-    fn apply(&self, job: Job<'_>, part: &Part, seen: &Seen, order: &str, made: &mut Made) -> Stand {
+    fn apply(
+        &self,
+        job: Job<'_>,
+        (part, seen): (&Part, &Seen),
+        (order, agreed): (&str, Option<&str>),
+        made: &mut Made,
+    ) -> Stand {
         let mut apply = Apply::new(order, part.all());
         if let Some(most) = seen.known().map(|known| takes(&known.said))
             && (apply.size() > most.request_bytes || apply.changes.len() > most.changes)
@@ -182,12 +189,15 @@ impl Desk {
             if number > 0 {
                 break;
             }
-            let (parts, all) = (std::slice::from_ref(part), std::slice::from_ref(seen));
-            if let Err(no) = self.agree(job, parts, all, &[asked_by(part, seen, &text)]) {
-                return Stand::Refused(no.refused());
-            }
-            if let Err(no) = self.judge(part, seen, Manner::Saves) {
-                return Stand::Refused(no);
+            // Nobody is asked twice for the same.
+            if agreed != Some(&*text) {
+                let (parts, all) = (std::slice::from_ref(part), std::slice::from_ref(seen));
+                if let Err(no) = self.agree(job, parts, all, &[asked_by(part, seen, &text)]) {
+                    return Stand::Refused(no.refused());
+                }
+                if let Err(no) = self.judge(part, seen, Manner::Saves) {
+                    return Stand::Refused(no);
+                }
             }
             apply.id = format!("{order}-asked");
             apply.asked = true;
