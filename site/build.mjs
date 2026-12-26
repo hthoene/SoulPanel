@@ -1,7 +1,7 @@
 // Builds the site into dist/. With --demo it builds the demo instead, into dist-demo/: the same site
 // with a made-up game server in the page. With --serve it serves the demo with the headers of the
 // service and builds again after each change; PORT names the port, 5173 by default.
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join, normalize } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -79,6 +79,45 @@ const page = {
   },
 };
 
+/**
+ * The languages besides English: one file each in `lang/`, where `@name` is what they are called and
+ * `@theme` what the theme calls them. One without `@read` was not read by anybody who speaks it, and
+ * only the demo has it.
+ */
+const languages = {
+  name: 'languages',
+  setup(build) {
+    const folder = new URL('lang/', import.meta.url).pathname;
+    build.onResolve({ filter: /^languages$/ }, () => ({
+      path: 'languages',
+      namespace: 'languages',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'languages' }, async () => {
+      const files = (await readdir(folder)).filter((name) => name.endsWith('.json')).toSorted();
+      const all = [];
+      for (const file of files) {
+        const {
+          '@name': name,
+          '@theme': theme,
+          '@read': read,
+        } = JSON.parse(await readFile(join(folder, file), 'utf8'));
+        if (!read && !demo) continue;
+        const provider = `import('@slop2gether/react/languages/${theme}-provider')`;
+        all.push(`{
+          locale: ${JSON.stringify(file.replace('.json', ''))},
+          name: ${JSON.stringify(name)},
+          load: async () => {
+            const [texts, theme] = await Promise.all([import('./${file}'), ${provider}]);
+            return [texts.default, Object.values(theme)[0]];
+          },
+        }`);
+      }
+      const watchFiles = files.map((file) => join(folder, file));
+      return { contents: `export const languages = [${all}];`, resolveDir: folder, watchFiles };
+    });
+  },
+};
+
 const options = {
   entryPoints: {
     main: entry,
@@ -102,7 +141,7 @@ const options = {
   define: { 'process.env.NODE_ENV': '"production"', SITE_VERSION: JSON.stringify(version) },
   legalComments: 'none',
   logLevel: 'info',
-  plugins: [page],
+  plugins: [languages, page],
 };
 
 process.chdir(options.absWorkingDir);

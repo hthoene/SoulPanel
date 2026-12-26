@@ -13,8 +13,9 @@ import { Modal } from '../parts/modal.tsx';
 import { fieldsOf, type Loaded, usePanel, usePart } from '../panel.ts';
 import { isField, type PageAnswer, type Place } from '../protocol.ts';
 import { addressOf, go, useRoute } from '../route.ts';
-import { count, keyOf } from '../values.ts';
+import { keyOf } from '../values.ts';
 import { focusField } from './save-bar.tsx';
+import { plural, rich, t } from '../text.ts';
 
 /** One page of a plugin, or one object of it, drawn from its description. */
 export function PageScreen({ place }: { readonly place: Place }) {
@@ -54,7 +55,7 @@ export function PageScreen({ place }: { readonly place: Place }) {
       <div className="sp-page-head">
         {place.object !== undefined ? (
           <Breadcrumbs
-            aria-label="Path"
+            aria-label={t('Path')}
             parents={[
               {
                 label: info?.title ?? place.page,
@@ -73,7 +74,7 @@ export function PageScreen({ place }: { readonly place: Place }) {
             </span>
           }
           description={
-            known?.help ?? (page?.state === 'loading' ? 'Asking your server …' : undefined)
+            known?.help ?? (page?.state === 'loading' ? t('Asking your server …') : undefined)
           }
           actions={
             page?.state === 'ready' &&
@@ -86,22 +87,24 @@ export function PageScreen({ place }: { readonly place: Place }) {
       </div>
       {(!page || page.state === 'loading') && <Shape />}
       {page?.state === 'error' && (
-        <Notice variant="error" label={`${name} could not be loaded`}>
+        <Notice variant="error" label={t('{name} could not be loaded', { name })}>
           <p>{page.text}</p>
-          <Button onClick={() => void panel.load(place)}>Try again</Button>
+          <Button onClick={() => void panel.load(place)}>{t('Try again')}</Button>
         </Notice>
       )}
-      {page?.state === 'gone' && isRemoving && <p role="status">Being deleted …</p>}
+      {page?.state === 'gone' && isRemoving && <p role="status">{t('Being deleted …')}</p>}
       {page?.state === 'gone' && !isRemoving && (
         <EmptyState
-          heading={`${name} is not there any more`}
-          description="Somebody deleted it, or you may not see it any more. What you had typed here is still in the list of changes, to read and copy."
+          heading={t('{name} is not there any more', { name })}
+          description={t(
+            'Somebody deleted it, or you may not see it any more. What you had typed here is still in the list of changes, to read and copy.',
+          )}
           action={
             <Button
               variant="primary"
               onClick={() => go(addressOf({ plugin: place.plugin, page: place.page }))}
             >
-              Back to {info?.title ?? 'the list'}
+              {info ? t('Back to {page}', { page: info.title }) : t('Back to the list')}
             </Button>
           }
         />
@@ -109,9 +112,9 @@ export function PageScreen({ place }: { readonly place: Place }) {
       {page?.state === 'ready' && (
         <>
           {page.stale && (
-            <Notice variant="warning" label="These values may be old">
+            <Notice variant="warning" label={t('These values may be old')}>
               <p>{page.stale}</p>
-              <Button onClick={() => void panel.load(place)}>Try again</Button>
+              <Button onClick={() => void panel.load(place)}>{t('Try again')}</Button>
             </Notice>
           )}
           <Content answer={page.answer} place={place} title={name} />
@@ -148,17 +151,23 @@ function Content({
         <p className="sp-look-only">
           <LockIcon />
           <span>
-            You may look, but not change anything here.
+            {t('You may look, but not change anything here.')}
             {missing && (
               <>
                 {' '}
-                Missing right: <code>{missing}</code>
+                {rich(
+                  'Missing right: <code>{right}</code>',
+                  { code: (inner) => <code>{inner}</code> },
+                  { right: missing },
+                )}
               </>
             )}
           </span>
         </p>
       )}
-      {items.length === 0 && <p className="sp-help">There is nothing to set up on this page.</p>}
+      {items.length === 0 && (
+        <p className="sp-help">{t('There is nothing to set up on this page.')}</p>
+      )}
       {aside.length > 0 ? (
         <div className="sp-columns">
           {main}
@@ -185,7 +194,7 @@ function Content({
 function Remove({
   place,
   title,
-  text = 'It is deleted at once.',
+  text = t('It is deleted at once.'),
 }: {
   readonly place: Place;
   readonly title: string;
@@ -199,11 +208,11 @@ function Remove({
   );
   return (
     <>
-      <Button onClick={() => setAsking(true)}>Delete …</Button>
+      <Button onClick={() => setAsking(true)}>{t('Delete …')}</Button>
       {asking && (
         <Modal
-          title={`Delete ${title}?`}
-          action={`Delete ${title}`}
+          title={t('Delete {title}?', { title })}
+          action={t('Delete {title}', { title })}
           danger
           onClose={() => setAsking(false)}
           onSubmit={() => {
@@ -211,14 +220,14 @@ function Remove({
               setProblem(reason);
               if (reason !== undefined) return;
               go(addressOf({ plugin: place.plugin, page: place.page }));
-              panel.toast(`${title} was deleted`);
+              panel.toast(t('{title} was deleted', { title }));
             });
           }}
         >
           <p>
             {text}
             {unsaved > 0 &&
-              ` Your ${count(unsaved, { one: 'unsaved change', many: 'unsaved changes' })} to it ${unsaved === 1 ? 'goes' : 'go'} with it.`}
+              ` ${plural(unsaved, 'Your unsaved change to it goes with it.', 'Your {n} unsaved changes to it go with it.')}`}
           </p>
           {problem && <p className="sp-problem">{problem}</p>}
         </Modal>

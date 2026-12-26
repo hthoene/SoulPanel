@@ -5,9 +5,10 @@ import { Select } from '@slop2gether/react/select';
 import type { Field, Option } from '../protocol.ts';
 import { flag, readOptions, type ShapeOf, shapeOf } from '../read/parts.ts';
 import type { Fields } from '../wire/news.ts';
-import { count, items, nameOf, textOf, texts, withTexts } from '../values.ts';
+import { items, nameOf, textOf, texts, withTexts } from '../values.ts';
 import { attributes, type ControlProps, fieldKind } from './kind.ts';
 import { useOptions } from './use-options.ts';
+import { later, plural, t } from '../text.ts';
 
 export type ChoiceField = Field & {
   readonly options: readonly Option[];
@@ -33,7 +34,7 @@ const isShort = ({ options, ask, none, noneTitle, default: standard }: ChoiceFie
 
 function ChoiceControl(props: ControlProps<ChoiceField>) {
   const { field, value, names, set, id, place } = props;
-  const { options, none = null, noneTitle = 'Not set', ask } = field;
+  const { options, none = null, noneTitle = t('Not set'), ask } = field;
   const chosen = value === none || value === null ? '' : textOf(value);
   const { load, choose } = useOptions(place, field.path, set);
   if (isShort(field)) {
@@ -79,7 +80,7 @@ function ChoiceControl(props: ControlProps<ChoiceField>) {
       {...(ask && { loadOptions: load, debounceMs: 200 })}
       value={chosen}
       placeholder={noneTitle}
-      clearLabel={`Clear ${field.title}`}
+      clearLabel={t('Clear {title}', { title: field.title })}
       onValueChange={(next) => (next && ask ? choose(next, next) : set(next === '' ? none : next))}
     />
   );
@@ -103,12 +104,12 @@ export const choices = fieldKind<ChoiceField>({
   show: (field, value, names) =>
     texts(value)
       .map((one) => label(field, one) ?? nameOf(one, names))
-      .join(', ') || 'none',
+      .join(', ') || t('none'),
   Control: function ChoicesControl(props) {
     const { field, value, set, place } = props;
     const { load, choose } = useOptions(place, field.path, set);
     const unknown = items(value).length - texts(value).length;
-    const others = count(unknown, { one: 'more value needs', many: 'more values need' });
+
     return (
       <div>
         <MultiSelect
@@ -120,7 +121,7 @@ export const choices = fieldKind<ChoiceField>({
           }
           {...(field.ask && { loadOptions: load, debounceMs: 200 })}
           value={texts(value)}
-          placeholder="Add …"
+          placeholder={t('Add …')}
           onValueChange={(next) => {
             const wanted = withTexts(value, next);
             const isEmpty = !items(wanted).length && field.optional;
@@ -128,7 +129,13 @@ export const choices = fieldKind<ChoiceField>({
           }}
         />
         {unknown > 0 && (
-          <p className="sp-help">{others} a newer SoulPanel site. Nothing changes there.</p>
+          <p className="sp-help">
+            {plural(
+              unknown,
+              '{n} more value needs a newer SoulPanel site. Nothing changes there.',
+              '{n} more values need a newer SoulPanel site. Nothing changes there.',
+            )}
+          </p>
         )}
       </div>
     );
@@ -136,9 +143,9 @@ export const choices = fieldKind<ChoiceField>({
 });
 
 const THREE_WAY = [
-  { value: '', label: 'Not set' },
-  { value: 'allow', label: 'Allow' },
-  { value: 'deny', label: 'Deny' },
+  { value: '', label: later('Not set') },
+  { value: 'allow', label: later('Allow') },
+  { value: 'deny', label: later('Deny') },
 ];
 
 export const threeWay = fieldKind<ChoiceField>({
@@ -148,13 +155,14 @@ export const threeWay = fieldKind<ChoiceField>({
     const fits = field?.options.every(({ value }) => value === 'allow' || value === 'deny');
     return field && fits ? field : null;
   },
-  show: (_, value) => textOf(value),
+  show: (_, value) =>
+    value === 'allow' ? t('Allow') : value === 'deny' ? t('Deny') : textOf(value),
   Control: ({ field, value, set, id, ...props }) => (
     <SegmentedControl
       id={id}
       label={field.title}
       aria-describedby={props['aria-describedby']}
-      items={THREE_WAY}
+      items={THREE_WAY.map((one) => ({ ...one, label: t(one.label) }))}
       value={typeof value === 'string' ? value : ''}
       onValueChange={(next) => set(next || null)}
     />

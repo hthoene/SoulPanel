@@ -6,6 +6,7 @@ import { addressOf } from '../route.ts';
 import { keyOf } from '../values.ts';
 import type { BlockProps } from './kind.ts';
 import { type MapBlock, readContent, type Shape } from './map.ts';
+import { t } from '../text.ts';
 
 const WIDTH = 320;
 const HEIGHT = 200;
@@ -67,7 +68,7 @@ export default function MapView({ block, place }: BlockProps<MapBlock>) {
         className="sp-map"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="group"
-        aria-label={`${own.title} and what is around it`}
+        aria-label={t('{title} and what is around it', { title: own.title })}
       >
         <g className="sp-map-grid" aria-hidden="true">
           {lines(left, wide, step).map((x) => (

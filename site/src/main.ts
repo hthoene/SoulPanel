@@ -14,6 +14,7 @@ service.protocol = service.protocol === 'http:' ? 'ws:' : 'wss:';
 service.hash = '';
 service.search = '';
 
+const known = import('./language.tsx').then(({ learn }) => learn());
 const wasHere = isBack();
 const session = new Session({
   link: takeLink(),
@@ -59,5 +60,5 @@ const inside = () =>
   ));
 if (wasHere) void inside();
 
-const { draw } = await fetched(() => import('./draw.tsx'));
+const [{ draw }] = await Promise.all([fetched(() => import('./draw.tsx')), known]);
 draw(session, inside);

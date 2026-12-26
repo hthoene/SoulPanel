@@ -4,7 +4,8 @@ import { show } from './fields/register.ts';
 import { placeOf } from './order.ts';
 import { movedOf, numbersFor } from './places.ts';
 import type { Arrangement, Field, Noun, Option, Place, Value, Values } from './protocol.ts';
-import { count, keyOf, numbers, same, textOf } from './values.ts';
+import { count, keyOf, same, textOf } from './values.ts';
+import { number as write, t } from './text.ts';
 
 /**
  * The objects of a table that people put in order: each has a number, and maybe a group with an
@@ -100,14 +101,19 @@ export function arranged(list: ByHand, has: Has): Arranged {
 /** Where an object stands, in words. */
 export function placeWords(list: ByHand, { groups }: Arranged, order: Arrangement, id: string) {
   const at = placeOf(order, id);
-  if (!at) return 'another place';
-  const place = numbers.format(at.place);
-  return list.within ? `${place} in ${groupName(list, groups.get(at.group) ?? null)}` : place;
+  if (!at) return t('another place');
+  return list.within
+    ? t('{place} in {group}', {
+        place: at.place,
+        group: groupName(list, groups.get(at.group) ?? null),
+      })
+    : write(at.place);
 }
 
 export function groupName({ within, groups }: ByHand, value: Value): string {
   if (!within) return '';
-  if (value === null) return within.noneTitle ?? `no ${within.title.toLowerCase()}`;
+  if (value === null)
+    return within.noneTitle ?? t('no {group}', { group: within.title.toLowerCase() });
   return groups.find((one) => one.value === value)?.label ?? show(within, value);
 }
 
@@ -146,8 +152,13 @@ export function changesFor(
     const given = numbersFor(slots, number);
     if (!given) {
       const { from, to } = number;
-      const range = [from, to].map((one) => (one === undefined ? '…' : numbers.format(one)));
-      return `“${number.title}” has no room for another ${list.noun.one} between ${range.join(' and ')}.`;
+      const range = [from, to].map((one) => (one === undefined ? '…' : write(one)));
+      return t('“{title}” has no room for another {one} between {from} and {to}.', {
+        title: number.title,
+        one: list.noun.one,
+        from: range[0],
+        to: range[1],
+      });
     }
     all.forEach((id, index) => {
       const value = given[index] ?? null;
@@ -157,7 +168,10 @@ export function changesFor(
     });
   }
   if (changed.size > MOST_CHANGES) {
-    return `This needs new numbers for ${count(changed.size, list.noun)}, and ${MOST_CHANGES} can be saved at once.`;
+    return t('This needs new numbers for {things}, and {most} can be saved at once.', {
+      things: count(changed.size, list.noun),
+      most: MOST_CHANGES,
+    });
   }
 
   const moved = movedOf(before, next, changed, late);

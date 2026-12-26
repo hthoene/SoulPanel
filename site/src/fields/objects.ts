@@ -4,6 +4,7 @@ import { readOptions } from '../read/parts.ts';
 import type { Fields } from '../wire/news.ts';
 import { arrangement } from '../values.ts';
 import { fieldKind } from './kind.ts';
+import { t } from '../text.ts';
 
 /**
  * Changes of whole objects. They are collected, kept and undone like those of fields, but drawn by
@@ -27,9 +28,9 @@ export const removal = own('remove', REMOVED, 'Removed');
 
 export const order = fieldKind<OrderField>({
   read: (raw, base) => ({ ...base, groups: readOptions(raw, 'groups') }),
-  show: () => 'another order',
+  show: () => t('another order'),
   join: (was, mine, now) => rebase(arrangement(was), arrangement(mine), arrangement(now)),
 });
 
-export const madeObject = fieldKind({ read: (_, base) => base, show: () => 'new' });
-export const removedObject = fieldKind({ read: (_, base) => base, show: () => 'removed' });
+export const madeObject = fieldKind({ read: (_, base) => base, show: () => t('new') });
+export const removedObject = fieldKind({ read: (_, base) => base, show: () => t('removed') });

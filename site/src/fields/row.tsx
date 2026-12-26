@@ -7,6 +7,7 @@ import type { Field, Names } from '../protocol.ts';
 import { same } from '../values.ts';
 import { kindOf, show } from './register.ts';
 import { anchorOf, controlOf, useField, type Where } from './use-field.ts';
+import { later, t } from '../text.ts';
 
 type Props = Where & {
   readonly field: Field;
@@ -16,12 +17,13 @@ type Props = Where & {
   readonly fixed?: boolean;
 };
 
-const COUNTS: Readonly<Record<Field['counts'], string>> = {
+/** When a change counts, if that is not at once. */
+export const COUNTS = {
   now: '',
-  reload: 'Counts after the plugin is reloaded',
-  restart: 'Counts after a restart',
-  unknown: 'It is not known when a change counts',
-};
+  reload: later('Counts after the plugin is reloaded'),
+  restart: later('Counts after a restart'),
+  unknown: later('It is not known when a change counts'),
+} as const satisfies Readonly<Record<Field['counts'], string>>;
 
 /** A setting with its explanation, its control and everything that can be said about its value. */
 export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }: Props) {
@@ -40,16 +42,20 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const notes = [
     !bare && <code key="path">{field.path}</code>,
     field.default !== undefined && !entry && now && !same(now.value, field.default) && (
-      <span key="default">Default: {show(field, field.default)}</span>
+      <span key="default">{t('Default: {value}', { value: show(field, field.default) })}</span>
     ),
     now?.until !== undefined && !entry && (
       <span key="until" data-strong="">
-        {field.counts === 'reload' ? 'Waits until the plugin is reloaded' : 'Waits for a restart'}.
-        Until then: {show(field, now.until, names)}
+        {t(
+          field.counts === 'reload'
+            ? 'Waits until the plugin is reloaded. Until then: {value}'
+            : 'Waits for a restart. Until then: {value}',
+          { value: show(field, now.until, names) },
+        )}
       </span>
     ),
     COUNTS[field.counts] && now?.until === undefined && (
-      <span key="counts">{COUNTS[field.counts]}</span>
+      <span key="counts">{t(COUNTS[field.counts])}</span>
     ),
     now?.state && (
       <span key="state" data-strong="">
@@ -57,13 +63,13 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       </span>
     ),
     field.mark === 'locked' && (
-      <span key="locked">Can only be changed in its file or in the game</span>
+      <span key="locked">{t('Can only be changed in its file or in the game')}</span>
     ),
     // Whoever may not change it anyway gains nothing by a newer site.
     !kind && !isBarred && (
-      <span key="unknown">Needs a newer SoulPanel site to be changed here</span>
+      <span key="unknown">{t('Needs a newer SoulPanel site to be changed here')}</span>
     ),
-    isPower && !locked && <span key="mark">Asks for your yes in the game</span>,
+    isPower && !locked && <span key="mark">{t('Asks for your yes in the game')}</span>,
   ].filter(Boolean);
   const problem = entry && (entry.issue === 'mistake' || entry.issue === 'refused');
   return (
@@ -80,10 +86,15 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
           entry &&
           entry.issue !== 'conflict' && (
             <>
-              <span className="sp-was">{kind?.parts ? 'Changed' : `was ${entry.was}`}</span>
+              <span className="sp-was">
+                {kind?.parts ? t('Changed') : t('was {value}', { value: entry.was })}
+              </span>
               {' · '}
-              <Button aria-label={`Undo the change of ${field.title}`} onClick={entry.undo}>
-                Undo
+              <Button
+                aria-label={t('Undo the change of {title}', { title: field.title })}
+                onClick={entry.undo}
+              >
+                {t('Undo')}
               </Button>
             </>
           )
@@ -100,7 +111,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       >
         {locked ? (
           <Locked>
-            {kind?.secret ? (now?.isSet ? 'Is set' : 'Not set') : show(field, value, names)}
+            {kind?.secret ? (now?.isSet ? t('Is set') : t('Not set')) : show(field, value, names)}
           </Locked>
         ) : (
           <Control
@@ -155,24 +166,24 @@ export function Conflict({
     after();
   };
   return (
-    <div className="sp-conflict" role="group" aria-label={`Decide about ${title}`}>
+    <div className="sp-conflict" role="group" aria-label={t('Decide about {title}', { title })}>
       <p>
-        <strong>Somebody else has changed this.</strong> {text}
+        <strong>{t('Somebody else has changed this.')}</strong> {text}
       </p>
       <dl>
         <div>
-          <dt>Yours</dt>
+          <dt>{t('Yours')}</dt>
           <dd>{now}</dd>
-          <Button onClick={() => decide(keep)}>Keep mine</Button>
+          <Button onClick={() => decide(keep)}>{t('Keep mine')}</Button>
         </div>
         <div>
-          <dt>Now on the server</dt>
+          <dt>{t('Now on the server')}</dt>
           <dd>
             {theirs?.isSet !== undefined && kindOf(draft.field)?.secret
-              ? 'Another one'
+              ? t('Another one')
               : (theirWords ?? show(draft.field, theirs?.value, theirs?.names))}
           </dd>
-          <Button onClick={() => decide(take)}>Take theirs</Button>
+          <Button onClick={() => decide(take)}>{t('Take theirs')}</Button>
         </div>
       </dl>
     </div>

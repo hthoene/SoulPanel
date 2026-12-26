@@ -3,6 +3,7 @@ import { ArrowIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel } from '../panel.ts';
 import { isOrder } from '../fields/objects.ts';
 import { keyOf } from '../values.ts';
+import { plural, t } from '../text.ts';
 
 /** Changes of one plugin and place, in the order in which they were made. */
 function grouped(entries: readonly Entry[]) {
@@ -22,7 +23,7 @@ function grouped(entries: readonly Entry[]) {
 function placeName(entry: Entry): string {
   return isOrder(entry.draft.field) || !entry.draft.field.path.startsWith('@')
     ? entry.draft.where
-    : 'Items';
+    : t('Items');
 }
 
 export function changesAsText(entries: readonly Entry[]): string {
@@ -40,8 +41,11 @@ function Shifted({ count }: { readonly count: number }) {
   if (!count) return null;
   return (
     <p className="sp-help">
-      {count === 1 ? 'One more gets' : `${count} more get`} another number to make room.{' '}
-      {count === 1 ? 'It stays' : 'They stay'} in the same order.
+      {plural(
+        count,
+        'One more gets another number to make room. It stays in the same order.',
+        '{n} more get another number to make room. They stay in the same order.',
+      )}
     </p>
   );
 }
@@ -73,7 +77,7 @@ export function ChangeList({
                         <>
                           <del>{entry.was}</del>
                           <ArrowIcon />
-                          <span className="sp-hidden">becomes</span>
+                          <span className="sp-hidden">{t('becomes')}</span>
                         </>
                       )}
                       <ins>{entry.now}</ins>

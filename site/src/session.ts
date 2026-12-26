@@ -32,6 +32,7 @@ import { type Cbor, decode, encode } from './wire/cbor.ts';
 import { Client, type Ear, type Heard, type Wire } from './wire/client.ts';
 import type { Link } from './wire/link.ts';
 import type { Details, Fields } from './wire/news.ts';
+import { later, t } from './text.ts';
 
 /** Longer than the game server waits for a plugin, so that its reason comes first. */
 const ANSWER_MS = 12_000;
@@ -39,14 +40,14 @@ const DRAFTS = 'drafts';
 
 /** Sentences for reasons, where the server gives none. */
 const REASONS: Readonly<Record<string, string>> = {
-  'not-found': 'This does not exist, or you may not see it.',
-  'no-answer': 'The plugin has not answered in time. Others are not affected.',
-  off: 'The plugin is switched off.',
-  busy: 'The plugin is busy. Try again in a moment.',
-  stopping: 'Your server is stopping.',
-  limit: 'That was too much at once. Try again in a few seconds.',
+  'not-found': later('This does not exist, or you may not see it.'),
+  'no-answer': later('The plugin has not answered in time. Others are not affected.'),
+  off: later('The plugin is switched off.'),
+  busy: later('The plugin is busy. Try again in a moment.'),
+  stopping: later('Your server is stopping.'),
+  limit: later('That was too much at once. Try again in a few seconds.'),
 };
-const LOST = 'There is no connection to your server.';
+const LOST = later('There is no connection to your server.');
 
 /** What this site can do. Whoever talks to it leaves out what is not named here. */
 export const CAN = ['base-1', 'find-1', 'log-1', 'ordered-table-1', 'map-1'] as const;
@@ -166,7 +167,7 @@ export class Session implements Connection {
     this.#isOpen = false;
     const questions = [...this.#questions.values()];
     this.#questions.clear();
-    for (const { failed } of questions) failed(new NoAnswer(LOST));
+    for (const { failed } of questions) failed(new NoAnswer(t(LOST)));
   }
 
   #finish(reason: (Phase & { phase: 'ended' })['reason']): void {
@@ -191,7 +192,7 @@ export class Session implements Connection {
       answer = null;
     }
     if (!isFields(answer)) {
-      question.failed(new NoAnswer('Your server gave an answer this site does not understand.'));
+      question.failed(new NoAnswer(t('Your server gave an answer this site does not understand.')));
       return;
     }
     const refused = at(answer, 'refused');
@@ -200,10 +201,11 @@ export class Session implements Connection {
       return;
     }
     const word = typeof refused === 'string' ? refused : '';
-    const said = text(answer, 'text') ?? (Object.hasOwn(REASONS, word) ? REASONS[word] : undefined);
+    const said =
+      text(answer, 'text') ?? (Object.hasOwn(REASONS, word) ? t(REASONS[word] ?? '') : undefined);
     question.failed(
       new NoAnswer(
-        said ?? 'Your server did not say why this is not possible.',
+        said ?? t('Your server did not say why this is not possible.'),
         word === 'not-found' ? 'not-found' : 'other',
       ),
     );
@@ -246,7 +248,7 @@ export class Session implements Connection {
     { signal, limit = ANSWER_MS }: { signal?: AbortSignal; limit?: number } = {},
   ): Promise<Fields> {
     const client = this.#client;
-    if (!client || !this.#isOpen) return Promise.reject(new NoAnswer(LOST));
+    if (!client || !this.#isOpen) return Promise.reject(new NoAnswer(t(LOST)));
     const number = ++this.#number;
     return new Promise<Fields>((done, failed) => {
       const give = () => {
@@ -257,14 +259,14 @@ export class Session implements Connection {
       const drop = () => {
         give();
         this.#say({ ask: 'drop', question: number });
-        failed(new NoAnswer('Nobody waits for this any more.'));
+        failed(new NoAnswer(t('Nobody waits for this any more.')));
       };
       const timer =
         limit === Infinity
           ? undefined
           : setTimeout(() => {
               give();
-              failed(new NoAnswer('Your server has not answered in time.'));
+              failed(new NoAnswer(t('Your server has not answered in time.')));
             }, limit);
       this.#questions.set(number, {
         done: (answer) => {
@@ -283,7 +285,7 @@ export class Session implements Connection {
       signal?.addEventListener('abort', drop);
       client.ask(number, encode(question)).catch(() => {
         give();
-        failed(new NoAnswer(LOST));
+        failed(new NoAnswer(t(LOST)));
       });
     });
   }
@@ -330,13 +332,13 @@ export class Session implements Connection {
         page = readPage(raw);
       } catch (error) {
         if (!(error instanceof TooMuch)) throw error;
-        throw new NoAnswer('The plugin describes more on this page than SoulPanel shows.');
+        throw new NoAnswer(t('The plugin describes more on this page than SoulPanel shows.'));
       }
       const hash = at(answer, 'hash') ?? null;
       known = { hash, page };
       void this.#store?.write(name, { hash, page: raw });
     }
-    if (!page || !known) throw new NoAnswer('Your server did not say what is on this page.');
+    if (!page || !known) throw new NoAnswer(t('Your server did not say what is on this page.'));
     this.#pages.set(name, known);
     const head = map(answer, 'object') ?? answer;
     return {
@@ -394,7 +396,7 @@ export class Session implements Connection {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
-    if (!this.#isOpen) throw new NoAnswer(LOST);
+    if (!this.#isOpen) throw new NoAnswer(t(LOST));
     this.#steps.set(id, tell);
     try {
       let question: Fields = { ask: 'save', id, changes };
@@ -406,7 +408,7 @@ export class Session implements Connection {
           if (!(error instanceof NoAnswer)) throw error;
           const isAgain = question.ask === 'saved';
           if (isAgain && error.why === 'not-found') {
-            throw new NoAnswer('It did not reach your server. Nothing was changed. Save again.');
+            throw new NoAnswer(t('It did not reach your server. Nothing was changed. Save again.'));
           }
           // An answer, and not a lost connection.
           if (this.#hears()) throw error;
@@ -429,7 +431,7 @@ export class Session implements Connection {
     }
     // It may have ended meanwhile.
     if (!this.#hears()) {
-      throw new NoAnswer('The session ended before your server said whether this was saved.');
+      throw new NoAnswer(t('The session ended before your server said whether this was saved.'));
     }
   }
 
