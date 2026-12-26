@@ -8,7 +8,7 @@ use crate::{Command, SoulPanel};
 
 mod answer;
 
-soulkit::area! { Command: allow, end, log, no, only, open, refuse, reload, roles, sessions, start, status, stop, test, yes }
+soulkit::area! { Command: allow, end, guest_open, guest_remove, guests, invite, log, no, only, open, refuse, reload, roles, sessions, start, status, stop, test, yes }
 
 /// All commands of the plugin.
 pub const ALL: Commands<SoulPanel> = &[COMMANDS];
@@ -17,6 +17,9 @@ const SOULPANEL: Group<SoulPanel> = Group::new(&["soulpanel"]).alone("open");
 
 /// The right to open the panel at all.
 const USE: &str = "soulpanel.use";
+
+/// The right to let guests in.
+const INVITE: &str = soulpanel_core::rights::INVITE;
 
 /// Whoever has typed the command.
 fn owner(call: &Call<'_, SoulPanel>) -> Owner {

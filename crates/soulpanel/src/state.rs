@@ -14,8 +14,11 @@ use soulkit::message::{Message, Tone};
 use soulkit_server::sdk::warn;
 use soulkit_server::texts::Texts;
 use soulpanel_core::disk::Disk;
+use soulpanel_core::guests::{Invited, No};
 use soulpanel_core::settings::Settings;
-use soulpanel_core::{Desk, Full, Listed, Over, Owner, Scope, Session, Shared, WrongRoles};
+use soulpanel_core::{
+    Desk, Full, Guest, Listed, Over, Owner, Scope, Session, Shared, WrongRoles, now,
+};
 use soulpanel_link::Address;
 use soulpanel_wire::door::Typed;
 use soulpanel_wire::limits::VERSION;
@@ -215,8 +218,131 @@ impl State {
             (Some(level @ 1..), Some(wanted)) if level < wanted => {
                 error("open.low-level").arg(level).arg(wanted)
             }
+            _ if owner.guest.is_some() => error("guest.no-rights"),
             _ => error("open.no-rights"),
         }
+    }
+
+    /// Reads who is invited, and ends the sessions of those who are not any more.
+    pub fn read_guests(&self) -> Vec<Problem> {
+        let read = self.shared.guests.read();
+        self.end_uninvited();
+        read.err()
+            .map(|error| Problem::failed("guests.toml", &error))
+            .into_iter()
+            .collect()
+    }
+
+    /// Ends the sessions of guests nobody has invited any more.
+    pub fn end_uninvited(&self) {
+        let is_on = self.shared.settings.get().guests.enabled;
+        for open in self.shared.sessions.list() {
+            let Some(guest) = &open.owner.guest else {
+                continue;
+            };
+            let invited = self.shared.guests.get(&guest.name);
+            if !is_on || invited.is_none_or(|invited| invited.role != guest.role) {
+                self.shared.sessions.end(open.number, Over::Uninvited);
+            }
+        }
+        self.shared.sessions.tell("guests");
+    }
+
+    /// Lets a player or the console invite somebody. Answers the link. Waits as [`open`](Self::open).
+    pub fn invite(
+        self: &Arc<Self>,
+        by: Owner,
+        name: &str,
+        role: String,
+        seconds: Option<u64>,
+    ) -> Result<(String, Invited), Message> {
+        let settings = self.shared.settings.get().guests.clone();
+        if !settings.enabled {
+            return Err(error("guest.off"));
+        }
+        let longest = u64::from(settings.valid_days) * 24 * 3600;
+        let seconds = seconds.unwrap_or(longest);
+        if seconds > longest {
+            return Err(error("invite.too-long").arg(settings.valid_days));
+        }
+        let roles = self.shared.roles();
+        let known = roles
+            .get(&role)
+            .ok_or_else(|| error("roles.unknown").arg(role.clone()))?;
+        let desk = Desk::new(
+            Arc::clone(&self.shared),
+            0,
+            by.clone(),
+            Scope::default(),
+            Box::new(|_| {}),
+        );
+        desk.learn();
+        let lacks = desk
+            .lacks(known)
+            .map_err(|refused| error("invite.refused").arg(refused.text))?;
+        if !lacks.is_empty() {
+            const MOST: usize = 5;
+            let one = |(node, only): &(String, Vec<String>)| {
+                if only.is_empty() {
+                    Message::text(node.clone())
+                } else {
+                    Message::new("invite.only")
+                        .arg(node.clone())
+                        .arg(only.join(", "))
+                }
+            };
+            let named = Message::listed(lacks.iter().take(MOST).map(one));
+            let more = lacks.len().saturating_sub(MOST);
+            let text = if more == 0 {
+                "invite.lacks"
+            } else {
+                "invite.lacks-more"
+            };
+            let text = error(text).arg(role).arg(named);
+            return Err(if more == 0 { text } else { text.arg(more) });
+        }
+        let invited = Invited {
+            name: name.to_owned(),
+            role,
+            by: by.player(),
+            by_name: by.name.clone(),
+            until: now().saturating_add(seconds),
+        };
+        let most = usize::try_from(settings.most).unwrap_or(usize::MAX);
+        let added = self.shared.guests.invite(invited.clone(), most);
+        added.map_err(|no| match no {
+            No::Name => error("invite.name").arg(name),
+            No::Taken => error("invite.taken").arg(name),
+            No::Full(most) => error("invite.full").arg(most),
+            No::File(why) => error("guest.file").arg(why.to_string()),
+        })?;
+        match self.open_for(by.who, by.name, &invited) {
+            Ok(link) => Ok((link, invited)),
+            Err(why) => {
+                // Without a link there is nothing they could use.
+                let _ = self.shared.guests.remove(name);
+                Err(why)
+            }
+        }
+    }
+
+    /// A new link for a guest. The one before is worth nothing any more.
+    pub fn open_for(
+        self: &Arc<Self>,
+        who: Sender,
+        name: String,
+        invited: &Invited,
+    ) -> Result<String, Message> {
+        if !self.shared.settings.get().guests.enabled {
+            return Err(error("guest.off"));
+        }
+        let guest = Some(Guest {
+            name: invited.name.clone(),
+            role: invited.role.clone(),
+        });
+        let link = self.open(Owner { who, name, guest }, Scope::default())?;
+        self.shared.sessions.tell("guests");
+        Ok(link)
     }
 
     fn begin(self: &Arc<Self>, begins: Begins) -> Result<(), Message> {
@@ -303,6 +429,7 @@ impl State {
                 ready: None,
             });
         }
+        self.end_uninvited();
     }
 
     /// Ends all sessions. Does not wait for it.

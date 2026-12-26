@@ -317,3 +317,80 @@ fn a_session_goes_on_after_a_restart_and_nothing_else_does() {
     game.scene.shared.read_roles().unwrap();
     assert!(Session::kept(&game.scene.shared).unwrap().is_empty());
 }
+
+/// A session for Lena, whom Mia has invited for so long.
+fn invited(name: &str, seconds: u64) -> Game {
+    let mut game = Game::new(name);
+    let invited = crate::guests::Invited {
+        name: "Lena".into(),
+        role: "look".into(),
+        by: Some(7),
+        by_name: "Mia".into(),
+        until: crate::now() + seconds,
+    };
+    let _ = game.scene.shared.guests.invite(invited, 9);
+    let mut owner = owner();
+    owner.guest = Some(crate::Guest {
+        name: "Lena".into(),
+        role: "look".into(),
+    });
+    let shared = Arc::clone(&game.scene.shared);
+    let way = Box::new(|_| {});
+    game.session = Session::new(shared, 1, owner, Scope::default(), way, game.now).unwrap();
+    game
+}
+
+#[test]
+fn an_invitation_waits_and_ends_by_itself() {
+    const HOUR: u64 = 3600;
+    // The link waits for a day, whether Mia is there or not, also over a restart.
+    let mut game = invited("invited", 72 * HOUR);
+    game.session.person_is_here(false, game.now);
+    assert_eq!(over(&game.after(23 * HOUR)), None);
+    assert_eq!(game.session.stops(), [Do::Rest]);
+    let shared = Arc::clone(&game.scene.shared);
+    let kept = Session::kept(&shared).unwrap().pop().unwrap();
+    game.session = Session::with_kept(shared, kept, Box::new(|_| {}), game.now);
+    let mut channel = game.enter(&Browser::new().unwrap(), 1);
+    let all = game.ask(&mut channel, 1, &data!({ "ask": "start" }));
+    let [Do::Answer(_, question)] = &all[..] else {
+        panic!("{all:?}")
+    };
+    let start = game.session.desk().answer(question);
+    assert_eq!(at(&start, "person"), &Data::from("Lena"));
+    // Once she is in, she stays as long as others would.
+    game.after(10 * 60);
+    game.ask(&mut channel, 1, &data!({ "ask": "start" }));
+    assert_eq!(over(&game.after(20 * 60)), Some(Over::Left));
+
+    let mut game = invited("invited-late", 72 * HOUR);
+    assert_eq!(over(&game.after(24 * HOUR)), Some(Over::Expired));
+    let mut game = invited("invited-short", HOUR);
+    let mut channel = game.enter(&Browser::new().unwrap(), 1);
+    for _ in 0..2 {
+        assert_eq!(over(&game.after(29 * 60)), None);
+        game.ask(&mut channel, 1, &data!({ "ask": "start" }));
+    }
+    assert_eq!(over(&game.after(2 * 60)), Some(Over::Uninvited));
+
+    // Whoever loses the right to invite takes the guest along.
+    let mut game = invited("invited-lost", 72 * HOUR);
+    game.enter(&Browser::new().unwrap(), 1);
+    let denied = "soulpanel.invite".to_owned();
+    game.scene.town.denied.lock().unwrap().insert(denied);
+    assert_eq!(
+        over(&game.session.rights_changed(game.now)),
+        Some(Over::Rights)
+    );
+    let told = format!("{:?}", game.scene.town.told.lock().unwrap());
+    assert!(
+        told.contains("guest.in") && told.contains("guest.over"),
+        "{told}"
+    );
+
+    // An invitation that was taken back does not come back with a restart.
+    let mut game = invited("invited-gone", 72 * HOUR);
+    assert_eq!(game.session.stops(), [Do::Rest]);
+    game.scene.shared.guests.remove("Lena").unwrap();
+    assert!(Session::kept(&game.scene.shared).unwrap().is_empty());
+}

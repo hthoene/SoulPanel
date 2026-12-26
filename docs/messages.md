@@ -177,12 +177,14 @@ The plugin names an ability in `open` once it has everything of it. `may` in the
 | Ability | |
 |---|---|
 | `sessions-1` | **there.** Everybody but guests sees their own sessions with those of their guests, or all of them with `soulpanel.sessions.others` |
+| `guests-1` | **there.** Who may invite sees whom they have invited, or all with `soulpanel.sessions.others`. Inviting and removing is for the game alone, so that no page can let anybody in |
 
 | `ask` | With | Answer |
 |---|---|---|
 | `sessions` | | `sessions: [{id, person, kind, by?, browser?, sign?, since, here, this?, can-end?}]`. `kind` is `player`, `console` or `guest`, `by` who has invited the guest, `sign` the letters by which two browsers of the same name are told apart, `here` whether it is connected, `this` whether it is the one that asks |
 | `end-session` | `session`: its id | an empty map. One's own ends with the reason `here`, others with `game` |
+| `guests` | | `guests: [{id, name, by, role, until, state}]`. `state`: `open` (the link waits for them), `here`, `away` (not connected), `closed` (they need a new link) |
 
 **A field a proposal would be made of** has `proposes: true` in the description. It comes only to a site that names `proposals-1` in its greeting; for any other it is closed and has `missing`. `save` refuses a change of such a field.
 
-**News without content:** `sessions` says that the list is different. Whoever shows it asks again.
+**News without content:** `sessions` and `guests` say that the list is different. Whoever shows it asks again.

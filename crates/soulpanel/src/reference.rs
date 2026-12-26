@@ -21,7 +21,7 @@ const SETTINGS: &str = "\
 They are in `plugins/soulpanel/config.toml`; `/soulpanel reload` reads them again. A session that is
 open ends if the website, the rights or the plugins are others then. Roles are in `roles.toml` beside
 it, which explains itself; what somebody loses there they lose at once, what is new counts with their
-next link.";
+next link. `guests.toml` holds who is invited; the commands write it.";
 
 /// The permissions that belong to no command.
 const EXTRA: &[(&str, &str)] = &[

@@ -132,7 +132,7 @@ sequenceDiagram
 | `/soulpanel sessions` | own open sessions; with the right those of all | `soulpanel.use`, `soulpanel.sessions.others` |
 | `/soulpanel end [number, person or all]` | ends sessions at once | the same |
 | `/soulpanel invite <name> <role> [time]` | link for somebody without a game account (6.7) | `soulpanel.invite` |
-| `/soulpanel guests`, `guest remove <name>` | shows and removes them | `soulpanel.invite` |
+| `/soulpanel guests`, `guest open <name>`, `guest remove <name>` | shows them, makes a new link, removes them | `soulpanel.invite` |
 | `/soulpanel roles`, `test <person> <right>` | which roles there are; who decides about a right, and why | `soulpanel.roles` |
 | `/soulpanel proposals` | what waits for a decision (14.1) | `soulpanel.use` |
 | `/soulpanel log [person or plugin] [page]`, `undo <number>` | what was changed; takes it back | `soulpanel.log`, `soulpanel.undo` |
@@ -289,8 +289,8 @@ SoulPanel » Your browser wants to change something that gives power:
 
 - **Never more than the inviter has now.** If they lose a right, so does Lena, at once. If they lose `soulpanel.invite` or are banned, she is out.
 - Only roles whose every right the inviter has can be given; otherwise the command names what is missing. Guests cannot invite.
-- An invitation ends after the time given, 7 days at most (`guests.valid-for`). Her browser is remembered until then.
-- **When can she come?** After an invitation the server waits for her for up to 24 hours. Later somebody types `/soulpanel guest open Lena`, which gives a new link. A door that is always open needs a lasting connection; self-hosted services can allow it (`guests.standing`, P3).
+- An invitation ends after the time given, 7 days at most (`guests.valid-days`). Each new link needs a new code (section 4).
+- **When can she come?** After an invitation the server waits for her for up to 24 hours (`guests.wait-hours`), whether the inviter is there or not, also over a restart. Later somebody types `/soulpanel guest open Lena`, which gives a new link. A door that is always open needs a lasting connection; self-hosted services can allow it (`guests.standing`, P3).
 - Everything she does stands in the log under her name and the inviter's.
 
 ### 6.8 What nobody can do through SoulPanel
@@ -827,7 +827,7 @@ No cookies, no accounts, no analytics, no fonts or scripts from elsewhere. In th
 | `confirm.valid-minutes` • | 5 | |
 | `marks.power`, `marks.locked` • | `[]` | patterns such as `"shop.settings.*"`, made stricter |
 | `plugins.off` • | `[]` | plugins whose pages are not offered |
-| `guests.enabled`, `.most`, `.valid-for` | `true`, 20, 7 days | |
+| `guests.enabled`, `.most`, `.valid-days`, `.wait-hours` • | `true`, 20, 7, 24 | guests do not count for `sessions.most` |
 | `guests.standing` | `false` | P3 |
 | `proposals.most`, `.keep`, `.own` | 100, 30 days, `false` | |
 | `files.enabled`, `.max-size`, `.per-day` | `true`, 32 MB, 500 MB | |

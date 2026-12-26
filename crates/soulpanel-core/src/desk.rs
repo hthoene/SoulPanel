@@ -18,10 +18,11 @@ use crate::Shared;
 use crate::data::{
     Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sent, sum, text,
 };
+use crate::guests::Invited;
 use crate::limit::Bucket;
 use crate::pages::{Described, OTHERS};
-use crate::rights::{For, Grant, Known, Of, Rights, Verb, page_name};
-use crate::roles::{ADMIN, Roles};
+use crate::rights::{For, Grant, INVITE, Known, Of, Rights, Verb, page_name, way};
+use crate::roles::{ADMIN, Role, Roles};
 use crate::save::Saves;
 use crate::server::{Ask, Away};
 use crate::session::Over;
@@ -378,6 +379,50 @@ impl Desk {
         Ok(then(&Rights::new(Some(&state.known), roles, guest)))
     }
 
+    /// What this person lacks to give somebody a role: the right, and the objects they have it for if
+    /// not for all the role has.
+    pub fn lacks(&self, role: &Role) -> Answer<Vec<(String, Vec<String>)>> {
+        let nodes = self.everything(Instant::now() + DESCRIBING);
+        self.rights(&nodes, For::Changing, |rights| {
+            let mut all = Vec::<(String, Vec<String>)>::new();
+            for node in &nodes {
+                let page: Vec<_> = node.split('.').skip(2).take(2).collect();
+                let page = page.join(".");
+                let wanted = role.grants(node, &page, Of::Any);
+                let is_said = all
+                    .iter()
+                    .any(|(said, _)| way(node).any(|step| step == said));
+                if wanted == Grant::No || is_said {
+                    continue;
+                }
+                if rights.grants(node, &page, Of::Any) < wanted {
+                    all.push((node.clone(), Vec::new()));
+                } else if let Some(only) = rights.reach(node, &page).lacks(role.limit(&page)) {
+                    all.push((node.clone(), only));
+                }
+            }
+            all
+        })
+    }
+
+    /// The guests this person has invited, or all of them.
+    fn guests(&self) -> Answer {
+        if !self.holds(INVITE, For::Showing)? {
+            return Err(hidden());
+        }
+        let sees_all = self.holds(OTHERS, For::Showing)?;
+        let mut all = self.shared.guests.list();
+        all.retain(|guest| sees_all || guest.is_by(self.owner.who));
+        let one = |guest: Invited| {
+            data!({
+                "id": guest.name.clone(), "name": guest.name.clone(), "by": guest.by_name.clone(),
+                "role": guest.role.clone(), "until": guest.until.into_data(),
+                "state": self.shared.where_is(&guest).word(),
+            })
+        };
+        Ok(data!({ "guests": all.into_iter().map(one).collect::<Vec<_>>() }))
+    }
+
     /// Whether they have a right that is no place in the panel, such as that for the log.
     pub(crate) fn holds(&self, node: &str, is_for: For) -> Answer<bool> {
         self.rights(&[node.to_owned()].into(), is_for, |rights| {
@@ -470,6 +515,7 @@ impl Desk {
             }
             "find" => Ok(self.find(text(question, "text").unwrap_or_default(), until)),
             "sessions" => self.sessions(),
+            "guests" => self.guests(),
             "end-session" => self.end_session(question),
             "log" => Ok(self.log(count(question, "count").unwrap_or(8))),
             // A newer site has asked although we have not named the ability.

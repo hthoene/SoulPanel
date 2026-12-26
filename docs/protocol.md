@@ -116,7 +116,7 @@ A smaller number than that counts as the number without the field. Of what the s
 
 | Closing code | Means | Browser |
 |---|---|---|
-| 4001 | no such room | ends if it was never in. If it was in before the page was loaded again, after 5 more times |
+| 4001 | no such room | ends if it was never in. If it was in, it tries for 10 minutes: the game server may be starting, and opens the same room again |
 | 4002 | full: rooms, browsers in the room, amount of the day | ends if it was never in |
 | 4003 | too much, or too slow | tries again |
 | 4004 | the room was ended, by the game server or the operator | ends |

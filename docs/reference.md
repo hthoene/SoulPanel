@@ -23,6 +23,35 @@ Ends your session at once, or one by its number, by the name of its player, or a
 - `which` – a text; put it in quotes if it contains spaces
 - Permission: `soulpanel.use`
 
+### `/soulpanel guest open <name>`
+
+Makes a new link for somebody you have invited. The one before is worth nothing any more.
+
+- `name` – the name of a guest
+- Permission: `soulpanel.invite`
+
+### `/soulpanel guest remove <name>`
+
+Takes an invitation back and ends the session of the guest at once.
+
+- `name` – the name of a guest
+- Permission: `soulpanel.invite`
+
+### `/soulpanel guests`
+
+Lists the people without an account of the game who are invited: your own, or all of them with the right for it.
+
+- Permission: `soulpanel.invite`
+
+### `/soulpanel invite <name> <role> [time]`
+
+Makes a link for somebody without an account of the game, with a role from roles.toml, such as for 3d. They never may more than you.
+
+- `name` – a text; put it in quotes if it contains spaces
+- `role` – a role from roles.toml
+- `time` – a time such as 90m, 12h or 3d
+- Permission: `soulpanel.invite`
+
 ### `/soulpanel log [who] [-p <page>]`
 
 Shows what was changed in the browser, of everybody or of one player or plugin.
@@ -121,6 +150,7 @@ besides. A role counts only if the permission plugin denies nothing of the way.
 | Permission | Default | Allows |
 |---|---|---|
 | `soulpanel.edit.<plugin>.<page>.<value>` | operators | Changing values. |
+| `soulpanel.invite` | operators | `/soulpanel guest open`, `/soulpanel guest remove`, `/soulpanel guests`, `/soulpanel invite` |
 | `soulpanel.log` | operators | `/soulpanel log` |
 | `soulpanel.make.<plugin>.<page>` | operators | Making something new on a page, such as a region. |
 | `soulpanel.power.<plugin>.<page>.<value>` | operators | Changing what gives power over the server, besides `soulpanel.edit`. |
@@ -139,7 +169,7 @@ besides. A role counts only if the permission plugin denies nothing of the way.
 They are in `plugins/soulpanel/config.toml`; `/soulpanel reload` reads them again. A session that is
 open ends if the website, the rights or the plugins are others then. Roles are in `roles.toml` beside
 it, which explains itself; what somebody loses there they lose at once, what is new counts with their
-next link.
+next link. `guests.toml` holds who is invited; the commands write it.
 
 ### `[site]`
 
@@ -181,6 +211,17 @@ Who may do what.
 |---|---|---|
 | `operators` | `"admin"` | What operators may do: "admin" for everything their permission plugin does not deny, or "none". |
 | `operator-level` | `4` | From which level on somebody counts as an operator here. /op gives level 4. |
+
+### `[guests]`
+
+People without an account of the game, whom somebody invites with a role of roles.toml. They never may more than whoever has invited them.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Whether anybody can be invited. |
+| `most` | `20` | Invitations at the same time. |
+| `valid-days` | `7` | Days an invitation counts at most, and without a time. |
+| `wait-hours` | `24` | Hours the server waits for a guest after an invitation. While it does, it is connected to the website. Afterwards /soulpanel guest open makes a new link. |
 
 ### `[confirm]`
 
