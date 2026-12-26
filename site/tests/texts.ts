@@ -17,7 +17,9 @@ const SEEN =
   /^(label|title|heading|description|placeholder|help|note|action|back|legend|hint|caption|searchLabel|emptyMessage|event|summary|text|[a-z]+Label|aria-(label|description|roledescription|valuetext))$/;
 /** A word, and not a sign, a class or a command. */
 const isText = (text: string) =>
-  /[A-Za-z]{2}/.test(text) && !/^\/|^[a-z0-9:…_-]+$/.test(text.trim());
+  !/^image\/\w+$/.test(text) &&
+  /[A-Za-z]{2}/.test(text) &&
+  !/^\/|^[a-z0-9:…_-]+$/.test(text.trim());
 /** Names and commands are the same in every language. */
 const NAMES = new Set(['SoulPanel', 'Ctrl K', 'SoulPanel » ']);
 

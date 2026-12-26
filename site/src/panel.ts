@@ -2,13 +2,23 @@ import { createContext, use, useCallback, useSyncExternalStore } from 'react';
 import { blockKinds } from './blocks/register.ts';
 import { arranged, type ByHand, changesFor, placeWords } from './by-hand.ts';
 import { type Connection, NoAnswer } from './connection.ts';
-import { type Draft, type Drafts, orderOf, readDrafts, writeDrafts } from './drafts.ts';
+import {
+  type Draft,
+  type Drafts,
+  type Form,
+  type Forms,
+  orderOf,
+  readDrafts,
+  readForms,
+  writeDrafts,
+} from './drafts.ts';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
 import { kindOf, mistake, showOwn } from './fields/register.ts';
 import { moves, undoMove } from './order.ts';
 import {
   type Condition,
   type Arrangement,
+  type Done,
   type Field,
   isField,
   NOT_THERE,
@@ -19,6 +29,7 @@ import {
   type PageAnswer,
   type Phase,
   type Place,
+  type Pressed,
   type Row,
   type SaveResult,
   type SaveStep,
@@ -27,7 +38,10 @@ import {
   type Value,
   type Values,
   UNKNOWN,
+  type Work,
 } from './protocol.ts';
+import type { Fields } from './wire/news.ts';
+import { flag } from './read/parts.ts';
 import { ago, arrangement, keyOf, nameOf, record, same } from './values.ts';
 import { plural, t } from './text.ts';
 
@@ -35,6 +49,10 @@ export type { Draft } from './drafts.ts';
 
 /** Pages nobody looks at are kept up to this number, for Back. */
 const KEPT_PAGES = 20;
+/** How often work is looked at while it goes on. */
+const WORK_MS = 2000;
+/** After the last letter in a field its plugin wants to hear about. */
+const TELL_MS = 500;
 
 export type Loaded =
   | { readonly state: 'loading' }
@@ -58,6 +76,9 @@ export type State = {
   readonly pages: Readonly<Record<string, Loaded>>;
   readonly values: Readonly<Record<string, Values>>;
   readonly drafts: Drafts;
+  readonly forms: Forms;
+  /** What goes on on the server, or was finished a moment ago. */
+  readonly work: readonly Work[];
   /** Whether all of `drafts` survive a reload of the page. */
   readonly kept: boolean;
   readonly saving?: SaveStep;
@@ -112,6 +133,8 @@ export class Panel {
       pages: {},
       values: {},
       drafts: new Map(),
+      forms: {},
+      work: [],
       kept: true,
     };
     connection.listen((news) => this.#hear(news));
@@ -128,20 +151,23 @@ export class Panel {
   };
 
   #set(part: { readonly [K in keyof State]?: State[K] | undefined }): void {
-    const { drafts } = this.#state;
+    const { drafts, forms } = this.#state;
     this.#state = { ...this.#state, ...part };
-    if (this.#state.drafts !== drafts) this.#keep();
+    if (this.#state.drafts !== drafts || this.#state.forms !== forms) this.#keep();
     for (const ear of this.#ears) ear();
   }
 
   #keep(): void {
     // Before the old ones are read, writing would replace them.
     if (!this.#restored) return;
-    const { drafts } = this.#state;
-    const hasSecret = [...drafts.values()].some(({ field }) => kindOf(field)?.secret);
+    const { drafts, forms } = this.#state;
+    const all = Object.values(forms);
+    const hasSecret =
+      [...drafts.values()].some(({ field }) => kindOf(field)?.secret) ||
+      all.some(({ hidden }) => Object.keys(hidden).length > 0);
     const write = ++this.#writes;
-    this.#state = { ...this.#state, kept: drafts.size === 0 };
-    void this.connection.kept.write(writeDrafts(drafts)).then((done) => {
+    this.#state = { ...this.#state, kept: drafts.size === 0 && !all.length };
+    void this.connection.kept.write(writeDrafts(drafts, forms)).then((done) => {
       // Only the last one says how it is now.
       if (write === this.#writes && done && !hasSecret) this.#set({ kept: true });
     });
@@ -181,7 +207,12 @@ export class Panel {
       const kept = await this.connection.kept.read();
       this.#restored = true;
       // What was typed since then is newer.
-      if (kept) this.#set({ drafts: new Map([...readDrafts(kept), ...this.#state.drafts]) });
+      if (kept) {
+        this.#set({
+          drafts: new Map([...readDrafts(kept), ...this.#state.drafts]),
+          forms: { ...readForms(kept), ...this.#state.forms },
+        });
+      }
     }
     await this.#refresh(false);
   }
@@ -204,6 +235,7 @@ export class Panel {
     await Promise.all([
       withStart && this.#start(),
       this.#state.log && this.loadLog(),
+      this.loadWork(),
       ...[...each.values()].map((place) => this.load(place)),
     ]);
   }
@@ -389,14 +421,7 @@ export class Panel {
 
   /** Whether the other values of its page let something be seen. */
   isShown({ when }: Item, place: Place): boolean {
-    const holds = (one: Condition): boolean => {
-      if ('field' in one)
-        return one.is.some((value) => same(value, this.valueOf(place, one.field)));
-      if ('all' in one) return one.all.every(holds);
-      if ('any' in one) return one.any.some(holds);
-      return !holds(one.not);
-    };
-    return !when || holds(when);
+    return !when || holds(when, (path) => this.valueOf(place, path));
   }
 
   /** Notes a change. One that leads back to the present value is none. */
@@ -404,6 +429,126 @@ export class Panel {
     change: Pick<Draft, 'place' | 'home' | 'where' | 'field' | 'value' | 'names' | 'move'>,
   ): void {
     this.#set({ drafts: this.#with(this.#state.drafts, change), outcome: undefined });
+    if (flag(change.field.raw, 'tell') && this.connection.can.has('do-1')) this.#tell(change);
+  }
+
+  readonly #telling = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /** The plugin wants to hear about this field, and may propose values for others. */
+  #tell({
+    place,
+    home,
+    where,
+    field: { path },
+  }: Pick<Draft, 'place' | 'home' | 'where' | 'field'>) {
+    const key = keyOf(place, path);
+    clearTimeout(this.#telling.get(key));
+    const timer = setTimeout(() => {
+      this.#telling.delete(key);
+      const values = { [path]: this.valueOf(place, path) };
+      this.connection
+        .press(place, path, { values }, () => undefined)
+        .then(
+          (done) => done.kind === 'done' && this.propose({ place, home, where }, done.values),
+          // It proposes nothing. The value itself is checked when it is saved.
+          () => undefined,
+        );
+    }, TELL_MS);
+    this.#telling.set(key, timer);
+  }
+
+  /** Values a plugin proposes become changes nobody has saved. Says how many there are. */
+  propose({ place, home, where }: Pick<Draft, 'place' | 'home' | 'where'>, values: Fields): number {
+    const page = this.#state.pages[keyOf(home)];
+    if (page?.state !== 'ready') return 0;
+    const fields = fieldsOf(page.answer, place);
+    const changes = Object.entries(values).flatMap(([path, value]) => {
+      const field = fields.get(path);
+      return field && whyLocked(page.answer, field) === undefined
+        ? [{ place, home, where, field, value }]
+        : [];
+    });
+    this.changeAll(changes);
+    return changes.length;
+  }
+
+  /** Presses a button of a plugin. What it answers is shown there; long work is looked after here. */
+  async press(
+    place: Place,
+    button: string,
+    pressed: Pressed,
+    tell: (step: SaveStep) => void,
+  ): Promise<Done | NoAnswer> {
+    try {
+      const done = await this.connection.press(place, button, pressed, tell);
+      if (done.kind === 'work') await this.loadWork();
+      return done;
+    } catch (error) {
+      if (error instanceof NoAnswer) return error;
+      throw error;
+    }
+  }
+
+  /** Asks for values anew. Gives the reason if there are none. */
+  async read(place: Place, paths: readonly string[], others?: Fields): Promise<string | undefined> {
+    try {
+      this.#take(place, await this.connection.read(place, paths, others));
+      return undefined;
+    } catch (error) {
+      if (error instanceof NoAnswer) return error.message;
+      throw error;
+    }
+  }
+
+  /** What was typed into a form that was not sent. `undefined`: it was, or nobody wants it. */
+  fill(key: string, form: Form | undefined): void {
+    const { [key]: _, ...others } = this.#state.forms;
+    this.#set({ forms: form ? { ...others, [key]: form } : others });
+  }
+
+  // ---- Work that goes on
+
+  #workTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async loadWork(): Promise<void> {
+    if (!this.connection.can.has('do-1')) return;
+    clearTimeout(this.#workTimer);
+    const running = new Set(this.#state.work.filter(({ end }) => !end).map(({ id }) => id));
+    try {
+      const work = await this.connection.work();
+      this.#set({ work });
+      const over = work.find(({ id, end }) => end && running.has(id));
+      if (over) {
+        this.toast(
+          over.end === 'done'
+            ? t('Done: {title}', { title: over.title })
+            : t('Not done: {title}', { title: over.title }),
+        );
+        void this.#refresh();
+      }
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) throw error;
+    }
+    if (!this.#state.work.some(({ end }) => !end) || !this.#state.online) return;
+    clearTimeout(this.#workTimer);
+    this.#workTimer = setTimeout(() => {
+      if (!document.hidden) void this.loadWork();
+      else {
+        const again = () => void this.loadWork();
+        document.addEventListener('visibilitychange', again, { once: true });
+      }
+    }, WORK_MS);
+  }
+
+  async stopWork(id: string): Promise<string | undefined> {
+    try {
+      await this.connection.stop(id);
+    } catch (error) {
+      if (error instanceof NoAnswer) return error.message;
+      throw error;
+    }
+    await this.loadWork();
+    return undefined;
   }
 
   #with(drafts: Drafts, change: Parameters<Panel['change']>[0]): Drafts {
@@ -903,6 +1048,14 @@ export class Panel {
   title(plugin: string): string {
     return this.#state.start?.plugins.find(({ id }) => id === plugin)?.title ?? plugin;
   }
+}
+
+/** Whether a condition is met by the values around it. */
+export function holds(one: Condition, valueOf: (path: string) => Value): boolean {
+  if ('field' in one) return one.is.some((value) => same(value, valueOf(one.field)));
+  if ('all' in one) return one.all.every((part) => holds(part, valueOf));
+  if ('any' in one) return one.any.some((part) => holds(part, valueOf));
+  return !holds(one.not, valueOf);
 }
 
 /** The same objects as long as nothing in them is different. */

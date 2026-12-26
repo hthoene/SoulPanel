@@ -1,4 +1,4 @@
-use soulkit_api::panel::{Block, Mark, Shape};
+use soulkit_api::panel::{Block, Mark, Shape, Where};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
@@ -207,6 +207,35 @@ fn out_of_the_game_pages_can_be_read_as_long_as_somebody_is_an_operator() {
         &Data::from("not-found")
     );
     assert!(scene.desk.has_lost());
+}
+
+#[test]
+fn a_table_is_filtered_by_a_value_or_by_what_lies_between() {
+    let scene = Scene::new("between", &[("shop", Way::Fine)]);
+    let list = |weight: Data| {
+        let by = data!({ "weight": weight });
+        scene.ask(&data!({ "ask": "list", "plugin": "shop", "page": "animals", "where": by }))
+    };
+    let between = |from, to| {
+        let mut between = Where::new("weight");
+        (between.from, between.to) = (from, to);
+        between
+    };
+    for (wanted, by) in [
+        (190.into(), Where::is("weight", 190)),
+        (
+            data!({ "from": 5, "to": 8.5 }),
+            between(Some(5.0), Some(8.5)),
+        ),
+        (data!({ "to": 8 }), between(None, Some(8.0))),
+    ] {
+        assert_eq!(at(&list(wanted), "refused"), &Data::Null);
+        assert_eq!(scene.town.shops()["shop"].listed, [by]);
+    }
+    assert_eq!(
+        at(&list(data!({ "near": 5 })), "refused"),
+        &"not-understood".into()
+    );
 }
 
 #[test]

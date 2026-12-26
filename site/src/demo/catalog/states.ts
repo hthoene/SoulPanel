@@ -33,18 +33,7 @@ export function statesOf(example: Example): readonly State[] {
     can,
   });
   if (block.path === undefined) {
-    return [
-      {
-        id: 'plain',
-        title: 'As it is',
-        scene: { blocks: [block], values: around, can: ['change'] },
-      },
-      {
-        id: 'look',
-        title: 'No right to change it',
-        scene: { blocks: [block], values: around, can: [] },
-      },
-    ];
+    return blockStates(example);
   }
   const states: (State | false)[] = [
     { id: 'plain', title: 'As it is', scene: scene(now) },
@@ -112,6 +101,78 @@ export function statesOf(example: Example): readonly State[] {
       scene: scene(now, { missing: 'soulpanel.edit.shop' }, []),
     },
     { id: 'locked', title: 'Only changed elsewhere', scene: scene(now, { mark: 'locked' }) },
+  ];
+  return states.filter((state) => state !== false);
+}
+
+/** What can be so with a block. */
+function blockStates(example: Example): readonly State[] {
+  const { block, around = {}, answer, work, rows, object, none, value } = example;
+  const isShown = value !== undefined;
+  const own = isShown ? { ...block, content: 'shown' } : block;
+  const scene = (more: Partial<Scene> = {}): Scene => ({
+    blocks: [own],
+    values: isShown ? { ...around, shown: { value, version: '1' } } : around,
+    can: ['change', 'make', 'remove'],
+    ...(answer && { answer }),
+    ...(work && { work }),
+    ...(rows && { rows }),
+    ...(object && { object }),
+    ...more,
+  });
+  const asked = { blocks: [{ ...own, ask: true }] };
+  const states: (State | false)[] = [
+    { id: 'plain', title: 'As it is', scene: scene() },
+    isShown && {
+      id: 'inside',
+      title: 'In a section',
+      scene: scene({
+        blocks: [
+          {
+            kind: 'section',
+            id: 'around',
+            title: 'Section',
+            help: 'With others around it.',
+            blocks: [{ kind: 'text', id: 'before', text: 'Something before it.' }, own],
+          },
+        ],
+      }),
+    },
+    isShown && {
+      id: 'empty',
+      title: 'Nothing is there',
+      scene: scene({ values: { shown: { value: none ?? null, version: 'none' } } }),
+    },
+    (isShown || rows !== undefined) && {
+      id: 'loading',
+      title: 'On its way',
+      scene: scene({ ...(isShown && asked), silent: 'waiting' }),
+    },
+    (isShown || rows !== undefined) && {
+      id: 'error',
+      title: 'No answer',
+      scene: scene({ ...(isShown && asked), silent: 'failing' }),
+    },
+    rows !== undefined && {
+      id: 'empty',
+      title: 'Nothing is there',
+      scene: scene({ rows: {} }),
+    },
+    answer !== undefined && {
+      id: 'refused',
+      title: 'The plugin refuses',
+      scene: scene({ refusal: 'This is not possible while the shop is open.' }),
+    },
+    answer !== undefined && {
+      id: 'missing',
+      title: 'A right is missing',
+      scene: scene({ blocks: [{ ...block, missing: 'soulpanel.edit.shop' }] }),
+    },
+    (rows !== undefined || object !== undefined) && {
+      id: 'look',
+      title: 'No right to change it',
+      scene: scene({ can: [] }),
+    },
   ];
   return states.filter((state) => state !== false);
 }

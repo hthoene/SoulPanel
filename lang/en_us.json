@@ -119,6 +119,7 @@
   "soulpanel.roles.right": "by the right %s",
   "soulpanel.roles.title": "Roles",
   "soulpanel.roles.unknown": "There is no role %s in roles.toml.",
+  "soulpanel.saves.done": "%s, done from the browser",
   "soulpanel.saves.in-force": "%s, from the browser: %s. It counts, but is not on the disk yet.",
   "soulpanel.saves.saved": "%s, saved from the browser: %s",
   "soulpanel.session.none": "You have no session. Type `/soulpanel` to open the panel.",

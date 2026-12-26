@@ -12,13 +12,13 @@ use soulkit_api::{Fault, Reason, Refused, Value as _};
 
 use super::judge::{Manner, Seen, Words, asked_by};
 use super::settle::{Found, wanted};
-use super::{Cause, Job, Part, refused, result};
+use super::{Cause, Job, Part, number_of, refused, result};
 use crate::data::{fields, nothing, plain};
 use crate::desk::{Desk, READING};
 use crate::server::Ask;
 
 /// How long a plugin has to change something. The server ends calls after the same time.
-const APPLYING: Duration = Duration::from_secs(30);
+pub const APPLYING: Duration = Duration::from_secs(30);
 /// How long the browser waits for "saved" after "in force".
 const SAVING: Duration = Duration::from_secs(30);
 /// Pauses between two questions whether something is on the disk: at first, and at most.
@@ -43,7 +43,24 @@ enum Stand {
     Unknown,
 }
 
-const NOT_CERTAIN: &str = "Nobody can say whether this was changed. Look at the values again.";
+pub const NOT_CERTAIN: &str = "Nobody can say whether this was changed. Look at the values again.";
+
+/// The names new objects have got, where they are others than those that were wanted.
+fn names_of_new(part: &Part, done: Option<&[Changed]>) -> Option<Data> {
+    let all = part.changes.iter().zip(done?);
+    let all = all.filter_map(|((number, change), done)| {
+        let object = done.object.as_ref()?;
+        let is_other = change.make.is_some() && change.object.as_ref() != Some(object);
+        is_other.then(|| {
+            fields([
+                ("change", number_of(*number)),
+                ("object", object.clone().into()),
+            ])
+        })
+    });
+    let all: Vec<_> = all.collect();
+    (!all.is_empty()).then(|| all.into())
+}
 
 impl Desk {
     /// Sends everything and answers a result for each plugin.
@@ -105,13 +122,19 @@ impl Desk {
             if !matches!(stand, Stand::Refused(_)) {
                 self.show_again(part);
             }
+            let made = names_of_new(part, all_made[index].as_deref());
+            let good = |word, why: &str| {
+                let mut all = result(&part.plugin, word, why);
+                all.extend(made.map(|made| ("made", made)));
+                fields(all)
+            };
             results.push(match stand {
-                Stand::Saved => fields(result(&part.plugin, "saved", "")),
-                Stand::NotSaved(why) => fields(result(&part.plugin, "in-force", why)),
+                Stand::Saved => good("saved", ""),
+                Stand::NotSaved(why) => good("in-force", &why),
                 Stand::InForce(_, why) => {
                     let text = "It counts, but is not on the disk yet. The plugin goes on trying.";
                     let why = if why.is_empty() { text } else { &*why };
-                    fields(result(&part.plugin, "in-force", why))
+                    good("in-force", why)
                 }
                 Stand::Refused(no) => refused(part, &no),
                 Stand::Works(_) | Stand::Unknown => {
@@ -176,7 +199,7 @@ impl Desk {
         Stand::Refused(Refused::new("not-agreed".into(), text))
     }
 
-    fn ask_once(
+    pub(super) fn ask_once(
         &self,
         plugin: &str,
         function: &'static str,
@@ -351,7 +374,7 @@ impl Desk {
 
     /// Shows open pages what is there now: a plugin's own news of a change we have asked for do not
     /// come to us.
-    fn show_again(&self, part: &Part) {
+    pub(super) fn show_again(&self, part: &Part) {
         let mut told = Vec::new();
         for (_, change) in &part.changes {
             let place = part.place(change);

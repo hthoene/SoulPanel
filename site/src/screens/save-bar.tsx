@@ -8,7 +8,7 @@ import { isOrder } from '../fields/objects.ts';
 import { CheckIcon, UndoIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { type Entry, type Outcome, useEntries, usePanel, usePart } from '../panel.ts';
-import type { SaveStep } from '../protocol.ts';
+import { saying } from './saying.ts';
 import { addressOf, go } from '../route.ts';
 
 import { ChangeList } from './changes.tsx';
@@ -37,31 +37,25 @@ function focusNext(): void {
   document.querySelector<HTMLElement>(next)?.focus();
 }
 
+/** Opens the tabs and folded sections something lies in. */
+function reveal(element: HTMLElement): void {
+  for (let one = element.parentElement; one; one = one.parentElement) {
+    if (one instanceof HTMLDetailsElement) one.open = true;
+    if (one.role === 'tabpanel' && one.hidden) {
+      document.getElementById(one.getAttribute('aria-labelledby') ?? '')?.click();
+    }
+  }
+}
+
 export function focusField(id: string): boolean {
   const row = document.getElementById(`${id}-row`);
   if (!row) return false;
+  reveal(row);
   row.scrollIntoView({ block: 'center' });
   controlOf(id)?.focus({ preventScroll: true });
   row.dataset.found = '';
   setTimeout(() => delete row.dataset.found, 1600);
   return true;
-}
-
-function saying({ step, ...rest }: SaveStep, title: (plugin: string) => string): string {
-  switch (step) {
-    case 'checking':
-      return t('Asking the plugins …');
-    case 'asked':
-      return t('Your server asks you in the game. Answer there to go on.');
-    case 'saving':
-      return t('Saving …');
-    case 'looking':
-      return t('The connection broke. Looking whether it arrived …');
-    case 'in-force':
-      return t('{title}: in force, being written to the disk …', {
-        title: title('plugin' in rest ? rest.plugin : ''),
-      });
-  }
 }
 
 /** Unsaved changes of all pages, and what became of them. Nothing is there without either. */

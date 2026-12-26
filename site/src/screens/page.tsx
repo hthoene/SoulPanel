@@ -4,14 +4,22 @@ import { EmptyState } from '@slop2gether/react/empty-state';
 import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
 import { TableOfContents } from '@slop2gether/react/table-of-contents';
-import { useEffect, useState } from 'react';
+import {
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Shape } from '../blocks/shape.tsx';
 import { Items } from '../blocks/item.tsx';
 import { anchorOf } from '../fields/use-field.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { fieldsOf, type Loaded, usePanel, usePart } from '../panel.ts';
-import { isField, type PageAnswer, type Place } from '../protocol.ts';
+import { blockKinds } from '../blocks/register.ts';
+import { type Block, isField, type Item, type PageAnswer, type Place } from '../protocol.ts';
 import { addressOf, go, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
 import { focusField } from './save-bar.tsx';
@@ -117,12 +125,64 @@ export function PageScreen({ place }: { readonly place: Place }) {
               <Button onClick={() => void panel.load(place)}>{t('Try again')}</Button>
             </Notice>
           )}
-          <Content answer={page.answer} place={place} title={name} />
+          <Beside answer={page.answer} place={place}>
+            <Content answer={page.answer} place={place} title={name} />
+          </Beside>
         </>
       )}
     </>
   );
 }
+
+/** The list stays beside the object that was chosen in it, where there is room for both. */
+function Beside({
+  answer: { page, can },
+  place,
+  children,
+}: {
+  readonly answer: PageAnswer;
+  readonly place: Place;
+  readonly children: ReactNode;
+}) {
+  const block =
+    place.object === undefined
+      ? undefined
+      : page.items.find((item) => !isField(item) && item.kind === 'master-detail');
+  const isWide = useWide();
+  if (!block || isField(block) || !isWide) return children;
+  return (
+    <div className="sp-master">
+      <nav aria-label={block.title || t('All of them')}>
+        <List block={block} place={place} can={can} />
+      </nav>
+      <div className="sp-blocks">{children}</div>
+    </div>
+  );
+}
+
+function List({
+  block,
+  place: { plugin, page },
+  can,
+}: {
+  readonly block: Block;
+  readonly place: Place;
+  readonly can: PageAnswer['can'];
+}) {
+  const panel = usePanel();
+  const place = useMemo(() => ({ plugin, page }), [plugin, page]);
+  const narrow = useMemo(() => ({ ...block, look: 'list' }), [block]);
+  useEffect(() => panel.visit(place), [panel, place]);
+  const Draw = blockKinds.get(block.kind)?.Draw;
+  return Draw && <Draw block={narrow} place={place} home={place} where="" can={can} />;
+}
+
+const WIDE = matchMedia('(width >= 72rem)');
+const onWide = (tell: () => void) => {
+  WIDE.addEventListener('change', tell);
+  return () => WIDE.removeEventListener('change', tell);
+};
+const useWide = () => useSyncExternalStore(onWide, () => WIDE.matches);
 
 function Content({
   answer,
@@ -136,7 +196,19 @@ function Content({
   const { page, can } = answer;
   const { items, aside } = place.object === undefined ? page : (page.object ?? page);
   const parts = { can, place, home: place, where: title };
+  const { query } = useRoute();
+  const doing = query.get('do');
+  const full =
+    doing === null ? undefined : blocksIn([...items, ...aside]).find(({ id }) => id === doing);
+  const kind = full && blockKinds.get(full.kind);
   const missing = [...fieldsOf(answer, place).values()].find((field) => field.missing)?.missing;
+  if (full && kind?.Full) {
+    return (
+      <Suspense fallback={<Shape />}>
+        <kind.Full {...parts} block={full} />
+      </Suspense>
+    );
+  }
   const main = (
     <div className="sp-blocks">
       <Items items={items} {...parts} />
@@ -190,6 +262,12 @@ function Content({
     </>
   );
 }
+
+/** Also those in others. */
+const blocksIn = (items: readonly Item[]): readonly Block[] =>
+  items.flatMap((item) =>
+    isField(item) ? [] : [item, ...blocksIn(blockKinds.get(item.kind)?.items?.(item) ?? [])],
+  );
 
 function Remove({
   place,

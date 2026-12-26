@@ -1,4 +1,5 @@
 import { Button } from '@slop2gether/react/button';
+import { ResponsiveGrid } from '@slop2gether/react/responsive-grid';
 import { DataTable, SortableHeader } from '@slop2gether/react/data-table';
 import { EmptyState } from '@slop2gether/react/empty-state';
 import { Notice } from '@slop2gether/react/notice';
@@ -32,7 +33,7 @@ import { count, keyOf } from '../values.ts';
 import { ByHandRows, sizeOf, useArranged } from './by-hand-rows.tsx';
 import { Shape } from './shape.tsx';
 import type { BlockProps } from './kind.ts';
-import { focusVisited, Line } from './table-row.tsx';
+import { focusVisited, Line, ObjectCard, ObjectLink } from './table-row.tsx';
 import type { Column, TableBlock } from './table.ts';
 import { rich, t } from '../text.ts';
 
@@ -158,7 +159,7 @@ function useGroups(movable: Movable | undefined, place: Place, object: string | 
 export default function Table({ block, place, can }: BlockProps<TableBlock>) {
   const panel = usePanel();
   const { connection } = panel;
-  const { query: address } = useRoute();
+  const { query: address, place: route } = useRoute();
   const search = useRef<HTMLInputElement>(null);
   const [answer, setAnswer] = useState<Answer>();
   const [attempt, setAttempt] = useState(0);
@@ -185,7 +186,8 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
     Object.keys(asked.where).every((path) => path === order?.within);
   const isTooLong = isLong || (first?.total ?? 0) > MOST_BY_HAND;
   // Then all objects are here at once, and a group is chosen among them.
-  const byHand = movable !== undefined && isOwnOrder && !isTooLong;
+  const { look } = block;
+  const byHand = look === 'table' && movable !== undefined && isOwnOrder && !isTooLong;
   const key = `${keyOf(place)}\n${block.id}?${byHand ? '*' : address.toString()}`;
   const known = byHand || isFirst(asked) ? first : undefined;
   // An answer from before the page was loaded again is an old one.
@@ -289,11 +291,12 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
       next.delete(name);
       for (const one of [value].flat()) if (one) next.append(name, one);
     }
-    replace(addressOf(place, next));
+    // Beside an open object the address is that of the object.
+    replace(addressOf(look === 'list' ? route : place, next));
   }
 
   function clear() {
-    replace(addressOf(place));
+    replace(addressOf(look === 'list' ? route : place));
     search.current?.focus();
   }
 
@@ -336,7 +339,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
           value={asked.search}
           onChange={(event) => ask({ search: event.currentTarget.value })}
         />
-        {filters.map(({ path, title, options }) => (
+        {(look === 'list' ? [] : filters).map(({ path, title, options }) => (
           <Select
             key={path}
             aria-label={title}
@@ -358,7 +361,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
               : howMany(rows, asked, noun, narrowed))}
         </p>
       </div>
-      {movable && shown > 0 && isVersioned && (
+      {movable && look === 'table' && shown > 0 && isVersioned && (
         <Moving
           noun={noun}
           number={movable.number}
@@ -409,52 +412,75 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
       {rows && (shown > 0 || asked.page > 1) && (
         <>
           <div aria-busy={waiting} className="sp-table-rows">
-            <DataTable caption={noun.many} compact className={arranged && 'sp-by-hand'}>
-              <thead>
-                <tr>
-                  {arranged && (
-                    <th scope="col" className="sp-grip-cell">
-                      <span className="sp-hidden">{t('Move')}</span>
-                    </th>
-                  )}
-                  <th scope="col">{noun.one.charAt(0).toUpperCase() + noun.one.slice(1)}</th>
-                  {block.columns.map((column) => (
-                    <Head
-                      key={column.field.path}
-                      column={column}
-                      sorts={sorts}
-                      onSort={(next) =>
-                        ask({
-                          sort: next.map(({ path }) => path),
-                          down: next.filter(({ down }) => down).map(({ path }) => path),
-                        })
-                      }
-                    />
-                  ))}
-                  {arranged && (
-                    <th scope="col" className="sp-menu-cell">
-                      <span className="sp-hidden">{t('More')}</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              {arranged && list ? (
-                <ByHandRows
-                  list={list}
-                  now={arranged}
-                  rows={rows.rows}
-                  columns={block.columns}
-                  only={only}
-                  ready={isReady}
-                />
-              ) : (
-                <tbody>
-                  {rows.rows.map((row) => (
-                    <Line key={row.id} row={row} columns={block.columns} place={place} />
-                  ))}
-                </tbody>
-              )}
-            </DataTable>
+            {look === 'cards' && (
+              <ResponsiveGrid className="sp-object-cards">
+                {rows.rows.map((row) => (
+                  <ObjectCard key={row.id} row={row} columns={block.columns} place={place} />
+                ))}
+              </ResponsiveGrid>
+            )}
+            {look === 'list' && (
+              <ul className="sp-object-links">
+                {rows.rows.map((row) => (
+                  <ObjectLink
+                    key={row.id}
+                    row={row}
+                    columns={block.columns}
+                    place={place}
+                    query={address}
+                    isOpen={row.id === route?.object}
+                  />
+                ))}
+              </ul>
+            )}
+            {look === 'table' && (
+              <DataTable caption={noun.many} compact className={arranged && 'sp-by-hand'}>
+                <thead>
+                  <tr>
+                    {arranged && (
+                      <th scope="col" className="sp-grip-cell">
+                        <span className="sp-hidden">{t('Move')}</span>
+                      </th>
+                    )}
+                    <th scope="col">{noun.one.charAt(0).toUpperCase() + noun.one.slice(1)}</th>
+                    {block.columns.map((column) => (
+                      <Head
+                        key={column.field.path}
+                        column={column}
+                        sorts={sorts}
+                        onSort={(next) =>
+                          ask({
+                            sort: next.map(({ path }) => path),
+                            down: next.filter(({ down }) => down).map(({ path }) => path),
+                          })
+                        }
+                      />
+                    ))}
+                    {arranged && (
+                      <th scope="col" className="sp-menu-cell">
+                        <span className="sp-hidden">{t('More')}</span>
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                {arranged && list ? (
+                  <ByHandRows
+                    list={list}
+                    now={arranged}
+                    rows={rows.rows}
+                    columns={block.columns}
+                    only={only}
+                    ready={isReady}
+                  />
+                ) : (
+                  <tbody>
+                    {rows.rows.map((row) => (
+                      <Line key={row.id} row={row} columns={block.columns} place={place} />
+                    ))}
+                  </tbody>
+                )}
+              </DataTable>
+            )}
           </div>
           {!byHand && pageCount(rows, asked) > 1 && (
             <Pagination

@@ -1,14 +1,15 @@
 import { type Connection, NoAnswer } from './connection.ts';
 import { forgetKept, KeptStore } from './kept.ts';
 import type {
+  Done,
   News,
   Page,
   PageAnswer,
   Phase,
   Place,
+  Pressed,
   Query,
   Rows,
-  SaveResult,
   SaveStep,
   Start,
 } from './protocol.ts';
@@ -16,6 +17,8 @@ import {
   readAllRows,
   readCan,
   readChoices,
+  readDone,
+  readFaults,
   readHits,
   readLog,
   readNames,
@@ -25,6 +28,7 @@ import {
   readStart,
   readStep,
   readValues,
+  readWork,
 } from './read/answers.ts';
 import { at, flag, given, isFields, map, text } from './read/parts.ts';
 import { forgetBrowser } from './wire/browser-key.ts';
@@ -208,6 +212,7 @@ export class Session implements Connection {
       new NoAnswer(
         said ?? t('Your server did not say why this is not possible.'),
         word === 'not-found' ? 'not-found' : 'other',
+        readFaults(answer),
       ),
     );
   }
@@ -404,35 +409,80 @@ export class Session implements Connection {
     return readHits(await this.#ask({ ask: 'find', text: typed }, { signal }));
   }
 
-  /**
-   * Goes out once. If the connection breaks before the answer, only its number is asked about: the
-   * game server knows what became of it, or that it never came.
-   */
-  async save(
-    changes: readonly Fields[],
+  async read(place: Place, paths: readonly string[], others?: Fields) {
+    const question = { ask: 'read', ...placeFields(place), paths, ...(others && { with: others }) };
+    return readValues(map(await this.#ask(question), 'values'));
+  }
+
+  save(changes: readonly Fields[], tell: (step: SaveStep) => void) {
+    return this.#once(
+      { ask: 'save', changes },
+      tell,
+      later('It did not reach your server. Nothing was changed. Save again.'),
+      later('The session ended before your server said whether this was saved.'),
+    ).then(readResults);
+  }
+
+  async press(
+    place: Place,
+    button: string,
+    { values, step, agreed }: Pressed,
     tell: (step: SaveStep) => void,
-  ): Promise<readonly SaveResult[]> {
+  ): Promise<Done> {
+    const answer = await this.#once(
+      {
+        ask: 'do',
+        ...placeFields(place),
+        button,
+        ...given({ values, step, asked: agreed === true ? true : undefined }),
+      },
+      tell,
+      later('It did not reach your server. Nothing was done. Try again.'),
+      later('The session ended before your server said whether this was done.'),
+    );
+    const done = readDone(answer);
+    if (done.kind !== 'done') return done;
+    const { readItems } = await import('./read/page.ts');
+    return { ...done, items: readItems(map(answer, 'done') ?? {}) };
+  }
+
+  async work() {
+    return readWork(await this.#ask({ ask: 'orders' }));
+  }
+
+  async stop(id: string): Promise<void> {
+    await this.#ask({ ask: 'cancel', order: id });
+  }
+
+  /**
+   * Something that must not happen twice. It goes out once: if the connection breaks before the
+   * answer, only its number is asked about. The game server knows what became of it, or that it
+   * never came.
+   */
+  async #once(
+    request: Fields,
+    tell: (step: SaveStep) => void,
+    lost: string,
+    over: string,
+  ): Promise<Fields> {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
     if (!this.#isOpen) throw new NoAnswer(t(LOST));
     this.#steps.set(id, tell);
     try {
-      let question: Fields = { ask: 'save', id, changes };
+      let question: Fields = { ...request, id };
       for (;;) {
         try {
           // The question in the game may take its time, so there is no limit while connected.
-          return readResults(await this.#ask(question, { limit: Infinity }));
+          return await this.#ask(question, { limit: Infinity });
         } catch (error) {
           if (!(error instanceof NoAnswer)) throw error;
-          const isAgain = question.ask === 'saved';
-          if (isAgain && error.why === 'not-found') {
-            throw new NoAnswer(t('It did not reach your server. Nothing was changed. Save again.'));
-          }
+          if (question.ask === 'saved' && error.why === 'not-found') throw new NoAnswer(t(lost));
           // An answer, and not a lost connection.
           if (this.#hears()) throw error;
           tell({ step: 'looking' });
-          await this.#untilOpen();
+          await this.#untilOpen(over);
           question = { ask: 'saved', id };
         }
       }
@@ -444,13 +494,13 @@ export class Session implements Connection {
   /** Asked anew after waiting, which the types cannot know. */
   readonly #hears = (): boolean => this.#isOpen;
 
-  async #untilOpen(): Promise<void> {
+  async #untilOpen(over: string): Promise<void> {
     if (this.phase.phase !== 'ended' && !this.#isOpen) {
       await new Promise<void>((done) => this.#waiting.push(done));
     }
     // It may have ended meanwhile.
     if (!this.#hears()) {
-      throw new NoAnswer(t('The session ended before your server said whether this was saved.'));
+      throw new NoAnswer(t(over));
     }
   }
 

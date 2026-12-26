@@ -15,6 +15,13 @@ export type Example = {
   readonly theirs?: Cbor;
   /** Something the site finds wrong by itself. */
   readonly wrong?: Cbor;
+  /** Of a block: what its button answers, what it works on, its objects, and one of them. */
+  readonly answer?: Fields;
+  readonly work?: Fields;
+  readonly rows?: Fields;
+  readonly object?: readonly Fields[];
+  /** What it shows while there is nothing. */
+  readonly none?: Cbor;
   /** Other values of the page. */
   readonly around?: Fields;
   readonly names?: Readonly<Record<string, string>>;

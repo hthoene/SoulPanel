@@ -20,8 +20,8 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `log` | `count` | `log: [{id, at, text, detail?}]`, newest first. More of it with `log-2` (section 8) |
 | `page` | place, `have?`: hash of a description the browser has kept | section 3. From then on the browser is told about changes there |
 | `leave` | place | none: nobody looks at that page any more |
-| `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
-| `options` | place, `path`, `text` | `options: [choice]`, up to 50. Without `object` also for a value nobody can change, if a table is filtered by it or `making` names it; whoever may see only some of the objects gets none then |
+| `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, where a value can also be `{from?, to?}`: the numbers between, with both ends, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
+| `options` | place, `path`, `text` | `options: [choice]`, up to 50. `path` can also be a field of a button. Without `object` also for a value nobody can change, if a table is filtered by it or `making` names it; whoever may see only some of the objects gets none then |
 | `find` | `text` | `hits: [{place, title, group, path?, help?}]`; only with the ability `find-1` |
 | `save` | `id`, `changes` | section 5 |
 | `saved` | `id` | the answer of that `save`, once it is known. `not-found`: it never arrived, so nothing has happened |
@@ -127,11 +127,52 @@ A **choice** is `{value, title?, help?}`. Up to four with a `help` stand below e
 | `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
 | `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`. The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column; only `word` and `yes-no` can be chosen. `narrow`: the column stays on a narrow screen. `edit` is not used yet. For `order` see below |
 | `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
+| `tabs` | `blocks`, each of them behind a tab with its `title`. A tab with unsaved changes has a mark |
+| `columns` | `blocks`, up to three beside each other where there is room; `weights?: [number]` |
+| `cards`, `master-detail` | as a `table`, without `order`: for few objects that say more, and with the list beside the object that is open |
+| `tree` | `noun`, `parent`: the path of the value that names the object above, a field of `object`. Its cell comes with the rows |
 | `map` | `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
 
 **An order people give:** with `order` the objects can be moved by hand, by mouse, finger and keys. `path` is their number, the lowest first; with `within` each value there is a group with an order of its own. The list without `sort` comes in that order, and every row brings the cells of both paths **with their versions**, whether they are columns or not. Without them, or if the person may not change one of them, nothing can be moved. The site fetches all objects for it, up to 500. A move is an ordinary `set` (or `unset`) of these values: what was moved gets a number between its neighbours, and only if none is left some of those around it get new ones. A move that needs more than 100 of them is refused. With `options` the field of `within` names its groups, also empty ones.
 
-`text`, `notice`, `facts`, `link` and `button` of the interface are not drawn yet; the site names them as something for a newer one. A page has at most 400 parts in 8 levels.
+A `section` can lie in another. With `folded: true` it is closed until somebody wants it or something in it has to be seen. A field of `flags` with `of: <path>` stands beside the one it belongs to.
+
+**Blocks that only show something** say it themselves or name a path in `content`; what its value holds counts before what the block says. None of it can be changed or is ever sent back.
+
+| Kind | Shows |
+|---|---|
+| `text`, `notice` | `text` (or the value itself): paragraphs, `#` headings, lists, `**bold**`, `` `code` `` and `[links](https://…)`; HTML stays text. `tone` of a notice: `info`, `good`, `warning`, `bad` |
+| `facts` | `facts: [{title, value, unit?, help?}]` |
+| `badge` | `value` or `text`, `tone?` |
+| `metric` | `value`, `unit?`, `compare?: {text, direction?: up, down, unchanged}`, `course?: [number]` |
+| `meter` | `value`, `from`, `to`, `unit?`, `good?: {from, to, title?}` |
+| `chart` | `look`: lines if missing, `bars` or `heatmap`; `labels: [text]` or `times: [seconds]`; `series: [{title, values: [number or none]}]`, up to 5 with 500 points; `unit?`, `row-title?` |
+| `log` | `entries: [{at, text, detail?, id?}]`, newest first |
+| `picture` | `value`: the bytes of a PNG or JPEG up to 1 MB; `text?`, `alt?` |
+| `preview` | what would happen: `facts?`, `was?` and `now?` as texts of several lines, `text?` |
+| `link` | `to: {plugin?, page, object?, block?}`, or `address`, which is shown in full before it is opened |
+| `progress` | `share` from 0 to 1 and `text?`; without `content` the work that goes on for this page |
+| `part-of-page` | `of: {plugin?, page, object?, block}`: a block of another page, with the rights there |
+
+`live: <seconds>` asks for the content again that often, at least every two seconds apart, and only while it can be seen. `ask: true` asks when it comes into view and whenever one of the values named in `with: [path]` was typed differently; these are sent along unsaved. Both need the ability `read-1`; without it stays what came with the page.
+
+**What does something:**
+
+| Kind | Holds |
+|---|---|
+| `button` | `title` says what happens. `mark` (`careful`: a yes first; `power`: a yes in the game; missing: `power`), `confirm?: true`, `type-to-confirm?`: a word to be typed, `missing?`, `blocks?`: fields that are asked for first. Their values belong to the button, not to the page |
+| `steps` | the same with each of its `blocks` as a step of its own. Every finished step is sent with `step` and only checked; nothing happens before the last |
+
+A field with `tell: true` tells its owner what was typed, like a button with its path as name, and gets proposals for other fields.
+
+| Question | Answer | Ability |
+|---|---|---|
+| `do {id, place, button, values?: {path: value}, step?, asked?}` | `{done: {text?, values?, link?, blocks?}}`: `values` become changes on the page that nobody has saved, `link` is a place the site goes to, `blocks` are shown below the button. `{order: id}`: it goes on. `{ask, text}`: nothing has happened yet; with a yes the same comes again with `asked: true`. Refused with `at: [{path, text}]`. `saved` asks about it if the connection breaks | `do-1` |
+| `orders` | `{orders: [{id, plugin, title, page?, object?, by?, since, share?, text?, end?, cancel?}]}`: what goes on or has ended lately. `end`: `done`, `unsaved`, `refused`, any other means that a part may have happened. `cancel`: it can be stopped | `do-1` |
+| `cancel {order}` | an empty map | `do-1` |
+| `read {place, paths, with?: {path: value}}` | `{values}` | `read-1` |
+
+A page has at most 400 parts in 8 levels.
 
 **A value:**
 
@@ -177,7 +218,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 **While it runs** the news `work {id, step, plugin?}` says `checking`, `asked` (a question waits in the game), `saving` or `in-force`.
 
-**The answer:** `plugins: [{plugin, result, text?, at?: [{change, path?, text?, now?}]}]`.
+**The answer:** `plugins: [{plugin, result, text?, at?: [{change, path?, text?, now?}], made?: [{change, object}]}]`. `made` names new objects that have got another name than the one that was sent.
 
 | `result` | |
 |---|---|
@@ -201,7 +242,7 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 
 ## 7. How it grows
 
-- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1` and `map-1`.
+- **Additions only.** `can` in the greeting and in `open` names abilities; whoever does not see one does without. The plugin names these for questions: `names-1`, `here-1`, `with-1`, `do-1`, `read-1`. The site names `base-1`, `find-1`, `log-1`, `ordered-table-1` and `map-1`.
 - **What the site does not know:** a block is drawn as its `else`, without one as `field` if it has a path and a shape, or as `section` if it has `blocks` (not a `button`); otherwise its value is shown as text and never sent back. An unknown shape counts as its `else`; a mark counts as `power`; `counts` as "not known"; a verb allows nothing; a condition hides nothing; a result as `unknown`; news and steps are passed over. Entries of a list that are of an unknown type stay in it.
 - **Renamed and removed fields:** `was` and `gone`. What somebody has typed moves along, or is listed with the reason.
 - **Tests:** `site/tests/newer.test.ts` holds a description of an invented later version; `site/tests/sizes.test.ts` holds the sizes of specification 18.8.
@@ -239,5 +280,17 @@ A change of a proposal is `{index, plugin, page, object?, where, title, verb, pa
 `save` can answer `proposal` as well, to a site that names `proposals-1`: if somebody else has to agree in the game (`confirm.power = "other"`) and nobody who may is there, the change waits as a proposal.
 
 **A field a proposal would be made of** has `proposes: true` in the description. It comes only to a site that names `proposals-1` in its greeting; for any other it is closed and has `missing`. `save` refuses a change of such a field.
+
+**`do-1`: there**, with `do`, `orders` and `cancel` of section 3.
+
+- `values` holds what was typed into the fields inside the block, or the value of the field with `tell`. Any other path is refused, like what does not fit its field, with `at`.
+- With the mark `power`, or if the plugin wants a yes, the question is asked in the game and `do` answers after it: a page alone could say yes by itself. So the answer never is `ask` for now.
+- A `step` is checked by the server against the fields and the rights, not by the plugin: the interface to plugins cannot ask about a single step yet. A good one answers an empty `done`.
+- A field with `tell` that gives power, or would become a proposal, is not sent before it is saved.
+- `done` leaves out values and blocks this person may not see, and secrets.
+- `orders` holds what this person has begun: what goes on, also since before a restart of the game server if its plugin still knows it, and for ten minutes what is over. `answer` is that of `do` once it is over. `cancel` takes `plugin`, too, and answers when the plugin has heard it; whether it stops, `orders` says. What somebody else has begun is not there.
+- The news `work` and the question `saved` are those of a save. If the server was restarted meanwhile, `saved` answers with `plugins`, as for a save. `refused: "unknown"` means that nobody knows whether it was done: a site never presses again by itself.
+
+**`read-1`: there.** What is not there or may not be seen is missing in `values`. With `with` it is refused (`not-understood`) until the interface to plugins can take values that are not saved.
 
 **News without content:** `sessions`, `guests` and `proposals` say that the list is different. Whoever shows it asks again.

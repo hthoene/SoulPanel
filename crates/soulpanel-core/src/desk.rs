@@ -534,6 +534,11 @@ impl Desk {
             "guests" => self.guests(),
             "end-session" => self.end_session(question),
             "log" => self.log(question),
+            "orders" => self.orders(),
+            "cancel" => self.cancel(question),
+            "read" => {
+                Place::read(question).and_then(|place| self.read_some(&place, question, until))
+            }
             "proposals" => self.proposals(),
             "proposal" => self.proposal(question, until),
             // A newer site has asked although we have not named the ability.

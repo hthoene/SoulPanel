@@ -40,5 +40,6 @@ export const orderedTable = blockKind<OrderedTableBlock>({
     };
   },
   items: ({ order, fields }) => [order, ...fields],
+  apart: true,
   ...heavy(() => import('./ordered-table-view.tsx')),
 });

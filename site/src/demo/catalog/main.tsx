@@ -12,6 +12,7 @@ import { choose, learn, offered, Spoken } from '../../language.tsx';
 import { PanelContext } from '../../panel.ts';
 import { spoken } from '../../text.ts';
 import { keyOf } from '../../values.ts';
+import { blocks } from './block-examples.ts';
 import { type Example, fields } from './examples.ts';
 import { type Stage, stage, type State, statesOf } from './states.ts';
 
@@ -19,8 +20,12 @@ import { type Stage, stage, type State, statesOf } from './states.ts';
  * Every building block with an example and all its states, for whoever works on them. It belongs to
  * the demo; nothing of it is delivered.
  */
-const examples = fields;
-const idOf = ({ kind, also }: Example) => (also ? `${kind}-${also}` : kind);
+const examples = [...fields, ...blocks];
+const idOf = ({ kind, also, block }: Example) =>
+  [block.path === undefined ? 'block' : 'field', kind, also ?? '']
+    .filter(Boolean)
+    .join('-')
+    .replaceAll(' ', '-');
 const nameOf = ({ kind, also }: Example) => (also ? `${kind} (${also})` : kind);
 
 const watch = (tell: () => void) => {
