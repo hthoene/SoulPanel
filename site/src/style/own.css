@@ -103,3 +103,61 @@
 .sp-older {
   margin-block-start: var(--s2g-space-5);
 }
+
+.sp-settings-file {
+  max-inline-size: 60rem;
+}
+
+.sp-compared,
+.sp-left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--s2g-space-4);
+  overflow-wrap: anywhere;
+
+  & :is(h3, p) {
+    margin: 0;
+    font-size: inherit;
+  }
+
+  & > * {
+    max-inline-size: 100%;
+  }
+}
+
+.sp-left {
+  gap: var(--s2g-space-2);
+
+  & ul {
+    display: grid;
+    gap: var(--s2g-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.sp-taking {
+  inline-size: 100%;
+
+  &.sp-changes section > ul > li {
+    display: block;
+  }
+
+  & label {
+    inline-size: 100%;
+  }
+
+  & label > span {
+    display: grid;
+    flex: 1;
+    gap: var(--s2g-space-1);
+    min-inline-size: 0;
+  }
+
+  & label > span > div {
+    display: grid;
+    gap: var(--s2g-space-1);
+  }
+}

@@ -30,9 +30,17 @@ export class NoAnswer extends Error {
   readonly why: Why;
   /** What is wrong with single values, by their path. */
   readonly at: ReadonlyMap<string, string>;
+  /** The whole refusal. Empty if nothing has come at all. */
+  readonly said: Fields;
 
-  constructor(text: string, why: Why = 'other', at: ReadonlyMap<string, string> = new Map()) {
+  constructor(
+    text: string,
+    why: Why = 'other',
+    at: ReadonlyMap<string, string> = new Map(),
+    said: Fields = {},
+  ) {
     super(text);
+    this.said = said;
     this.why = why;
     this.at = at;
   }

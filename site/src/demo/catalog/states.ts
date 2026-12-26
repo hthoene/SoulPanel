@@ -3,8 +3,9 @@ import { fieldsOf } from '../../panel.ts';
 import type { Place, Value } from '../../protocol.ts';
 import type { Fields } from '../../wire/news.ts';
 import { keyOf } from '../../values.ts';
-import type { Example } from './examples.ts';
-import { type Scene, StillServer } from './still.ts';
+import type { Example, ExampleFile } from './examples.ts';
+import { transfersOf, type Upload, type UploadStage } from '../../transfers.ts';
+import { contentOf, type FileStop, type Scene, StillServer } from './still.ts';
 
 /** One way an example can look, with what happens before it does. */
 export type State = {
@@ -33,7 +34,7 @@ export function statesOf(example: Example): readonly State[] {
     can,
   });
   if (block.path === undefined) {
-    return blockStates(example);
+    return example.file ? fileStates(example, example.file) : blockStates(example);
   }
   const states: (State | false)[] = [
     { id: 'plain', title: 'As it is', scene: scene(now) },
@@ -104,6 +105,105 @@ export function statesOf(example: Example): readonly State[] {
   ];
   return states.filter((state) => state !== false);
 }
+
+/** What can be so with a file on its way, into a plugin or out of it. */
+function fileStates({ block, answer }: Example, file: ExampleFile): readonly State[] {
+  const scene = (stop?: FileStop, more: Partial<Scene> = {}): Scene => ({
+    blocks: [block],
+    values: {},
+    can: [],
+    ...(answer && { answer }),
+    file: { ...file, ...(stop && { stop }) },
+    ...more,
+  });
+  const id = typeof block.id === 'string' ? block.id : '';
+  const isIn = block.kind === 'import';
+  /** Enough of it to stop on the way. */
+  const isLong = file.content === undefined;
+  /** Sends the file, and presses on once it is so far. */
+  const go =
+    (
+      ...steps: readonly (readonly [UploadStage['kind'], (key: string, all: Transfers) => void])[]
+    ) =>
+    async ({ panel, place }: Stage) => {
+      const transfers = transfersOf(panel, () => undefined);
+      const where = { place, home: place, where: 'Example' };
+      if (!isIn) {
+        transfers.fetch(where, id);
+        return;
+      }
+      transfers.add(where, id, [new File([contentOf(file)], file.name)]);
+      for (const [kind, press] of steps) {
+        const up = await new Promise<Upload>((done) => {
+          const look = () => {
+            const [first] = transfers.uploads(keyOf(place, id));
+            if (first?.stage.kind !== kind) return;
+            stop();
+            done(first);
+          };
+          const stop = transfers.subscribe(look);
+          look();
+        });
+        press(up.key, transfers);
+      }
+    };
+  const yes = (key: string, all: Transfers) => all.decide(key, true);
+  const states: (State | false)[] = [
+    { id: 'plain', title: 'As it is', scene: scene() },
+    {
+      id: 'inside',
+      title: 'In a section',
+      scene: scene(undefined, {
+        blocks: [{ kind: 'section', id: 'around', title: 'Section', blocks: [block] }],
+      }),
+    },
+    isLong && { id: 'sending', title: 'On its way', scene: scene('sending'), play: go() },
+    isIn &&
+      isLong && {
+        id: 'paused',
+        title: 'Paused',
+        scene: scene('sending'),
+        play: go(['sending', (key, all) => all.pause(key, true)]),
+      },
+    isLong && { id: 'lost', title: 'The connection is lost', scene: scene('lost'), play: go() },
+    isIn && {
+      id: 'blocked',
+      title: 'Another one is in the way',
+      scene: scene('blocked'),
+      play: go(),
+    },
+    { id: 'reading', title: 'The plugin works on it', scene: scene('reading'), play: go() },
+    isIn && { id: 'ready', title: 'What it would do', scene: scene(), play: go() },
+    isIn && {
+      id: 'problem',
+      title: 'The yes did not do it',
+      scene: scene(undefined, { refusal: 'You refused it in the game.' }),
+      play: go(['ready', yes]),
+    },
+    { id: 'refused', title: 'The plugin refuses', scene: scene('refused'), play: go() },
+    {
+      id: 'done',
+      title: isIn ? 'It is in' : 'It is saved',
+      scene: scene(),
+      play: go(['ready', yes]),
+    },
+    isIn && {
+      id: 'canceled',
+      title: 'Cancelled',
+      scene: scene(),
+      play: go(['ready', (key, all) => all.cancel(key)]),
+    },
+    {
+      id: 'missing',
+      title: 'A right is missing',
+      scene: scene(undefined, { blocks: [{ ...block, missing: 'soulpanel.edit.shop' }] }),
+    },
+    { id: 'off', title: 'Files are switched off', scene: scene('off') },
+  ];
+  return states.filter((state) => state !== false);
+}
+
+type Transfers = ReturnType<typeof transfersOf>;
 
 /** What can be so with a block. */
 function blockStates(example: Example): readonly State[] {

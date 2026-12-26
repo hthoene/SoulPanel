@@ -562,7 +562,6 @@
   "Path": "Pfad",
   "Asking your server …": "Dein Server wird gefragt …",
   "{name} could not be loaded": "{name} konnte nicht geladen werden",
-  "Being deleted …": "Wird gelöscht …",
   "{name} is not there any more": "{name} gibt es nicht mehr",
   "Somebody deleted it, or you may not see it any more. What you had typed here is still in the list of changes, to read and copy.": "Jemand hat es gelöscht, oder du darfst es nicht mehr sehen. Was du hier getippt hast, steht noch in der Liste der Änderungen, zum Lesen und Kopieren.",
   "Back to {page}": "Zurück zu {page}",
@@ -760,5 +759,78 @@
   "{n} days ago": {
     "one": "vor {n} Tag",
     "other": "vor {n} Tagen"
-  }
+  },
+  "Files are switched off on this server.": "Dateien sind auf diesem Server ausgeschaltet.",
+  "The file is being made": "Die Datei wird erstellt",
+  "The file is coming": "Die Datei kommt an",
+  "Cancel: {title}": "Abbrechen: {title}",
+  "{size}, saved by your browser": "{size}, von deinem Browser gespeichert",
+  "up to {size}": "bis {size}",
+  "Choose a file": "Datei auswählen",
+  "Leave out what does not fit": "Weglassen, was nicht passt",
+  "This kind of file is not taken here.": "Solche Dateien werden hier nicht angenommen.",
+  "This file is empty.": "Diese Datei ist leer.",
+  "One file at a time. Finish this one or cancel it.": "Nur eine Datei auf einmal. Schließe diese ab oder brich sie ab.",
+  "Choose files or drop them here": "Dateien auswählen oder hier ablegen",
+  "Choose a file or drop it here": "Datei auswählen oder hier ablegen",
+  "Files for “{title}”": "Dateien für „{title}“",
+  "Waits for the one before": "Wartet auf die Datei davor",
+  "Nothing was changed": "Nichts wurde geändert",
+  "“{name}” from before is still on its way, and only one goes at a time.": "„{name}“ von vorhin ist noch unterwegs, und es geht nur eine Datei auf einmal.",
+  "To go on with that one, choose the same file again.": "Um damit weiterzumachen, wähle dieselbe Datei noch einmal aus.",
+  "Give up the other one": "Die andere aufgeben",
+  "Cancel this one": "Diese abbrechen",
+  "{plugin} reads the file": "{plugin} liest die Datei",
+  "This is what would happen. Nothing has changed yet.": "Das würde passieren. Noch ist nichts geändert.",
+  "The picture you have chosen": "Das ausgewählte Bild",
+  "Your server will ask you in the game first, because this file can give somebody power over it.": "Dein Server fragt dich vorher im Spiel, denn diese Datei kann jemandem Macht über ihn geben.",
+  "Look at it carefully: this can change a lot at once.": "Sieh es dir genau an: Das kann viel auf einmal ändern.",
+  "Leave it as it is": "So lassen, wie es ist",
+  "Settings as a file": "Einstellungen als Datei",
+  "For a copy of the settings of a plugin, or to take them to another server.": "Um die Einstellungen eines Plugins zu sichern oder auf einen anderen Server mitzunehmen.",
+  "There is no plugin whose settings you may take along.": "Es gibt kein Plugin, dessen Einstellungen du mitnehmen darfst.",
+  "Save as a file": "Als Datei speichern",
+  "Every setting of {title} you may see. Passwords and other secrets are never in it, nor what players have made.": "Alle Einstellungen von {title}, die du sehen darfst. Passwörter und andere Geheimnisse stehen nie darin, auch nicht, was Spieler angelegt haben.",
+  "Save the settings of {title}": "Einstellungen von {title} speichern",
+  "Your server puts them together …": "Dein Server stellt sie zusammen …",
+  "was saved by your browser": "wurde von deinem Browser gespeichert",
+  "{n} values are left out": {
+    "one": "{n} Wert fehlt darin",
+    "other": "{n} Werte fehlen darin"
+  },
+  "This browser cannot read the file any more. Choose it again.": "Dieser Browser kann die Datei nicht mehr lesen. Wähle sie noch einmal aus.",
+  "Import from a file": "Aus einer Datei übernehmen",
+  "First you see what would be different here. Nothing changes until you save it.": "Zuerst siehst du, was hier anders wäre. Nichts ändert sich, bis du speicherst.",
+  "File with settings": "Datei mit Einstellungen",
+  "As SoulPanel has saved it, on this server or on another one.": "So, wie SoulPanel sie gespeichert hat, auf diesem Server oder einem anderen.",
+  "Your server compares it with what it has …": "Dein Server vergleicht sie mit seinen Einstellungen …",
+  "{n} changes are in the bar below. Look at them and save.": {
+    "one": "{n} Änderung steht unten in der Leiste. Sieh sie dir an und speichere.",
+    "other": "{n} Änderungen stehen unten in der Leiste. Sieh sie dir an und speichere."
+  },
+  "{n} changes taken over": {
+    "one": "{n} Änderung übernommen",
+    "other": "{n} Änderungen übernommen"
+  },
+  "{n} values are different": {
+    "one": "{n} Wert ist anders",
+    "other": "{n} Werte sind anders"
+  },
+  "Nothing is different": "Nichts ist anders",
+  "{n} are the same": {
+    "one": "{n} ist gleich",
+    "other": "{n} sind gleich"
+  },
+  "Take all": "Alle auswählen",
+  "Take none": "Keine auswählen",
+  "{n} objects can be changed at once. Take the others afterwards.": "{n} Objekte lassen sich auf einmal ändern. Übernimm die anderen danach.",
+  "Take over {n} changes": {
+    "one": "{n} Änderung übernehmen",
+    "other": "{n} Änderungen übernehmen"
+  },
+  "Choose what to take over": "Wähle aus, was übernommen werden soll",
+  "The connection is lost. It goes on by itself.": "Die Verbindung ist weg. Es geht von selbst weiter.",
+  "This is no PNG or JPEG picture.": "Das ist kein PNG- oder JPEG-Bild.",
+  "The file did not arrive as it was sent. Try again.": "Die Datei ist nicht so angekommen, wie sie gesendet wurde. Versuch es noch einmal.",
+  "Choose files": "Dateien auswählen"
 }

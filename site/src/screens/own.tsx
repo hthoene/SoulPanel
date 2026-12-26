@@ -8,8 +8,14 @@ import { LogScreen } from './log.tsx';
 import { OWN_TITLES } from './own-pages.ts';
 import { ProposalsScreen } from './proposals.tsx';
 import { SessionsScreen } from './sessions.tsx';
+import { SettingsFileScreen } from './settings-file.tsx';
 
-const SCREENS = { proposals: ProposalsScreen, log: LogScreen, sessions: SessionsScreen };
+const SCREENS = {
+  proposals: ProposalsScreen,
+  log: LogScreen,
+  sessions: SessionsScreen,
+  'settings-file': SettingsFileScreen,
+};
 
 /** One of the pages of SoulPanel itself. */
 export default function OwnScreen({ own }: { readonly own: Own }) {

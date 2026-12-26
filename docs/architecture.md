@@ -600,7 +600,7 @@ flowchart LR
 | **PA11** SoulWorlds | together with its own packages | PA7, SoulWorlds |
 | **PA12** Rights | roles, `only`, guests, questions, proposals, log, undo, `test`; the whole table of specification 6 and 7 as tests | PA7 |
 | **PA15** Site: catalog | all blocks of P1, each with example and states; keyboard and phone; German | PA7 |
-| **PA16** Files | pieces, helper, preview, export. Plugin and helper are there; the pages of the site are open | PA7 |
+| **PA16** Files | pieces, helper, preview, export. **Done** | PA7 |
 | **PA13** Launch | **security review by somebody who did not write it** (recommended before the public launch), privacy page with the table of specification 16, documentation, self-hosting package, recorded messages of 1.0 | all of P1 |
 | **PA14** SoulMCP | reads `<id>:panel` for its settings functions | PA3 |
 | **PA17** P2 | map, item grid, trees, comparing groups, daily check of the delivered site | PA13 |

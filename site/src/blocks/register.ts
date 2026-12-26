@@ -1,5 +1,6 @@
 import { type Block, type Field, isField } from '../protocol.ts';
 import { button, steps } from './button.ts';
+import { exportBlock, importBlock } from './files.ts';
 import { flags } from './flags.ts';
 import { type BlockKind, heavyShow, shows } from './kind.ts';
 import { columns, section, tabs } from './layout.ts';
@@ -22,6 +23,8 @@ export const blockKinds: ReadonlyMap<string, BlockKind> = new Map([
   ['map', map],
   ['button', button],
   ['steps', steps],
+  ['import', importBlock],
+  ['export', exportBlock],
   ['progress', shows((all) => all.ProgressView)],
   ['text', shows((all) => all.TextView)],
   ['notice', shows((all) => all.NoticeView)],

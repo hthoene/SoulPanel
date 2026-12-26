@@ -17,6 +17,8 @@
 @import '@slop2gether/theme/components/meter.css';
 @import '@slop2gether/theme/components/sparkline.css';
 @import '@slop2gether/theme/components/progress.css';
+@import '@slop2gether/theme/components/file-input.css';
+@import '@slop2gether/theme/components/upload-list.css';
 @import '@slop2gether/theme/components/form-steps.css';
 @import '@slop2gether/theme/components/line-chart.css';
 @import '@slop2gether/theme/components/bar-chart.css';

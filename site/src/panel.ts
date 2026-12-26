@@ -115,6 +115,9 @@ export type Entry = {
   readonly undo: () => void;
 };
 
+/** What a button has changed may be heard of only after its answer. */
+const ACTED_MS = 3000;
+
 export class Panel {
   readonly connection: Connection;
   #state: State;
@@ -513,6 +516,12 @@ export class Panel {
     return changes.length;
   }
 
+  /** Until when changes of a plugin are taken as what somebody has just pressed a button for. */
+  readonly #acted = new Map<string, number>();
+
+  /** Whether what changes there now most likely comes from a button pressed here. */
+  hasJustActed = ({ plugin }: Place): boolean => (this.#acted.get(plugin) ?? 0) > Date.now();
+
   /** Presses a button of a plugin. What it answers is shown there; long work is looked after here. */
   async press(
     place: Place,
@@ -520,6 +529,7 @@ export class Panel {
     pressed: Pressed,
     tell: (step: SaveStep) => void,
   ): Promise<Done | NoAnswer> {
+    this.#acted.set(place.plugin, Infinity);
     try {
       const done = await this.connection.press(place, button, pressed, tell);
       if (done.kind === 'work') await this.loadWork();
@@ -527,6 +537,8 @@ export class Panel {
     } catch (error) {
       if (error instanceof NoAnswer) return error;
       throw error;
+    } finally {
+      this.#acted.set(place.plugin, Date.now() + ACTED_MS);
     }
   }
 
@@ -627,6 +639,13 @@ export class Panel {
     const next = list.reduce((all, change) => this.#with(all, change), drafts);
     this.#set({ drafts: next, outcome: undefined });
     if (text !== undefined) this.toast(text, () => this.#set({ drafts }));
+  }
+
+  /** Changes that were made elsewhere, such as in a file, with one way back for all. */
+  putIn(changes: Drafts, text: string): void {
+    const { drafts } = this.#state;
+    this.#set({ drafts: new Map([...drafts, ...changes]), outcome: undefined });
+    this.toast(text, () => this.#set({ drafts }));
   }
 
   /** A table says what is in it, so that a single move can be undone from anywhere. */

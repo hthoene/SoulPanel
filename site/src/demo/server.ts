@@ -24,6 +24,7 @@ import {
   type Sketch,
   words as choices,
 } from './describe.ts';
+import { compared, DemoFiles, type Known, type Line, PIECE, sheetOf } from './files.ts';
 import { Host, type Kept as KeptSession } from './host.ts';
 import { newerPage, newerValues } from './newer.ts';
 import {
@@ -228,6 +229,20 @@ export class MadeUpServer {
     tell: (news) => this.host.tell({ news }),
   });
 
+  readonly #files = new DemoFiles({
+    lines: () =>
+      this.#stallRows().map(({ cells }) => ({
+        name: textOf(cells.name),
+        street: textOf(cells.street),
+        rent: Number(cells.rent ?? 0),
+      })),
+    put: (lines) => this.#takeStalls(lines),
+    agree: (id, question) => {
+      this.host.tell({ news: 'work', id, step: 'asked' });
+      return this.#agree([question]);
+    },
+  });
+
   private constructor(memory: Memory) {
     this.#memory = memory;
     const kept = memory.read();
@@ -260,6 +275,8 @@ export class MadeUpServer {
           'guests-1',
           'proposals-1',
           'undo-1',
+          'file-1',
+          'settings-1',
         ],
         answer: (question) => this.#reply(question),
         onCode: (code) => {
@@ -432,6 +449,14 @@ export class MadeUpServer {
         return this.#find(text(question, 'text') ?? '');
       case 'read':
         return { values: this.#read(question) };
+      case 'import':
+      case 'export': {
+        // Slowly enough to see it.
+        await wait(this.delay * 2);
+        return ask === 'import' ? this.#files.bring(question) : this.#files.take(question);
+      }
+      case 'settings':
+        return this.#sheet(question);
       case 'orders':
         return this.#worlds.orders();
       case 'cancel':
@@ -494,8 +519,6 @@ export class MadeUpServer {
   }
 
   #start(): Fields {
-    const settings = { id: 'settings', title: 'Settings' };
-    const isEmpty = this.on.has('empty');
     return {
       server: 'play.example.net',
       person: 'Alex',
@@ -506,66 +529,77 @@ export class MadeUpServer {
           ? ['proposals']
           : ['sessions', 'guests', 'proposals', 'log', 'undo'],
       keep: Uint8Array.from(this.#data.keep),
-      plugins: [
-        {
-          id: 'souledit',
-          title: 'SoulEdit',
-          version: '1.4.0',
-          help: 'Building with commands',
-          pages: [settings],
-        },
-        {
-          id: 'soulguard',
-          title: 'SoulGuard',
-          version: '1.1.2',
-          help: 'Protected regions',
-          pages: [{ id: 'regions', title: 'Regions', count: this.#regions().length }, settings],
-        },
-        {
-          id: WORLDS,
-          title: 'Worlds',
-          version: '2.1.0',
-          help: 'Many worlds on one server',
-          pages: [
-            { id: 'today', title: 'Today' },
-            { id: WORLDS, title: 'Worlds', count: this.#worlds.rows(WORLDS).length },
-            { id: 'groups', title: 'Groups', count: this.#worlds.rows('groups').length },
-          ],
-        },
-        {
-          id: 'shop',
-          title: 'Shop',
-          version: '3.0.1',
-          help: 'Buying and selling items',
-          pages: [
-            { id: 'items', title: 'Items', count: isEmpty ? 0 : this.#data.items.length },
-            { id: 'stalls', title: 'Stalls', count: this.#stalls().length },
-            settings,
-          ],
-        },
-        ...(this.on.has('newer')
-          ? [
-              {
-                id: 'timekeeper',
-                title: 'Timekeeper',
-                version: '9.0.0',
-                help: 'A plugin from the future',
-                pages: [{ id: 'hours', title: 'Opening hours' }],
-              },
-            ]
-          : []),
-        ...(this.on.has('many')
-          ? crowd.map(({ id, title }, index) => ({
-              id,
-              title,
-              version: '1.0',
-              help: 'Made up, to fill the server',
-              pages: index ? crowdPages : [{ id: 'entries', title: 'Entries', count: 10_000 }],
-            }))
-          : []),
-      ],
+      plugins: this.#plugins().map((plugin) =>
+        SETTINGS.has(textOf(plugin.id))
+          ? { ...plugin, settings: this.on.has('look') ? ['export'] : ['export', 'import'] }
+          : plugin,
+      ),
       waiting: this.#waiting(),
+      files: { most: 32 << 20, piece: PIECE },
     };
+  }
+
+  #plugins(): readonly Fields[] {
+    const settings = { id: 'settings', title: 'Settings' };
+    const isEmpty = this.on.has('empty');
+    return [
+      {
+        id: 'souledit',
+        title: 'SoulEdit',
+        version: '1.4.0',
+        help: 'Building with commands',
+        pages: [settings],
+      },
+      {
+        id: 'soulguard',
+        title: 'SoulGuard',
+        version: '1.1.2',
+        help: 'Protected regions',
+        pages: [{ id: 'regions', title: 'Regions', count: this.#regions().length }, settings],
+      },
+      {
+        id: WORLDS,
+        title: 'Worlds',
+        version: '2.1.0',
+        help: 'Many worlds on one server',
+        pages: [
+          { id: 'today', title: 'Today' },
+          { id: WORLDS, title: 'Worlds', count: this.#worlds.rows(WORLDS).length },
+          { id: 'groups', title: 'Groups', count: this.#worlds.rows('groups').length },
+        ],
+      },
+      {
+        id: 'shop',
+        title: 'Shop',
+        version: '3.0.1',
+        help: 'Buying and selling items',
+        pages: [
+          { id: 'items', title: 'Items', count: isEmpty ? 0 : this.#data.items.length },
+          { id: 'stalls', title: 'Stalls', count: this.#stalls().length },
+          settings,
+        ],
+      },
+      ...(this.on.has('newer')
+        ? [
+            {
+              id: 'timekeeper',
+              title: 'Timekeeper',
+              version: '9.0.0',
+              help: 'A plugin from the future',
+              pages: [{ id: 'hours', title: 'Opening hours' }],
+            },
+          ]
+        : []),
+      ...(this.on.has('many')
+        ? crowd.map(({ id, title }, index) => ({
+            id,
+            title,
+            version: '1.0',
+            help: 'Made up, to fill the server',
+            pages: index ? crowdPages : [{ id: 'entries', title: 'Entries', count: 10_000 }],
+          }))
+        : []),
+    ];
   }
 
   #waiting(): readonly Fields[] {
@@ -868,7 +902,11 @@ export class MadeUpServer {
   async #press(id: string, question: Fields): Promise<Fields> {
     if (this.on.has('look')) return refuse('no-right', 'You may not do this.');
     await wait(this.delay ? 250 : 0);
-    return this.#worlds.press(id, readPlace(question), text(question, 'button') ?? '', question);
+    const answer = await this.#files.press(id, question);
+    return (
+      answer ??
+      this.#worlds.press(id, readPlace(question), text(question, 'button') ?? '', question)
+    );
   }
 
   /** What the page of an object, or a page without rows, begins with. */
@@ -881,6 +919,52 @@ export class MadeUpServer {
       ([path, value]): [string, Fields] => [path, { value, version: versionOf(value) }],
     );
     return Object.fromEntries([...above, ...shown, ...Object.entries(this.#values(place))]);
+  }
+
+  // ---- Files
+
+  #takeStalls(lines: readonly Line[]): void {
+    const made = this.#data.made.stalls ?? [];
+    for (const { name, street, rent } of lines) {
+      const known = this.#stalls().find((one) => one.name === name);
+      const id = known?.id ?? slug(name);
+      if (!known) made.push({ id, name });
+      const start: Fields = known ? {} : { place: 10_000, area: null };
+      for (const [path, value] of Object.entries({ ...start, street, rent })) {
+        this.#write({ ...STALLS, object: id }, path, { value });
+      }
+    }
+    this.#data.made.stalls = made;
+    this.#keep();
+    this.host.tell({ news: 'rows', ...STALLS, paths: [], rows: [], order: true });
+    this.host.tell({ news: 'pages' });
+  }
+
+  #sheet(question: Fields): Fields {
+    const plugin = text(question, 'plugin') ?? '';
+    const page = SETTINGS.get(plugin);
+    if (!page) return refuse('not-found');
+    const place = { plugin, page: 'settings' };
+    const proposes: Fields = this.on.has('propose') ? { proposes: true } : {};
+    const all = fieldsOf(page).map((sketch): Known => {
+      const value = this.#data.values[keyOf(place)]?.[sketch.path]?.value ?? null;
+      const { path, title, kind } = sketch;
+      const about = { ...field(sketch), ...proposes };
+      const isSecret = kind === 'secret';
+      return { path, title, field: about, value, version: versionOf(value), isSecret };
+    });
+    const sheet = text(question, 'text');
+    return sheet === undefined
+      ? sheetOf(plugin, all)
+      : compared(plugin, this.#where(place), all, sheet);
+  }
+
+  #agree(lines: readonly string[]): Promise<boolean> {
+    return new Promise((done) => {
+      this.#answer = done;
+      this.asked = lines;
+      this.#touch();
+    });
   }
 
   // ---- Saving
@@ -939,11 +1023,9 @@ export class MadeUpServer {
     });
     if (power.length) {
       step('asked');
-      const yes = await new Promise<boolean>((done) => {
-        this.#answer = done;
-        this.asked = power.map((one) => this.#question(one.place, one.path, one.wanted));
-        this.#touch();
-      });
+      const yes = await this.#agree(
+        power.map((one) => this.#question(one.place, one.path, one.wanted)),
+      );
       if (!yes) {
         const why = 'You refused it in the game.';
         const reasons = power.map(({ index, path }) => ({ change: index, path, text: why }));
