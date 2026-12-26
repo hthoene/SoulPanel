@@ -414,9 +414,17 @@ sequenceDiagram
     P-->>B: SoulGuard: saved, log
 ```
 
+A proposal, a yes to one, and taking something back go the same way: `propose` stops before the log and writes a file instead; the others are a save whose changes were made from what was kept. So there is one place where a plugin is asked to change something, and one where rights are checked for it.
+
+**Who is asked** is found by trying: for each player in the game the change is checked with their rights, as if it were theirs. After their yes it is checked with them once more, and with whoever wants it.
+
 A question that was not answered with yes is kept in the log as well: perhaps somebody else wanted the change.
 
 Open saves stand in `open.jsonl` before anything else is written, and until their end is known. At the start, when a plugin comes back, and every `sessions.look-seconds` while a page is open, SoulPanel asks the plugin for the `order`, or compares through `read` if it does not know it any more, and closes them in the log. "Saved" is written only for what the plugin says is on its disk.
+
+**Undo.** For each part that was saved, `undo.jsonl` gets what it was and what it is, from the values read just before, if their version is the one the change has named, and from what the plugin says it has made. It keeps no versions of values: what counts is whether the present value is the one that was set. Only the version of a new object is kept, since taking it back removes all of it. Nothing is kept if a secret was set, or if a value is unknown.
+
+**Log.** A line has its `places` with the paths of the values, and which of them tell something about people. By that it is decided anew for each reader whether they see the line, and whether its values. A line's id is its day and its place in that file, so the next page is found without an index.
 
 ### 7.3 Rights
 

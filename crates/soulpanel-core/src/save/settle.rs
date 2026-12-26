@@ -1,6 +1,6 @@
 //! What became of a save nobody has the answer of: it is looked up, never sent again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
@@ -18,7 +18,7 @@ use super::judge::Seen;
 use super::{Part, result};
 use crate::Shared;
 use crate::data::{fields, json as as_json, text};
-use crate::desk::READING;
+use crate::desk::{Guest, Owner, READING};
 use crate::disk::{Care, Open};
 use crate::server::Ask;
 
@@ -110,8 +110,8 @@ pub fn wanted(part: &Part, seen: &Seen) -> Value {
     part.changes.iter().map(one).collect()
 }
 
-/// The same in one line, by the names of the values.
-pub fn in_words(wanted: &Value) -> String {
+/// The same in one line, by the names of the values, with what they are or without.
+pub fn in_words(wanted: &Value, has_values: bool) -> String {
     let one = |change: &Value| {
         let mut place = change["page"].as_str().unwrap_or_default().to_owned();
         if let Some(object) = change["object"].as_str() {
@@ -121,9 +121,13 @@ pub fn in_words(wanted: &Value) -> String {
         let parts = parts.filter(|(kind, _)| !["page", "object"].contains(&kind.as_str()));
         let parts = parts.map(|(kind, what)| match (kind.as_str(), what) {
             ("set" | "make", Value::Object(values)) => {
-                let values = values
-                    .iter()
-                    .map(|(path, value)| format!("{path} = {value}"));
+                let values = values.iter().map(|(path, value)| {
+                    if has_values {
+                        format!("{path} = {value}")
+                    } else {
+                        path.clone()
+                    }
+                });
                 let values = values.collect::<Vec<_>>().join(", ");
                 if kind == "make" {
                     format!("new, {values}")
@@ -132,6 +136,10 @@ pub fn in_words(wanted: &Value) -> String {
                 }
             }
             ("remove", _) => "removed".to_owned(),
+            (_, Value::Object(lists)) if !has_values => {
+                let paths: Vec<_> = lists.keys().map(String::as_str).collect();
+                format!("{kind} {}", paths.join(", "))
+            }
             _ => format!("{kind} {what}"),
         });
         format!("{place}: {}", parts.collect::<Vec<_>>().join(", "))
@@ -283,9 +291,10 @@ impl Shared {
         for open in opens {
             let offers = offers.iter().find(|offers| offers.plugin == open.plugin);
             if let Some(offers) = offers {
-                let who = open
-                    .who
-                    .map(|who| Person::player(Uuid::from_u128(who), &open.person));
+                let who = open.who.map(|who| {
+                    let name = open.by.as_ref().unwrap_or(&open.person);
+                    Person::player(Uuid::from_u128(who), name)
+                });
                 let asked = Asked::by(who.unwrap_or_else(|| Person::new(Asks::Console)));
                 let until = Instant::now() + READING;
                 // The plugin itself knows it best. After a crash it may have forgotten the number;
@@ -369,15 +378,24 @@ impl Shared {
         if before.is_some_and(|(before, _)| before == word) {
             return;
         }
-        let pages = open.wanted.as_array().into_iter().flatten();
-        let pages: BTreeSet<_> = pages.filter_map(|change| change["page"].as_str()).collect();
-        let line = json!({
-            "what": "looked-up", "id": open.id, "order": open.order, "person": open.person,
-            "plugin": open.plugin, "pages": pages, "result": word,
-            "text": format!("{}: {says}", open.plugin), "detail": in_words(&open.wanted),
-        });
-        let settings = self.settings.get();
-        let written = self.disk.journal.write(line, crate::now(), &settings.log);
+        let owner = Owner {
+            who: open.who.map_or(Sender::Console, Sender::Player),
+            name: open.by.as_ref().unwrap_or(&open.person).clone(),
+            guest: open.by.as_ref().map(|_| Guest {
+                name: open.person.clone(),
+                role: String::new(),
+            }),
+        };
+        let mut line = crate::record::line("looked-up", &owner);
+        line["id"] = open.id.clone().into();
+        line["order"] = open.order.clone().into();
+        line["plugin"] = open.plugin.clone().into();
+        line["places"] = open.places.clone();
+        line["result"] = word.into();
+        line["text"] = format!("{}: {says}", open.plugin).into();
+        let has_values = self.settings.get().log.values;
+        line["detail"] = in_words(&open.wanted, has_values).into();
+        let written = self.note(line);
         let closed = written.and_then(|()| {
             if matches!(found, Found::NotSaved | Found::Works) {
                 Ok(())

@@ -4,6 +4,8 @@
 mod journal;
 mod kept;
 mod open;
+mod proposals;
+mod undo;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
@@ -17,6 +19,8 @@ use crate::roles;
 pub use journal::Journal;
 pub use kept::Sessions;
 pub use open::{Care, Open, Opens};
+pub use proposals::{Item, NotKept, Proposal, Proposals};
+pub use undo::Undos;
 
 /// It is there while nobody may open anything.
 const STOPPED: &str = "stopped";
@@ -31,6 +35,10 @@ pub struct Disk {
     pub opens: Opens,
     /// Sessions that go on after a restart: `sessions.json`.
     pub sessions: Sessions,
+    /// Changes that wait for somebody else: `proposals/<number>.json`.
+    pub proposals: Proposals,
+    /// How changes are taken back: `undo.jsonl`.
+    pub undos: Undos,
     secret: Mutex<Option<[u8; 32]>>,
 }
 
@@ -42,6 +50,8 @@ impl Disk {
             journal: Journal::new(folder.join("log")),
             opens: Opens::new(folder.join("open.jsonl")),
             sessions: Sessions::new(folder.join("sessions.json")),
+            proposals: Proposals::new(folder.join("proposals")),
+            undos: Undos::new(folder.join("undo.jsonl")),
             secret: Mutex::default(),
         }
     }

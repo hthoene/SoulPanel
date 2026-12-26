@@ -15,15 +15,15 @@ pub enum Said {
     No,
     /// Nobody has answered in time.
     Nothing,
-    /// The session is over.
+    /// The session is over, or nobody who was asked is in the game any more.
     Over,
 }
 
 #[derive(Debug)]
 struct Question {
-    whom: Sender,
+    whom: Vec<Sender>,
     session: u32,
-    said: Option<Said>,
+    said: Option<(Said, Option<Sender>)>,
 }
 
 /// The questions that wait.
@@ -38,8 +38,15 @@ impl Questions {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Asks somebody and waits for what they say. `show` gets the number they have to name.
-    pub fn ask(&self, whom: Sender, session: u32, until: Instant, show: impl FnOnce(u32)) -> Said {
+    /// Asks these and waits for the first who says something: what, and who it was. `show` gets the
+    /// number they have to name.
+    pub fn ask(
+        &self,
+        whom: Vec<Sender>,
+        session: u32,
+        until: Instant,
+        show: impl FnOnce(u32),
+    ) -> (Said, Option<Sender>) {
         let number = {
             let mut open = self.open();
             open.0 += 1;
@@ -62,8 +69,8 @@ impl Questions {
             let said = open
                 .1
                 .get(&number)
-                .map_or(Some(Said::Over), |question| question.said);
-            let said = said.or(left.is_zero().then_some(Said::Nothing));
+                .map_or(Some((Said::Over, None)), |question| question.said);
+            let said = said.or(left.is_zero().then_some((Said::Nothing, None)));
             if let Some(said) = said {
                 open.1.remove(&number);
                 return said;
@@ -77,7 +84,8 @@ impl Questions {
     pub fn of(&self, whom: Sender) -> Vec<u32> {
         let open = self.open();
         let own = open.1.iter();
-        let own = own.filter(|(_, question)| question.whom == whom && question.said.is_none());
+        let is_asked = |question: &Question| question.whom.contains(&whom);
+        let own = own.filter(|(_, question)| is_asked(question) && question.said.is_none());
         own.map(|(number, _)| *number).collect()
     }
 
@@ -85,12 +93,25 @@ impl Questions {
     pub fn say(&self, whom: Sender, number: u32, said: Said) -> bool {
         let mut open = self.open();
         let question = open.1.get_mut(&number);
-        let question = question.filter(|asked| asked.whom == whom && asked.said.is_none());
+        let question = question.filter(|asked| asked.whom.contains(&whom) && asked.said.is_none());
         let is_asked = question
-            .map(|question| question.said = Some(said))
+            .map(|question| question.said = Some((said, Some(whom))))
             .is_some();
         self.answered.notify_all();
         is_asked
+    }
+
+    /// Somebody has left the game, and with that the chat the questions stood in. One nobody else was
+    /// asked is over.
+    pub fn left(&self, who: Sender) {
+        let mut open = self.open();
+        for question in open.1.values_mut() {
+            question.whom.retain(|whom| *whom != who);
+            if question.whom.is_empty() {
+                question.said.get_or_insert((Said::Over, None));
+            }
+        }
+        self.answered.notify_all();
     }
 
     /// Ends what a session has asked.
@@ -100,7 +121,7 @@ impl Questions {
             .1
             .values_mut()
             .filter(|question| question.session == session);
-        own.for_each(|question| question.said = Some(Said::Over));
+        own.for_each(|question| question.said = Some((Said::Over, None)));
         self.answered.notify_all();
     }
 }
@@ -116,7 +137,7 @@ mod tests {
         let questions = Questions::default();
         let (mia, tom) = (Sender::Player(1), Sender::Player(2));
         let later = Instant::now() + Duration::from_secs(60);
-        let said = questions.ask(mia, 1, later, |number| {
+        let said = questions.ask(vec![mia], 1, later, |number| {
             assert_eq!(
                 (questions.of(mia), questions.of(tom)),
                 (vec![number], vec![])
@@ -126,12 +147,28 @@ mod tests {
             assert!(questions.say(mia, number, Said::Yes));
             assert!(!questions.say(mia, number, Said::No));
         });
-        assert_eq!(said, Said::Yes);
+        assert_eq!(said, (Said::Yes, Some(mia)));
         assert_eq!(questions.of(mia), Vec::<u32>::new());
+        let over = (Said::Over, None);
         assert_eq!(
-            questions.ask(mia, 1, later, |_| questions.end(1)),
-            Said::Over
+            questions.ask(vec![mia], 1, later, |_| questions.end(1)),
+            over
         );
-        assert_eq!(questions.ask(mia, 1, Instant::now(), |_| {}), Said::Nothing);
+        assert_eq!(
+            questions.ask(vec![mia], 1, Instant::now(), |_| {}),
+            (Said::Nothing, None)
+        );
+        // Of several the first one counts, and the last one who leaves ends it.
+        let said = questions.ask(vec![mia, tom], 1, later, |number| {
+            questions.left(mia);
+            assert!(!questions.say(mia, number, Said::Yes));
+            assert!(questions.say(tom, number, Said::No));
+        });
+        assert_eq!(said, (Said::No, Some(tom)));
+        let both = questions.ask(vec![mia, tom], 1, later, |_| {
+            questions.left(tom);
+            questions.left(mia);
+        });
+        assert_eq!(both, over);
     }
 }

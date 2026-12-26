@@ -17,7 +17,7 @@ A **place** is `plugin`, `page` and, for one object of a page, `object?`. It sta
 | `ask` | With | Answer |
 |---|---|---|
 | `start` | | section 2 |
-| `log` | `count` | `log: [{id, at, text, detail?}]`, newest first |
+| `log` | `count` | `log: [{id, at, text, detail?}]`, newest first. More of it with `log-2` (section 8) |
 | `page` | place, `have?`: hash of a description the browser has kept | section 3. From then on the browser is told about changes there |
 | `leave` | place | none: nobody looks at that page any more |
 | `list` | place, `block`, `from`, `count`, `search?`, `where?: {path: value}`, `sort?: [{path, down?}]`: by the first one, what is equal there by the next one | rows (section 4) |
@@ -139,6 +139,8 @@ The browser makes up the `id` and sends a save **once**. After a lost connection
 | `move` | `{from, group, behind}`: from this group into that one, behind that object, or to the top with null. Beside `make` it says where the new one goes: without `from`, and without `behind` to the end |
 | `remove` | the version of the whole object that was shown |
 
+`propose`, `decide` and `undo` (section 8) have an `id` like a save and are asked for with `saved` in the same way.
+
 **While it runs** the news `work {id, step, plugin?}` says `checking`, `asked` (a question waits in the game), `saving` or `in-force`.
 
 **The answer:** `plugins: [{plugin, result, text?, at?: [{change, path?, text?, now?}]}]`.
@@ -185,6 +187,23 @@ The plugin names an ability in `open` once it has everything of it. `may` in the
 | `end-session` | `session`: its id | an empty map. One's own ends with the reason `here`, others with `game` |
 | `guests` | | `guests: [{id, name, by, role, until, state}]`. `state`: `open` (the link waits for them), `here`, `away` (not connected), `closed` (they need a new link) |
 
+**`log-2`: there.** `log {count, before?, search?, where?: {plugin?, person?, kind?, from?, to?}}` answers `log: [{id, at, kind, person, by?, browser?, text, detail?, why?, result?, undo?, number?}]`, newest first, and `more?`: a place that goes back as `before` for what is older. A page can come with fewer lines than wanted, or none, and `more` all the same: the server looks through a part of the files at a time. `kind` is `change`, `refusal`, `question`, `proposal`, `session`, `guest` or `other`. Everybody reads their own lines, with `soulpanel.log` those of all, and nobody any about a place they may not see. `detail` is missing where they may not see one of the values. `person` also finds the guests of that one; `from` is within, `to` is not. `undo` is `yes` or `done`, with the `number` for `undo`, and is there only for whoever may take changes back.
+
+**`undo-1`: there.** `undo {id, numbers: [number]}` answers like `save`, with the same news while it runs, and `saved` asks for its end. It is a new change with the old values: a value that is another one by now is a `conflict`. `refused: "not-found"`: nothing is kept under the number any more, or it was taken back already; `text` says which. A change that has set a secret has no number.
+
+**`proposals-1`: there.** The site names it in its greeting, too.
+
+| `ask` | With | Answer |
+|---|---|---|
+| `propose` | `id`, `changes` as in `save`, `why?` | `proposal`: its number. Or `plugins` like `save`, if something of it is refused: then nothing is kept |
+| `proposals` | | `proposals: [{id, person, by?, at, until, why?, own?, count, places: [{plugin, page, object?, title}]}]`: one's own, and those one may decide about |
+| `proposal` | `proposal`: its number | the same with `changes`, below |
+| `decide` | `id`, `proposal`, `yes: [{index, version?}]`, `no: [index]`, `why?` | like `save`, with `plugins` empty if there is only a no. Taking one's own back is a no to all of it |
+
+A change of a proposal is `{index, plugin, page, object?, where, title, verb, path?, was?, value?, now?, version?, shape?, mark, state, can?, missing?}`. `index` stays the same as long as there is the proposal; what is decided is not in the list any more. `where` and `title` are for people. `verb` is `set`, `unset`, `add`, `take`, `make` or `remove`; of `make` the `value` is a map, and `titles` names its values. `was` is what it was then, `now` what it is, with its `version`, which goes back with the yes: so nobody agrees to something else than they have seen. `state` is `same`, `changed` (since it was proposed), `gone` (the object or the value) or `done` (it is so already). `can` says that this person may agree, else `missing` says why not.
+
+`save` can answer `proposal` as well, to a site that names `proposals-1`: if somebody else has to agree in the game (`confirm.power = "other"`) and nobody who may is there, the change waits as a proposal.
+
 **A field a proposal would be made of** has `proposes: true` in the description. It comes only to a site that names `proposals-1` in its greeting; for any other it is closed and has `missing`. `save` refuses a change of such a field.
 
-**News without content:** `sessions` and `guests` say that the list is different. Whoever shows it asks again.
+**News without content:** `sessions`, `guests` and `proposals` say that the list is different. Whoever shows it asks again.

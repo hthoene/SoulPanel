@@ -296,9 +296,12 @@ impl Shop {
             let make = make
                 .iter()
                 .map(|(path, value)| (path.clone(), (value.clone(), count)));
-            if self.places.insert(place, make.collect()).is_some() {
+            if self.places.contains_key(&place) {
                 return Err(Refused::new(Reason::Exists, "the name is taken"));
             }
+            self.places.insert(place, make.collect());
+            let mut done = done;
+            done.version = Some(version(count));
             return Ok(done);
         }
         let held = self
@@ -327,6 +330,16 @@ impl Shop {
             .iter()
             .flatten()
             .map(|(path, seen)| (path, None, seen));
+        for (path, all) in change.add.iter().flatten() {
+            if let Some((Data::List(now), _)) = held.get_mut(path) {
+                now.extend(all.clone());
+            }
+        }
+        for (path, all) in change.take.iter().flatten() {
+            if let Some((Data::List(now), _)) = held.get_mut(path) {
+                now.retain(|one| !all.contains(one));
+            }
+        }
         for (path, value, seen) in set.chain(unset) {
             let now = held.get(path).cloned();
             let is = now
@@ -372,6 +385,7 @@ pub struct Town {
     pub denied_then: Mutex<Option<String>>,
     pub told: Mutex<Vec<Message>>,
     pub warned: Mutex<Vec<String>>,
+    pub noted: Mutex<Vec<String>>,
 }
 
 impl fmt::Debug for Town {
@@ -476,6 +490,10 @@ impl Server for Town {
 
     fn tell(&self, _: Sender, lines: Vec<Message>) {
         self.told.lock().unwrap().extend(lines);
+    }
+
+    fn note(&self, line: &str) {
+        self.noted.lock().unwrap().push(line.to_owned());
     }
 
     fn warn(&self, line: &str) {

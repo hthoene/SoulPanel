@@ -19,8 +19,9 @@ use crate::rights::{For, Grant, INVITE, Of, Reach, Rights, Verb, page_name};
 use crate::server::{Ask, Offers};
 use crate::settings::{Marks, fits};
 
-/// The rights beside those for pages.
+/// The right to read what others have changed.
 pub const LOG: &str = "soulpanel.log";
+/// The right to take changes back.
 pub const UNDO: &str = "soulpanel.undo";
 pub const OTHERS: &str = "soulpanel.sessions.others";
 
@@ -539,14 +540,34 @@ impl Desk {
 
     /// Whether this person may see a value now.
     fn sees_value(&self, place: &Place, path: &str) -> bool {
-        let node = Verb::See.node(&place.plugin, &place.page, Some(path));
+        self.sees_part(place, Some(path), false)
+    }
+
+    /// Whether they may see a place, or a value of it, also one that tells something about people.
+    pub(crate) fn sees_part(&self, place: &Place, path: Option<&str>, is_private: bool) -> bool {
+        let verbs = if is_private {
+            &[Verb::See, Verb::Private][..]
+        } else {
+            &[Verb::See]
+        };
+        let has = |verb: &Verb| self.grants(*verb, place, path, For::Showing) == Ok(Grant::Yes);
+        verbs.iter().all(has)
+    }
+
+    /// How far a right goes for a place, or a value of it.
+    pub(crate) fn grants(
+        &self,
+        verb: Verb,
+        place: &Place,
+        path: Option<&str>,
+        is_for: For,
+    ) -> Answer<Grant> {
+        self.within(place)?;
+        let node = verb.node(&place.plugin, &place.page, path);
         let name = page_name(&place.plugin, &place.page);
         let of = place.object.as_deref().map_or(Of::Nothing, Of::Object);
         let nodes = [node.clone()].into();
-        let grant = self.rights(&nodes, For::Showing, |rights| {
-            rights.grants(&node, &name, of)
-        });
-        self.within(place).is_ok() && grant == Ok(Grant::Yes)
+        self.rights(&nodes, is_for, |rights| rights.grants(&node, &name, of))
     }
 
     /// Refuses a place somebody may not see, before anybody is asked about it: so the answer is the

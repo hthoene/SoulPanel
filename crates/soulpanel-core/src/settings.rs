@@ -100,9 +100,29 @@ settings! {
     }
 }
 
+/// Who has to agree to what gives power.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// Whoever wants it.
+    Itself,
+    /// Somebody else who may do the same.
+    Other,
+    /// The console.
+    Console,
+}
+
 settings! {
     /// The question in the game before something is changed that gives power over the server.
     pub struct Confirm {
+        /// Who is asked: "self" for whoever wants the change, "other" for somebody else in the game who
+        /// may do the same, "console" for the console alone. For a guest "self" is whoever has
+        /// invited them, or somebody with the rights to approve and to do it. With "other", and nobody
+        /// there, the change waits as a proposal. The console itself is always asked itself.
+        power: Who = Who::Itself => Choice(&[
+            ("self", Who::Itself),
+            ("other", Who::Other),
+            ("console", Who::Console),
+        ]); mark(locked),
         /// Minutes until a question without an answer means no.
         valid_minutes: u32 = 5 => Whole(1, 60); mark(locked),
     }
@@ -143,6 +163,31 @@ settings! {
         days: u32 = 90 => Whole(1, 3650); mark(locked),
         /// Megabytes all of it takes at most. The oldest day goes first.
         size_mb: u64 = 50 => Whole(1, 100_000); mark(locked),
+        /// Whether it has the old and new values, or only the names of what was changed.
+        values: bool = true => Switch; mark(locked),
+        /// Whether each line is written on the console as well.
+        also_console: bool = false => Switch; mark(locked),
+    }
+}
+
+settings! {
+    /// Changes of people who may only propose them, or which nobody could agree to in time. They are
+    /// in proposals/ until somebody decides.
+    pub struct Proposals {
+        /// Proposals at the same time, 20 of one person at most.
+        most: u32 = 100 => Whole(1, 1000); mark(careful),
+        /// Days one is kept.
+        keep_days: u32 = 30 => Whole(1, 365); mark(careful),
+        /// Whether somebody who may do both can agree to what they have proposed themselves.
+        own: bool = false => Switch; mark(locked),
+    }
+}
+
+settings! {
+    /// Taking changes back with /soulpanel undo, or in the browser. The old values are in undo.jsonl.
+    pub struct Undo {
+        /// Days a change can be taken back. 0: never, and nothing is kept for it.
+        keep_days: u32 = 14 => Whole(0, 365); mark(locked),
     }
 }
 
@@ -170,7 +215,9 @@ settings! {
         marks: Marks,
         plugins: Plugins,
         limits: Limits,
+        proposals: Proposals,
         log: Log,
+        undo: Undo,
         messages: Messages,
         colors: Colors,
     }

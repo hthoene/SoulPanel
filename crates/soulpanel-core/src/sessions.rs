@@ -200,10 +200,12 @@ impl Sessions {
         self.all().iter_mut().for_each(|open| open.end(over));
     }
 
-    /// Tells everybody who is no guest that a list is different. What is in it they ask for.
+    /// Tells everybody that a list is different. What is in it they ask for. Guests may only have
+    /// proposals.
     pub fn tell(&self, news: &str) {
         for open in self.all().iter() {
-            if open.listed.owner.guest.is_none() && open.listed.browser.is_some() {
+            let may = open.listed.owner.guest.is_none() || news == "proposals";
+            if may && open.listed.browser.is_some() {
                 (open.way)(data!({ "news": news }));
             }
         }

@@ -45,6 +45,11 @@ pub fn fields(all: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
     Data::Fields(all.map(|(name, value)| (name.to_owned(), value)).collect())
 }
 
+/// A number that is never negative.
+pub fn field(number: u64) -> Data {
+    Data::Int(i64::try_from(number).unwrap_or(i64::MAX))
+}
+
 /// An answer or a refusal as it goes to the browser.
 pub fn sent(answer: Answer) -> Data {
     answer.unwrap_or_else(panel::refused)
@@ -151,7 +156,7 @@ fn whole(value: Option<&Data>) -> String {
     }
 }
 
-fn short(text: &str, most: usize) -> String {
+pub fn short(text: &str, most: usize) -> String {
     match text.char_indices().nth(most) {
         Some((end, _)) => format!("{}… ({} letters)", &text[..end], text.chars().count()),
         None => text.to_owned(),
@@ -234,6 +239,40 @@ pub fn json(value: &Data) -> serde_json::Value {
         Data::Fields(all) => Value::Object(
             all.iter()
                 .map(|(name, one)| (name.clone(), json(one)))
+                .collect(),
+        ),
+    }
+}
+
+/// A value that can be read back exactly. `None`: this one cannot.
+pub fn exact(value: &Data) -> Option<serde_json::Value> {
+    fn is_exact(value: &Data) -> bool {
+        match value {
+            Data::Bytes(_) => false,
+            Data::Float(number) => number.is_finite(),
+            Data::List(all) => all.iter().all(is_exact),
+            Data::Fields(all) => all.values().all(is_exact),
+            _ => true,
+        }
+    }
+    is_exact(value).then(|| json(value))
+}
+
+/// The value [`exact`] was given.
+pub fn from_json(value: &serde_json::Value) -> Data {
+    use serde_json::Value;
+    match value {
+        Value::Null => Data::Null,
+        Value::Bool(is) => Data::Bool(*is),
+        Value::Number(number) => number.as_i64().map_or_else(
+            || Data::Float(number.as_f64().unwrap_or_default()),
+            Data::Int,
+        ),
+        Value::String(text) => Data::Text(text.clone()),
+        Value::Array(all) => Data::List(all.iter().map(from_json).collect()),
+        Value::Object(all) => Data::Fields(
+            all.iter()
+                .map(|(name, one)| (name.clone(), from_json(one)))
                 .collect(),
         ),
     }

@@ -2,29 +2,32 @@
 //! is asked of all plugins before one of them changes anything; from then on each has its own result.
 //! A plugin is never sent the same twice: where nobody knows what has happened, it is looked up.
 
+mod agree;
 mod apply;
 mod judge;
+mod proposals;
 mod settle;
+mod undo;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
-use soulkit::command::Sender;
-use soulkit::message::{Click, Message, Tone};
 use soulkit_api::panel::{At, Change};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 use soulkit_api::{Reason, Refused, Unknown, Value as _, Version};
 
-use crate::ask::Said;
-use crate::data::{Answer, Place, fields, list, plain, random_name, sent, text};
+use crate::data::{Answer, Place, fields, list, plain, random_name, sent, short, text};
 use crate::desk::Desk;
-use crate::disk::{Care, Open};
+use crate::disk::{Care, Open, Proposal};
+use crate::record;
 
-use judge::Manner;
+use agree::No;
+pub use judge::Seen;
+use judge::{Manner, touched};
+pub use proposals::Head;
 pub use settle::Settled;
 
 /// How long all plugins have to say whether it would work.
@@ -40,6 +43,9 @@ const MOST_KEPT: usize = 64;
 /// Changes a question in the game names. All of them are shown there, so that nothing hides behind
 /// others.
 const MOST_ASKED: usize = 20;
+
+/// Letters of what was refused, in the log.
+const MOST_DETAIL: usize = 500;
 
 /// Takes the answer to a question of the browser.
 pub type Reply = Box<dyn FnOnce(Data) + Send>;
@@ -113,9 +119,42 @@ impl Saves {
     }
 }
 
+/// A save at work.
+#[derive(Clone, Copy, Debug)]
+struct Job<'a> {
+    /// The number its browser has given it.
+    id: &'a str,
+    cause: Cause<'a>,
+}
+
+/// Why something is changed.
+#[derive(Clone, Copy, Debug)]
+enum Cause<'a> {
+    /// Somebody has typed it.
+    Typed,
+    /// They take these back.
+    Undo(&'a [u64]),
+    /// They agree to what is proposed there.
+    Proposal(&'a Proposal),
+}
+
+impl Cause<'_> {
+    /// The same for the log, after what has happened.
+    fn text(self) -> String {
+        match self {
+            Self::Typed => String::new(),
+            Self::Undo(numbers) => {
+                let numbers: Vec<_> = numbers.iter().map(u64::to_string).collect();
+                format!(", takes back {}", numbers.join(", "))
+            }
+            Self::Proposal(one) => format!(", proposal {} of {}", one.number, one.person),
+        }
+    }
+}
+
 /// What a save wants of one plugin.
 #[derive(Debug)]
-struct Part {
+pub struct Part {
     plugin: String,
     /// With the number each change has for the browser.
     changes: Vec<(usize, Change)>,
@@ -130,12 +169,18 @@ impl Part {
         }
     }
 
-    /// Which pages it touches.
-    fn pages(&self) -> BTreeSet<&str> {
-        self.changes
-            .iter()
-            .map(|(_, change)| &*change.page)
-            .collect()
+    /// What it is about, as the log has it.
+    fn places(&self, seen: &Seen) -> serde_json::Value {
+        let one = |(_, change): &'_ (usize, Change)| {
+            let paths: BTreeSet<_> = touched(change).map(|(path, _)| path.clone()).collect();
+            (change.page.clone(), change.object.clone(), paths)
+        };
+        let all: Vec<_> = self.changes.iter().map(one).collect();
+        let all = all.iter().map(|(page, object, paths)| {
+            let paths = paths.iter().map(String::as_str).collect();
+            (&**page, object.as_deref(), paths)
+        });
+        record::places(seen, all)
     }
 
     fn all(&self) -> Vec<Change> {
@@ -216,11 +261,11 @@ fn parts(changes: &[Data]) -> Answer<Vec<Part>> {
         let text = format!("A save has 1 to {MOST_CHANGES} changes. Save them in several steps.");
         return Err(Refused::new(Reason::Limit, text));
     }
-    let mut parts = Vec::<Part>::new();
-    for (number, change) in changes.iter().enumerate() {
+    let read = |change: &Data| {
         let plugin = Place::read(change)?.plugin;
-        let Data::Fields(mut all) = change.clone() else {
-            continue;
+        let mut all = match change.clone() {
+            Data::Fields(all) => all,
+            _ => BTreeMap::new(),
         };
         all.remove("plugin");
         let change = Change::read(&Data::Fields(all), Unknown::Refused);
@@ -229,6 +274,17 @@ fn parts(changes: &[Data]) -> Answer<Vec<Part>> {
             let text = format!("SoulPanel on this server cannot do this change: {wrong}.");
             Refused::new(Reason::NotUnderstood, text)
         })?;
+        Ok((plugin, change))
+    };
+    Ok(joined(
+        changes.iter().map(read).collect::<Answer<Vec<_>>>()?,
+    ))
+}
+
+/// The same for changes that are known already.
+fn joined(changes: Vec<(String, Change)>) -> Vec<Part> {
+    let mut parts = Vec::<Part>::new();
+    for (number, (plugin, change)) in changes.into_iter().enumerate() {
         match parts.iter_mut().find(|part| part.plugin == plugin) {
             Some(part) => part.changes.push((number, change)),
             None => parts.push(Part {
@@ -237,12 +293,13 @@ fn parts(changes: &[Data]) -> Answer<Vec<Part>> {
             }),
         }
     }
-    Ok(parts)
+    parts
 }
 
 impl Desk {
-    /// Saves, or answers what became of the same save before. Waits for plugins, and for a person in
-    /// the game if it gives power: on a thread of its own.
+    /// Does what changes something: `save`, `propose`, `decide` or `undo`. Or answers what became of the
+    /// same before. Waits for plugins, and for a person in the game if it gives power: on a thread of
+    /// its own.
     pub fn save(&self, question: &Data, reply: Reply) {
         let Some(id) = text(question, "id").filter(|id| (1..=MOST_ID).contains(&id.len())) else {
             return reply(sent(Err(Refused::new(
@@ -274,7 +331,19 @@ impl Desk {
         }
         kept.all.insert(id.to_owned(), Known::Runs(vec![reply]));
         drop(kept);
-        let answer = sent(self.save_all(id, list(question, "changes")));
+        let job = Job {
+            id,
+            cause: Cause::Typed,
+        };
+        let changes = || parts(list(question, "changes"));
+        let answer = sent(match text(question, "ask").unwrap_or_default() {
+            "propose" => changes().and_then(|parts| {
+                self.propose(job, &parts, text(question, "why").unwrap_or_default())
+            }),
+            "decide" => self.decide(id, question),
+            "undo" => self.undo(id, question),
+            _ => changes().and_then(|parts| self.save_all(job, &parts)),
+        });
         self.saves.end(id, &answer);
     }
 
@@ -284,6 +353,7 @@ impl Desk {
         if let Err(reply) = self.saves.answer(id, reply) {
             // It may be from before the server was stopped.
             let settled = self.shared.settled(self.owner.who, id);
+            let settled = settled.or_else(|| self.proposed(id));
             let text = "This save has never arrived, so nothing has happened.";
             reply(sent(
                 settled.ok_or_else(|| Refused::new(Reason::NotFound, text)),
@@ -301,11 +371,11 @@ impl Desk {
         self.tell(fields(news));
     }
 
-    fn save_all(&self, id: &str, changes: &[Data]) -> Answer {
-        let parts = parts(changes)?;
+    fn save_all(&self, job: Job<'_>, parts: &[Part]) -> Answer {
+        let id = job.id;
         self.work(id, "checking", None);
         let until = Instant::now() + CHECKING;
-        let seen = self.look(&parts, until);
+        let seen = self.look(parts, until);
         let judged: Vec<_> = parts
             .iter()
             .zip(&seen)
@@ -342,7 +412,7 @@ impl Desk {
             return Err(Refused::new(Reason::Limit, text));
         }
         if refusals.is_empty() {
-            for (at, checked) in self.check(&parts, &seen, until).into_iter().enumerate() {
+            for (at, checked) in self.check(parts, &seen, until).into_iter().enumerate() {
                 match checked {
                     Ok(ask) => asks.extend(ask),
                     Err(refused) => {
@@ -352,106 +422,101 @@ impl Desk {
             }
         }
         if !refusals.is_empty() {
-            return Ok(nothing_done(&parts, &refusals));
+            self.keep_refusals(job, parts, &seen, &refusals);
+            return Ok(nothing_done(parts, &refusals));
         }
         if !asks.is_empty() {
-            if let Err(refused) = self.agree(id, &asks) {
-                self.keep_no(id, &parts, &seen, &refused);
-                return Err(refused);
+            match self.agree(job, parts, &seen, &asks) {
+                Ok(()) => {}
+                // Somebody else can agree to it later.
+                Err(No::Nobody) if self.can_leave(job) => {
+                    return self.leave_to_others(job, parts, &seen);
+                }
+                Err(no) => {
+                    let refused = no.refused();
+                    self.keep_no(job, parts, &seen, &refused);
+                    return Err(refused);
+                }
             }
             // It may have taken minutes, and rights can be gone since.
             for (part, seen) in parts.iter().zip(&seen) {
                 self.judge(part, seen, Manner::Saves)?;
             }
         }
-        let orders = self.want(id, &parts, &seen)?;
-        let results = self.apply_all(id, &parts, &seen, &orders, &lines);
+        let orders = self.want(job, parts, &seen)?;
+        let results = self.apply_all(job, parts, &seen, &orders, &lines);
         Ok(data!({ "plugins": results }))
     }
 
-    /// Asks the person in the game to agree to exactly this.
-    fn agree(&self, id: &str, asks: &[Message]) -> Answer<()> {
-        self.work(id, "asked", None);
-        let minutes = self.shared.settings.get().confirm.valid_minutes;
-        let until = Instant::now() + Duration::from_secs(u64::from(minutes) * 60);
-        let whom = self.owner.who;
-        let said = self
-            .shared
-            .questions
-            .ask(whom, self.number, until, |number| {
-                let mut lines = vec![Message::new("ask.title").arg(plain(&self.browser()))];
-                lines.extend(asks.iter().cloned());
-                let button = |key: &'static str, word: &str| {
-                    let command = format!("/soulpanel {word} {number}");
-                    Message::new(key)
-                        .tone(Tone::Command)
-                        .click(Click::Suggest(command))
-                };
-                lines.push(Message::dotted([
-                    button("ask.allow", "allow"),
-                    button("ask.refuse", "refuse"),
-                ]));
-                lines.push(Message::new("ask.hint").tone(Tone::Quiet));
-                self.shared.server.tell(whom, lines);
-            });
-        let text = match said {
-            Said::Yes => return Ok(()),
-            Said::No => "You have said no in the game. Nothing was changed.".to_owned(),
-            Said::Nothing => {
-                format!("Nobody agreed in the game within {minutes} minutes. Nothing was changed.")
-            }
-            Said::Over if self.is_open().is_ok() => {
-                "You left the game before you said yes. Nothing was changed.".to_owned()
-            }
-            Said::Over => "The session is over. Nothing was changed.".to_owned(),
-        };
-        Err(Refused::new("not-agreed".into(), text))
+    /// Keeps what somebody has not agreed to: perhaps it was not them who wanted it.
+    fn keep_no(&self, job: Job<'_>, parts: &[Part], seen: &[Seen], refused: &Refused) {
+        for (part, seen) in parts.iter().zip(seen) {
+            let says = "not changed, nobody agreed in the game";
+            let line = self.line_of(job, "not-agreed", part, seen, says, &refused.text);
+            self.shared.note_if_possible(line);
+        }
     }
 
-    /// Keeps what somebody has not agreed to: perhaps it was not them who wanted it.
-    fn keep_no(&self, id: &str, parts: &[Part], seen: &[judge::Seen], refused: &Refused) {
-        let settings = self.shared.settings.get();
-        for (part, seen) in parts.iter().zip(seen) {
-            let line = json!({
-                "what": "not-agreed", "id": id, "person": self.owner.name,
-                "browser": self.browser(), "plugin": part.plugin, "pages": part.pages(),
-                "result": "refused",
-                "text": format!("{}: not changed, nobody agreed in the game", part.plugin),
-                "detail": settle::in_words(&settle::wanted(part, seen)), "why": refused.text,
-            });
-            let written = self
-                .shared
-                .disk
-                .journal
-                .write(line, crate::now(), &settings.log);
-            if let Err(error) = written {
-                let line = format!("the log cannot be written: {error}");
-                self.shared.server.warn(&line);
+    /// The same for what was refused before any plugin has heard of it.
+    fn keep_refusals(
+        &self,
+        job: Job<'_>,
+        parts: &[Part],
+        seen: &[Seen],
+        refusals: &BTreeMap<usize, Refused>,
+    ) {
+        for (at, refused) in refusals {
+            if let (Some(part), Some(seen)) = (parts.get(*at), seen.get(*at)) {
+                let line = self.line_of(job, "refused", part, seen, "refused", &refused.text);
+                self.shared.note_if_possible(line);
             }
         }
     }
 
+    /// A line about what was not changed.
+    fn line_of(
+        &self,
+        job: Job<'_>,
+        what: &str,
+        part: &Part,
+        seen: &Seen,
+        says: &str,
+        why: &str,
+    ) -> serde_json::Value {
+        let has_values = self.shared.settings.get().log.values;
+        let title = plain(seen.title().unwrap_or(&part.plugin));
+        let detail = settle::in_words(&settle::wanted(part, seen), has_values);
+        let mut line = self.line(what);
+        line["id"] = job.id.into();
+        line["plugin"] = part.plugin.clone().into();
+        line["places"] = part.places(seen);
+        line["result"] = "refused".into();
+        line["text"] = format!("{title}: {says}{}", job.cause.text()).into();
+        line["detail"] = short(&plain(&detail), MOST_DETAIL).into();
+        line["why"] = why.into();
+        line
+    }
+
     /// Writes down what is wanted, before anybody hears of it. The numbers for the plugins.
-    fn want(&self, id: &str, parts: &[Part], seen: &[judge::Seen]) -> Answer<Vec<String>> {
+    fn want(&self, job: Job<'_>, parts: &[Part], seen: &[Seen]) -> Answer<Vec<String>> {
         let name = random_name()?;
         let orders: Vec<_> = (1..=parts.len())
             .map(|number| format!("{name}-{number}"))
             .collect();
         let now = crate::now();
-        let who = match self.owner.who {
-            Sender::Player(player) => Some(player),
-            _ => None,
-        };
+        let who = self.owner.player();
         let opens = parts.iter().zip(seen).zip(&orders);
         let opens: Vec<_> = opens
             .map(|((part, seen), order)| Open {
                 order: order.clone(),
-                id: id.to_owned(),
+                id: job.id.to_owned(),
                 who,
-                person: self.owner.name.clone(),
+                person: self.owner.shown().to_owned(),
+                by: self.owner.inviter().map(str::to_owned),
                 plugin: part.plugin.clone(),
                 at: now,
                 wanted: settle::wanted(part, seen),
+                places: part.places(seen),
                 care: Care::Runs,
             })
             .collect();
@@ -460,13 +525,17 @@ impl Desk {
         // end, wherever the server is killed.
         let write = || {
             disk.opens.add(&opens)?;
-            let settings = self.shared.settings.get();
+            let has_values = self.shared.settings.get().log.values;
             for open in &opens {
-                let line = json!({
-                    "what": "wanted", "id": id, "order": open.order, "person": open.person,
-                    "browser": self.browser(), "plugin": open.plugin, "wanted": open.wanted,
-                });
-                disk.journal.write(line, now, &settings.log)?;
+                let mut line = self.line("wanted");
+                line["id"] = job.id.into();
+                line["order"] = open.order.clone().into();
+                line["plugin"] = open.plugin.clone().into();
+                line["places"] = open.places.clone();
+                if has_values {
+                    line["wanted"] = open.wanted.clone();
+                }
+                self.shared.note(line)?;
             }
             Ok(())
         };

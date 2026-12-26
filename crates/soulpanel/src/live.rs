@@ -12,7 +12,7 @@ use soulkit_api::panel;
 use soulkit_api::sdk::calls::{Data, PluginApi, apis};
 use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{
-    self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, server, warn,
+    self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, info, server, warn,
 };
 use soulkit_server::texts::Texts;
 use soulkit_server::who;
@@ -292,6 +292,10 @@ impl Server for Live {
 
     fn tell(&self, whom: Sender, lines: Vec<Message>) {
         self.texts.send(whom, lines);
+    }
+
+    fn note(&self, line: &str) {
+        info!("{line}");
     }
 
     fn warn(&self, line: &str) {
