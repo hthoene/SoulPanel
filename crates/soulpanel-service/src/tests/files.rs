@@ -198,10 +198,12 @@ async fn the_page_needs_the_password() {
         "{rules}"
     );
     let shows = format!("cookie: {cookie}\r\n");
-    let (_, body) = get(&service, "/1/", &shows).await;
-    assert_eq!(body, b"the panel");
-    let (head, _) = get(&service, "/1/main-ABC.js", &shows).await;
-    assert!(head.contains("cache-control: private"), "{head}");
+    for (path, contents) in [("/1/", "the panel"), ("/1/main-ABC.js", "its script")] {
+        let (head, body) = get(&service, path, &shows).await;
+        assert_eq!(body, contents.as_bytes());
+        // Nobody in between may keep it for others.
+        assert!(head.contains("cache-control: private"), "{path}: {head}");
+    }
     let browser = [("origin", PAGE), ("cookie", cookie)];
     assert!(connect(&service, HOME, &browser).await.is_ok());
 }

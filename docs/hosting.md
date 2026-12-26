@@ -110,14 +110,21 @@ The service believes this header from everybody in its own network, which are th
 
 ## Behind Cloudflare
 
-Two things stand in front of the service then: Cloudflare, and your web server. Each adds the address it was called from to `X-Forwarded-For`, and the service takes **the last one that it does not trust.** So both your web server and the service have to know Cloudflare's addresses. The service, in `.env`:
+Two things stand in front of the service then: Cloudflare, and your web server. Cloudflare names the visitor in the header `CF-Connecting-IP`. Your web server hands this on in `X-Forwarded-For`, with whoever has called it at the end, and the service takes **the last address that it does not trust:** the visitor's if Cloudflare has called, else that of the caller, whatever they have written into their headers. So only the service has to know Cloudflare's addresses, in `.env`:
 
 ```sh
 echo "SOULPANEL_TRUSTED_PROXIES=$(echo $(curl -s https://www.cloudflare.com/ips-v4) $(curl -s https://www.cloudflare.com/ips-v6))" >> .env
 docker compose up -d
 ```
 
-The web server needs no name there, since it is in the service's network. **Caddy throws the header away** and writes only who has called it, as long as Cloudflare is not among its own `trusted_proxies`. Then all visitors have the addresses of Cloudflare, share their limits and are blocked together. [`deploy/Caddyfile.behind-cloudflare`](../deploy/Caddyfile.behind-cloudflare) has the lines. With nginx it is `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` instead of `$remote_addr`.
+The web server needs no name there, since it is in the service's network. What it has to do is one line:
+
+| Your web server | In the block of this one domain |
+|---|---|
+| **Caddy** | `header_up X-Forwarded-For "{header.CF-Connecting-IP}, {remote_host}"` in `reverse_proxy`, as in [`deploy/Caddyfile.behind-cloudflare`](../deploy/Caddyfile.behind-cloudflare) |
+| **nginx** | `proxy_set_header X-Forwarded-For "$http_cf_connecting_ip, $remote_addr";` instead of the one with `$remote_addr` alone |
+
+Your other sites and global options stay as they are. Without this line all visitors have the addresses of Cloudflare, share their limits and are blocked together. Do not hand on the `X-Forwarded-For` that comes from Cloudflare instead (`trusted_proxies` of Caddy, `$proxy_add_x_forwarded_for` of nginx): its beginning is written by the visitor, and a program that runs at Cloudflare itself could pretend to be anybody with it.
 
 **Look whether it is right:** open a session, `docker compose kill -s USR1 soulpanel`, and `docker compose logs --tail 20 soulpanel` lists it with the address of the game server, which has to be the real one. Only Cloudflare should reach the ports 80 and 443 of the machine.
 
@@ -147,7 +154,8 @@ SOULPANEL_TOKEN=<the output of: openssl rand -hex 24>
 - **Several tokens** have commas between them. With one for each server, one of them can be taken back.
 - **The token alone,** without a password, lets only your game servers open sessions, and whoever gets a link from them needs no password.
 - **Wrong attempts** are limited for each address (`SOULPANEL_ADDRESS_GUESSES`), browsers and game servers together. Neither password nor token is ever written into the log.
-- **After a new password** the cookies of the old one are worth nothing. Whoever has the page open loads it again. After a new token sessions of servers with the old one end.
+- **After a new password** the cookies of the old one are worth nothing, and after a change of the tokens as well: everybody types the password again. Whoever has the page open loads it again. After a new token sessions of servers with the old one end.
+- **Many people behind one address,** such as game servers of a hosting company, share its wrong attempts: one of them can keep the others from connecting anew for a while. Those who are connected stay. `SOULPANEL_MORE_FOR` gives such an address ten times as many.
 - **In files** instead, such as with Docker's secrets: `SOULPANEL_PASSWORD_FILE` and `SOULPANEL_TOKEN_FILE`. The service runs as user 65532, who has to be able to read them.
 - `/healthz` and `/version.json` stay open. Give out password and token only over HTTPS addresses: over `http://` both could be read on the way.
 

@@ -11,7 +11,7 @@ use crate::meter::{Day, Meter, Rate};
 const HOUR: Duration = Duration::from_hours(1);
 
 /// Addresses remembered at the same time. When there are more, those that have no connection are
-/// forgotten, which gives them back what they have used up.
+/// forgotten, which gives them back what they have used up; those with wrong guesses last.
 const REMEMBERED: usize = 20_000;
 
 /// What counts as one address: one of IPv4, a /64 of IPv6, which is what one customer gets at least.
@@ -212,8 +212,14 @@ impl Addresses {
     fn at(&mut self, key: Key, now: Instant) -> &mut Record {
         if self.records.len() >= REMEMBERED && !self.records.contains_key(&key) {
             self.records.retain(|_, r| r.is_used() || !r.is_rested(now));
+            // Whoever has many addresses must not be able to wipe out wrong guesses with them. These
+            // records cost a guess each, so a network of IPv6 gets only a few.
             if self.records.len() >= REMEMBERED {
-                self.records.retain(|_, r| r.is_used());
+                let has_guessed = |r: &Record| !r.guesses.is_rested(now);
+                self.records.retain(|_, r| r.is_used() || has_guessed(r));
+                if self.records.len() > REMEMBERED / 2 {
+                    self.records.retain(|_, r| r.is_used());
+                }
             }
         }
         self.records.entry(key).or_insert_with(|| Record::new(now))
@@ -482,12 +488,30 @@ mod tests {
     }
 
     #[test]
+    fn a_crowd_of_addresses_does_not_wipe_out_wrong_guesses() {
+        let mut all = addresses(|s| s.address_guesses = 3);
+        let (now, home) = (Instant::now(), ip("192.0.2.1"));
+        for _ in 0..3 {
+            all.guessed(home, now);
+        }
+        for net in 0..3 * u128::try_from(REMEMBERED).unwrap() {
+            let from = IpAddr::V6((net << 64).into());
+            if all.connect(from, now) {
+                all.disconnect(from);
+            }
+            all.mistake(from, now);
+        }
+        assert!(!all.may_guess(home, now));
+        assert!(all.may_guess(home, now + HOUR));
+    }
+
+    #[test]
     fn more_addresses_than_fit_do_not_take_more_memory() {
         let mut all = addresses(|_| ());
         let now = Instant::now();
         assert!(all.connect(ip("192.0.2.1"), now));
         for net in 0..3 * u128::try_from(REMEMBERED).unwrap() {
-            all.mistake(IpAddr::V6((net << 64).into()), now);
+            all.guessed(IpAddr::V6((net << 64).into()), now);
             assert!(all.len() <= REMEMBERED);
         }
         let first = Key::Source(ip("192.0.2.1").into());
