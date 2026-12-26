@@ -35,11 +35,31 @@ export type Drafts = ReadonlyMap<string, Draft>;
 
 const placeFields = ({ plugin, page, object }: Place) => given({ plugin, page, object });
 
+/** What was typed into forms that were not sent yet, by their place and block. */
+export type Forms = Readonly<Record<string, Form>>;
+
+export type Form = {
+  readonly values: Fields;
+  /** Those of secrets, which this browser does not keep. */
+  readonly hidden: Fields;
+};
+
+export const readForms = (kept: Fields): Forms =>
+  Object.fromEntries(
+    Object.entries(map(kept, 'forms') ?? {}).flatMap(([key, form]) =>
+      isFields(form) ? [[key, { values: form, hidden: {} }]] : [],
+    ),
+  );
+
 /** For the browser's sealed store. Secrets are left out. */
-export function writeDrafts(drafts: Drafts): Fields | null {
+export function writeDrafts(drafts: Drafts, forms: Forms = {}): Fields | null {
   const list = [...drafts.values()].filter(({ field }) => !kindOf(field)?.secret);
-  if (!list.length) return null;
+  const hasForms = Object.keys(forms).length > 0;
+  if (!list.length && !hasForms) return null;
   return {
+    ...(hasForms && {
+      forms: Object.fromEntries(Object.entries(forms).map(([key, { values }]) => [key, values])),
+    }),
     drafts: list.map(({ place, home, where, field, was, version, value, names, move }) => ({
       place: placeFields(place),
       home: placeFields(home),

@@ -1,17 +1,31 @@
 import { type Connection, NoAnswer } from '../../connection.ts';
-import type { News, Option, PageAnswer, Place, Value, Values } from '../../protocol.ts';
-import { readNames } from '../../read/answers.ts';
-import { readPage } from '../../read/page.ts';
-import { readChoices, readValues } from '../../read/answers.ts';
+import type { Done, News, Option, PageAnswer, Place, Value, Values } from '../../protocol.ts';
+import { readItems, readPage } from '../../read/page.ts';
+import {
+  readChoices,
+  readDone,
+  readNames,
+  readRows,
+  readValues,
+  readWork,
+} from '../../read/answers.ts';
 import type { Fields } from '../../wire/news.ts';
 
 /** What a state of an example begins with. */
 export type Scene = {
   readonly blocks: readonly Fields[];
+  readonly object?: readonly Fields[];
   readonly values: Fields;
   readonly can: readonly ('change' | 'make' | 'remove')[];
   /** Why the owner does not take a change. */
   readonly refusal?: string;
+  /** The objects of a table, with a cell for each path. */
+  readonly rows?: Fields;
+  /** What a button answers, as the plugin sends it, and what it is still working on. */
+  readonly answer?: Fields;
+  readonly work?: Fields;
+  /** Nothing is answered, or that it cannot be. */
+  readonly silent?: 'waiting' | 'failing';
 };
 
 const NAMES: Readonly<Record<string, readonly Fields[]>> = {
@@ -57,7 +71,7 @@ const has = (text: string) => (option: Option) =>
 export class StillServer implements Connection {
   readonly phase = { phase: 'open' } as const;
   readonly online = true;
-  readonly can: ReadonlySet<string> = new Set(['names-1', 'here-1', 'with-1']);
+  readonly can: ReadonlySet<string> = new Set(['names-1', 'here-1', 'with-1', 'do-1', 'read-1']);
   readonly #scene: Scene;
   readonly #ears = new Set<(news: News) => void>();
   #news: Values = new Map();
@@ -89,11 +103,12 @@ export class StillServer implements Connection {
   log = () => Promise.resolve([]);
 
   page(): Promise<PageAnswer> {
-    const { blocks, values, can } = this.#scene;
+    const { blocks, object, values, can, silent } = this.#scene;
     return Promise.resolve({
-      page: readPage({ blocks }),
+      page: readPage({ blocks, ...(object && { object }) }),
       head: {},
-      values: new Map([...readValues(values), ...this.#news]),
+      // What is asked for later is not here yet.
+      values: new Map([...(silent ? [] : readValues(values)), ...this.#news]),
       can: new Set(can),
       rows: new Map(),
     });
@@ -101,7 +116,32 @@ export class StillServer implements Connection {
 
   leave = () => undefined;
 
-  list = () => Promise.resolve({ rows: [], more: false });
+  readonly #quiet = <T>(answer: T): Promise<T> => {
+    const { silent } = this.#scene;
+    if (silent === 'waiting') return new Promise(() => undefined);
+    return silent === 'failing'
+      ? Promise.reject(new NoAnswer('The plugin has not answered in time.'))
+      : Promise.resolve(answer);
+  };
+
+  list = () => this.#quiet(readRows(this.#scene.rows ?? {}));
+
+  read = (_place: Place, paths: readonly string[]) =>
+    this.#quiet(
+      new Map([...readValues(this.#scene.values)].filter(([path]) => paths.includes(path))),
+    );
+
+  press = (): Promise<Done> => {
+    const { answer = {}, refusal } = this.#scene;
+    if (refusal !== undefined) return Promise.reject(new NoAnswer(refusal));
+    const done = readDone(answer);
+    if (done.kind !== 'done') return Promise.resolve(done);
+    const inside = answer.done as Fields;
+    return Promise.resolve({ ...done, items: readItems(inside) });
+  };
+
+  work = () => Promise.resolve(readWork(this.#scene.work ?? {}));
+  stop = () => Promise.resolve();
 
   options = (_place: Place, _path: string, text: string) =>
     Promise.resolve(readChoices(OPTIONS).filter(has(text)));

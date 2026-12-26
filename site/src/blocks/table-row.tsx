@@ -1,3 +1,6 @@
+import { Card } from '@slop2gether/react/card';
+import { DescriptionList } from '@slop2gether/react/description-list';
+import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { kindOf, show } from '../fields/register.ts';
 import { type State, usePart } from '../panel.ts';
@@ -98,6 +101,78 @@ export function Line({
       ))}
       {menu}
     </tr>
+  );
+}
+
+const factsOf = (row: Row, columns: readonly Column[]) =>
+  columns.flatMap((column) => {
+    const value = cell(row, column);
+    const { path, title } = column.field;
+    return value
+      ? [{ id: path, label: title, value: column.unit ? `${value} ${column.unit}` : value }]
+      : [];
+  });
+
+type ObjectProps = {
+  readonly row: Row;
+  readonly columns: readonly Column[];
+  readonly place: Place;
+};
+
+/** One object as a card. All of it leads to its page. */
+export function ObjectCard({ row, columns, place }: ObjectProps) {
+  const unsaved = usePart((state) => isDrafted(state, { ...place, object: row.id }));
+  return (
+    <Card
+      className="sp-object-card sp-link-row"
+      headingAs="h2"
+      heading={
+        <a
+          id={linkId(row.id)}
+          href={addressOf({ ...place, object: row.id })}
+          onClick={() => (visited = row.id)}
+        >
+          {row.title}
+        </a>
+      }
+    >
+      {row.help !== undefined && <p className="sp-help">{row.help}</p>}
+      {unsaved && <p className="sp-unsaved">{t('Not saved yet')}</p>}
+      <DescriptionList compact items={factsOf(row, columns)} />
+    </Card>
+  );
+}
+
+/** One object in the narrow list beside the one that is open. */
+export function ObjectLink({
+  row,
+  columns,
+  place,
+  query,
+  isOpen,
+}: ObjectProps & {
+  /** What the list was searched for, which stays. */
+  readonly query: URLSearchParams;
+  readonly isOpen: boolean;
+}) {
+  const unsaved = usePart((state) => isDrafted(state, { ...place, object: row.id }));
+  const [first] = columns;
+  const search = new URLSearchParams(query);
+  search.delete('at');
+  return (
+    <li>
+      <SidebarItem
+        href={addressOf({ ...place, object: row.id }, search)}
+        aria-current={isOpen ? 'page' : undefined}
+      >
+        <span className="sp-object-link">
+          <span>{row.title}</span>
+          <span className="sp-help">
+            {unsaved ? t('Not saved yet') : first && cell(row, first)}
+          </span>
+        </span>
+      </SidebarItem>
+    </li>
   );
 }
 

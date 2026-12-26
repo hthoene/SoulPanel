@@ -106,7 +106,7 @@
   content-visibility: auto;
   contain-intrinsic-block-size: auto 5.5rem;
 
-  &:last-child {
+  .sp-fields:last-child > &:last-child {
     margin-block-end: calc(-1 * var(--_inset));
     border-end-start-radius: var(--s2g-radius-md);
     border-end-end-radius: var(--s2g-radius-md);
@@ -169,6 +169,17 @@
 
 /* Too narrow for two columns. */
 @container (inline-size < 32rem) {
+  /* There is room for a switch beside its title. */
+  .sp-field[data-kind='switch'] {
+    & .s2g-setting-row-text {
+      flex: 1 1 7rem;
+    }
+
+    & .s2g-setting-row-control {
+      inline-size: auto;
+    }
+  }
+
   .sp-field:not([data-kind='switch']) {
     & .s2g-setting-row-text,
     & .s2g-setting-row-control {

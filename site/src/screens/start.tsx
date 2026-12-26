@@ -5,11 +5,17 @@ import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
 import { Skeleton } from '@slop2gether/react/skeleton';
 import { TextLink } from '@slop2gether/react/text-link';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
+import { dress, fetched } from '../fetched.ts';
 import { usePanel, usePart } from '../panel.ts';
 import { addressOf } from '../route.ts';
 import { ago } from '../values.ts';
 import { number, plural, t } from '../text.ts';
+
+const WorkList = lazy(async () => {
+  const [file] = await Promise.all([fetched(() => import('./work-list.tsx')), dress('more')]);
+  return file;
+});
 
 /** What waits, what there is, and what was done last. */
 export function StartScreen() {
@@ -17,6 +23,7 @@ export function StartScreen() {
   const start = usePart((state) => state.start);
   const log = usePart((state) => state.log) ?? [];
   const { waiting = [], plugins = [] } = start ?? {};
+  const hasWork = usePart((state) => state.work.length > 0);
   const isKnown = start !== undefined;
   useEffect(() => {
     if (isKnown) void panel.loadLog();
@@ -59,6 +66,11 @@ export function StartScreen() {
             ))}
           </ul>
         </Notice>
+      )}
+      {hasWork && (
+        <Suspense>
+          <WorkList />
+        </Suspense>
       )}
       <div className="sp-start">
         <section aria-label={t('Plugins')} className="sp-plugins">

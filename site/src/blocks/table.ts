@@ -16,7 +16,11 @@ export type Column = {
   readonly narrow: boolean;
 };
 
+/** `list`: narrow, beside the object that is open. */
+export type Look = 'table' | 'cards' | 'list';
+
 export type TableBlock = Block & {
+  readonly look: Look;
   readonly noun: Noun;
   readonly columns: readonly Column[];
   /** The paths of values it can be narrowed by. */
@@ -38,30 +42,39 @@ function readOrder(from: Fields | undefined): TableBlock['order'] {
   return { path, ...given({ within: text(from, 'within') }) };
 }
 
+const tableAs = (look: Look) =>
+  blockKind<TableBlock>({
+    read: (raw, base) => ({
+      ...base,
+      look,
+      sort: maps(raw, 'sort').flatMap((one) => {
+        const path = text(one, 'path');
+        return path === undefined ? [] : [{ path, down: flag(one, 'down') }];
+      }),
+      noun: readNoun(raw, 'noun', { one: t('entry'), many: t('entries') }),
+      columns: maps(raw, 'columns').flatMap((column) => {
+        const field = readItem({ ...column, kind: 'field' });
+        if (!isField(field)) return [];
+        return [
+          {
+            field,
+            numeric: ['whole', 'decimal'].includes(shapeOf(column).kind),
+            sort: flag(column, 'sort'),
+            narrow: flag(column, 'narrow'),
+            ...given({ unit: text(column, 'unit') }),
+          },
+        ];
+      }),
+      filters: texts(raw, 'filters'),
+      ...given({ empty: text(raw, 'empty'), order: readOrder(map(raw, 'order')) }),
+    }),
+    apart: true,
+    ...heavy(() => import('./table-view.tsx')),
+  });
+
 /** Objects of a plugin, which searches, sorts and filters itself. */
-export const table = blockKind<TableBlock>({
-  read: (raw, base) => ({
-    ...base,
-    sort: maps(raw, 'sort').flatMap((one) => {
-      const path = text(one, 'path');
-      return path === undefined ? [] : [{ path, down: flag(one, 'down') }];
-    }),
-    noun: readNoun(raw, 'noun', { one: t('entry'), many: t('entries') }),
-    columns: maps(raw, 'columns').flatMap((column) => {
-      const field = readItem({ ...column, kind: 'field' });
-      if (!isField(field)) return [];
-      return [
-        {
-          field,
-          numeric: ['whole', 'decimal'].includes(shapeOf(column).kind),
-          sort: flag(column, 'sort'),
-          narrow: flag(column, 'narrow'),
-          ...given({ unit: text(column, 'unit') }),
-        },
-      ];
-    }),
-    filters: texts(raw, 'filters'),
-    ...given({ empty: text(raw, 'empty'), order: readOrder(map(raw, 'order')) }),
-  }),
-  ...heavy(() => import('./table-view.tsx')),
-});
+export const table = tableAs('table');
+/** The same for few objects of which each says more. */
+export const cards = tableAs('cards');
+/** The same, and it stays beside the object that is open where there is room. */
+export const beside = tableAs('table');

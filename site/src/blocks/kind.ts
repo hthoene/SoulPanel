@@ -17,9 +17,43 @@ export type BlockKind<B extends Block = Block> = {
   /** The fields and blocks in it, so that others find them. */
   readonly items?: (block: B) => readonly Item[];
   readonly Draw: ComponentType<BlockProps<B>>;
+  /** Takes the place of the page while somebody is in the middle of it, such as steps. */
+  readonly Full?: ComponentType<BlockProps<B>>;
+  /** Too large for the card of a section: it stands below. */
+  readonly apart?: true;
   /** Fetches what `heavy` left out of the first load. */
   readonly load?: () => Promise<unknown>;
 };
+
+type Views = typeof import('./views.ts');
+
+let all: Views | undefined;
+
+/** The blocks most pages have. The first page is drawn as soon as they are here. */
+export const views = async (): Promise<Views> => {
+  if (all) return all;
+  const [file] = await Promise.all([import('./views.ts'), dress('more')]);
+  return (all = file);
+};
+
+/** For a small component, which `views.ts` brings together with others. */
+export function light<B extends Block>(
+  pick: (all: Views) => ComponentType<BlockProps<B>>,
+): Pick<BlockKind<B>, 'Draw' | 'load'> {
+  const Late = lazy(() => fetched(async () => ({ default: pick(await views()) })));
+  return { Draw: (props) => createElement(all ? pick(all) : Late, props) };
+}
+
+/** For one that only shows something and reads that itself. */
+export const shows = (pick: (all: Views) => ComponentType<BlockProps>): BlockKind => ({
+  read: (_, base) => base,
+  ...light(pick),
+});
+
+/** The same for one that is large. */
+export const heavyShow = (
+  fetch: () => Promise<{ default: ComponentType<BlockProps> }>,
+): BlockKind => ({ read: (_, base) => base, ...heavy(fetch) });
 
 /** For a kind whose component lies in a file of its own, because the start page does without it. */
 export function heavy<B extends Block>(

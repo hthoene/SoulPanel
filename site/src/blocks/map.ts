@@ -46,5 +46,6 @@ export const map = blockKind<MapBlock>({
     const content = text(raw, 'content');
     return content === undefined ? null : { ...base, content };
   },
+  apart: true,
   ...heavy(() => import('./map-view.tsx')),
 });

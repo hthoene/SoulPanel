@@ -1,4 +1,5 @@
 import type {
+  Done,
   Hit,
   LogEntry,
   News,
@@ -6,12 +7,15 @@ import type {
   PageAnswer,
   Phase,
   Place,
+  Pressed,
   Query,
   Rows,
   SaveResult,
   SaveStep,
   Start,
   Value,
+  Values,
+  Work,
 } from './protocol.ts';
 import type { Fields } from './wire/news.ts';
 
@@ -24,10 +28,13 @@ export type Why =
 /** A question the game server did not answer, with a sentence for the person. */
 export class NoAnswer extends Error {
   readonly why: Why;
+  /** What is wrong with single values, by their path. */
+  readonly at: ReadonlyMap<string, string>;
 
-  constructor(text: string, why: Why = 'other') {
+  constructor(text: string, why: Why = 'other', at: ReadonlyMap<string, string> = new Map()) {
     super(text);
     this.why = why;
+    this.at = at;
   }
 }
 
@@ -62,6 +69,18 @@ export interface Connection {
   /** Where the person stands in the game, or what they have selected there. Needs `here-1`. */
   here(what: 'position' | 'selection'): Promise<Value>;
   find(text: string, signal: AbortSignal): Promise<readonly Hit[]>;
+  /** Asks for single values anew, which may depend on others. Needs `read-1`. */
+  read(place: Place, paths: readonly string[], others?: Fields): Promise<Values>;
+  /** Presses a button of a plugin once. Needs `do-1`, as the two after it. */
+  press(
+    place: Place,
+    button: string,
+    pressed: Pressed,
+    tell: (step: SaveStep) => void,
+  ): Promise<Done>;
+  /** What goes on, or was finished a moment ago. */
+  work(): Promise<readonly Work[]>;
+  stop(id: string): Promise<void>;
   /** Sends the changes once. Everything of one plugin happens or nothing. */
   save(changes: readonly Fields[], tell: (step: SaveStep) => void): Promise<readonly SaveResult[]>;
   end(): void;

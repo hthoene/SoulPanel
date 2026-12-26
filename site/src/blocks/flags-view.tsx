@@ -4,30 +4,30 @@ import { SettingRow } from '@slop2gether/react/setting-row';
 import { useState } from 'react';
 import { anchorOf } from '../fields/use-field.ts';
 import { usePart } from '../panel.ts';
-import { type Block, type Field, isField, type Noun } from '../protocol.ts';
-import { readNoun } from '../read/parts.ts';
 import { count, keyOf } from '../values.ts';
 import { Items } from './item.tsx';
-import { blockKind, type BlockProps } from './kind.ts';
+import { aboutOf, type FlagsBlock } from './flags.ts';
+import type { BlockProps } from './kind.ts';
 import { t } from '../text.ts';
 
-type FlagsBlock = Block & { readonly fields: readonly Field[]; readonly noun: Noun };
-
-function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
+export function FlagsView({ block, can, ...where }: BlockProps<FlagsBlock>) {
   const { place } = where;
   const { noun } = block;
   const values = usePart((state) => state.values[keyOf(place)]);
   const drafts = usePart((state) => state.drafts);
   const [added, setAdded] = useState<readonly string[]>([]);
 
-  const shown = block.fields.filter(
+  // One that is about another flag stands below it.
+  const about = Map.groupBy(block.fields, (field) => aboutOf(field) ?? '');
+  const flags = about.get('') ?? [];
+  const shown = flags.filter(
     ({ path }) =>
       (values?.get(path)?.value ?? null) !== null ||
       drafts.has(keyOf(place, path)) ||
       added.includes(path),
   );
   // What cannot be set here is not offered.
-  const rest = block.fields.filter(
+  const rest = flags.filter(
     (field) =>
       !shown.includes(field) &&
       field.kind !== 'unknown' &&
@@ -56,7 +56,12 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
     <Card id={block.id} className="sp-section" heading={block.title} headingAs="h2">
       {block.help && <p className="sp-help">{block.help}</p>}
       <div className="sp-fields">
-        <Items items={shown} can={can} {...where} bare />
+        <Items
+          items={shown.flatMap((field) => [field, ...(about.get(field.path) ?? [])])}
+          can={can}
+          {...where}
+          bare
+        />
         {can.has('change') && rest.length > 0 && (
           <div className="sp-field">
             <SettingRow label={t('Set another {one}', { one: noun.one })}>
@@ -79,14 +84,3 @@ function Flags({ block, can, ...where }: BlockProps<FlagsBlock>) {
     </Card>
   );
 }
-
-/** Many settings of which few are set: only those are shown, the others are found by searching. */
-export const flags = blockKind<FlagsBlock>({
-  read: (raw, base, read) => ({
-    ...base,
-    fields: read(raw, 'blocks').filter(isField),
-    noun: readNoun(raw, 'noun', { one: t('setting'), many: t('settings') }),
-  }),
-  items: ({ fields }) => fields,
-  Draw: Flags,
-});

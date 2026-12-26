@@ -1,4 +1,5 @@
 import type {
+  Done,
   Hit,
   LogEntry,
   Names,
@@ -12,6 +13,7 @@ import type {
   Start,
   Values,
   Verb,
+  Work,
 } from '../protocol.ts';
 import { NOT_THERE, UNKNOWN } from '../protocol.ts';
 import type { Fields } from '../wire/news.ts';
@@ -196,6 +198,63 @@ export function readStep(from: Fields): SaveStep | null {
   if (step === 'in-force') return { step, plugin: text(from, 'plugin') ?? '' };
   return null;
 }
+
+/** An answer to a button, but for the blocks in it. */
+export function readDone(from: Fields): Exclude<Done, { kind: 'done' }> | Omit<DoneFor, 'items'> {
+  const id = text(from, 'order');
+  if (id !== undefined) return { kind: 'work', id };
+  if (text(from, 'ask') !== undefined) return { kind: 'ask', text: text(from, 'text') ?? '' };
+  const done = map(from, 'done') ?? {};
+  const link = map(done, 'link');
+  return {
+    kind: 'done',
+    values: map(done, 'values') ?? {},
+    ...given({
+      text: text(done, 'text'),
+      link: link && { ...readPlace(link), ...given({ path: text(link, 'block') }) },
+    }),
+  };
+}
+
+type DoneFor = Extract<Done, { kind: 'done' }>;
+
+const ENDS = ['done', 'unsaved', 'refused'] as const;
+
+export const readWork = (from: Fields): readonly Work[] =>
+  maps(from, 'orders').flatMap((one): Work[] => {
+    const id = text(one, 'id');
+    if (id === undefined) return [];
+    const place = readPlace(one);
+    const end = text(one, 'end');
+    const share = number(one, 'share');
+    const over: Work['end'] =
+      end === undefined ? undefined : (ENDS.find((known) => known === end) ?? 'other');
+    return [
+      {
+        id,
+        plugin: place.plugin,
+        title: text(one, 'title') ?? '',
+        canStop: flag(one, 'cancel'),
+        ...(place.page && { place }),
+        ...given({
+          by: text(one, 'by'),
+          since: number(one, 'since'),
+          share: share === undefined ? undefined : Math.min(Math.max(share, 0), 1),
+          text: text(one, 'text'),
+          end: over,
+        }),
+      },
+    ];
+  });
+
+/** What is wrong with single values of a request. */
+export const readFaults = (from: Fields): ReadonlyMap<string, string> =>
+  new Map(
+    maps(from, 'at').flatMap((one) => {
+      const [path, why] = [text(one, 'path'), text(one, 'text')];
+      return path === undefined || why === undefined ? [] : [[path, why]];
+    }),
+  );
 
 const RESULTS = ['saved', 'in-force', 'refused', 'conflict', 'unknown'] as const;
 
