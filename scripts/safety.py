@@ -9,7 +9,8 @@ usage: safety.py [browsers | strangers | rights | disk | kills] ...     all of t
 - strangers   whoever else has the link
 - rights      a page that sends what it must not, and a permission plugin that forbids
 - disk        a full disk, a file changed by hand, two saves at once, plugins that go meanwhile
-- kills       the server killed at every access to the disk of two saves, and at random moments
+- kills       the server killed at every access to the disk of two saves, and at random moments. KILLS
+              takes some of them, such as 1-60 or 61-, so that parts can run side by side or in turn
 
 Builds everything first; SKIP_BUILD=1 uses what is there. PROFILE=trial builds the packages faster.
 Not part of any check: it takes about 15 minutes. By starting the server you accept Minecraft's
@@ -34,6 +35,7 @@ from server import build, end, report
 from trial import Browser, Player, Program, Trial, free_port
 
 WORK = TARGET / "safety"
+PART = os.environ.get("KILLS", "")
 
 
 def decoded(data):
@@ -134,7 +136,7 @@ def results(answer):
 
 class Safety(Trial):
     def __init__(self, name, *more, **env):
-        super().__init__(DIST / "soulpanel.soul", DIST / "shop.soul", f"safety-{name}", *more, **env)
+        super().__init__(DIST / "soulpanel.soul", DIST / "shop.soul", f"safety-{name}{PART}", *more, **env)
         self.programs, self.where = [], f"http://localhost:{self.port}"
         self.file_of_faults = pathlib.Path(env.get("FAULT", os.devnull))
         self.plugins = self.server.folder / "plugins"
@@ -766,11 +768,15 @@ class Safety(Trial):
         """Killed at every access to the disk of two saves in a row, then at random moments."""
         said = {}
         random.seed(1)
-        point, tried = 0, 0
-        moments = [round(random.uniform(0, 0.12), 3) for _ in range(10)]
+        begin, _, last = PART.partition("-") if PART else ("1", "-", "")
+        point, tried = int(begin) - 1, 0
+        # The random moments belong to the part with the end.
+        moments = [] if last else [round(random.uniform(0, 0.12), 3) for _ in range(10)]
         while point is not None or moments:
             moment = moments.pop() if point is None else None
             point = point + 1 if point is not None else None
+            if point and last and point > int(last):
+                break
             page = self.stranger()
             lines = len(self.journal())
             before = {plugin: self.file(plugin)["price"] for plugin in ("shop", "zoo")}
@@ -850,7 +856,10 @@ def prepare():
         build("scripts/warden", "native")
     WORK.mkdir(parents=True, exist_ok=True)
     source = ROOT / "scripts/fault.c"
-    subprocess.run(["cc", "-shared", "-fPIC", "-o", WORK / "fault.so", source, "-ldl"], check=True)
+    # Put in its place whole: another part may be using it.
+    made = WORK / f"fault{PART}.new"
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", made, source, "-ldl"], check=True)
+    made.replace(WORK / "fault.so")
 
 
 def main(names):
@@ -862,7 +871,7 @@ def main(names):
     for name in names or parts:
         print(f"---- {name}", flush=True)
         # A file of its own, so that both can run side by side.
-        file = WORK / f"fault-{name}.txt"
+        file = WORK / f"fault-{name}{PART}.txt"
         file.write_text("")
         fault = {"FAULT": str(file), "LD_PRELOAD": str(WORK / "fault.so")} if name in ("disk", "kills") else {}
         safety = Safety(name, *[DIST / "warden.soul"] * (name == "rights"), **fault)

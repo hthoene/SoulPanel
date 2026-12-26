@@ -832,5 +832,6 @@
   "The connection is lost. It goes on by itself.": "Die Verbindung ist weg. Es geht von selbst weiter.",
   "This is no PNG or JPEG picture.": "Das ist kein PNG- oder JPEG-Bild.",
   "The file did not arrive as it was sent. Try again.": "Die Datei ist nicht so angekommen, wie sie gesendet wurde. Versuch es noch einmal.",
-  "Choose files": "Dateien auswählen"
+  "Choose files": "Dateien auswählen",
+  "Privacy": "Datenschutz"
 }

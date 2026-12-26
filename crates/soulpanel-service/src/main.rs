@@ -73,11 +73,13 @@ async fn obey(service: Arc<Service>) -> std::io::Result<()> {
 
 async fn run(settings: Settings) -> Result<(), String> {
     allow_files(settings.connections);
-    let site = match &settings.site {
+    let mut site = match &settings.site {
         Some(folder) => Site::folder(folder)
             .map_err(|error| format!("the website in {}: {error}", folder.display()))?,
         None => Site::own().map_err(|error| error.to_string())?,
     };
+    site.introduce(&settings.operator)
+        .map_err(|error| error.to_string())?;
     if site.versions().is_empty() {
         log::line("warning: there is no website, only the way for messages");
     }

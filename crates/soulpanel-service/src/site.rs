@@ -16,6 +16,11 @@ const OWN: &Files = &include!(concat!(env!("OUT_DIR"), "/site.rs"));
 
 /// The page of a main version.
 const PAGE: &str = "index.html";
+/// The page about privacy, and the place in it for whoever runs the service.
+const PRIVACY: &str = "privacy.html";
+const OPERATOR: &str = "%operator%";
+/// Said there as long as nobody has filled it in.
+const UNKNOWN: &str = "Whoever runs this service has not written down yet who they are.";
 /// Files below this size are not worth packing.
 const PACK_FROM: usize = 512;
 /// All files of a folder together. More is no website of ours but the wrong folder.
@@ -118,6 +123,31 @@ impl Site {
             is_lasting: !kind.starts_with("text/html"),
         };
         self.files.insert(name.to_owned(), file);
+        Ok(())
+    }
+
+    /// Writes into the pages about privacy who runs the service.
+    pub fn introduce(&mut self, operator: &str) -> io::Result<()> {
+        let operator = match operator.trim() {
+            "" => UNKNOWN.to_owned(),
+            text => text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+        };
+        let pages: Vec<_> = self
+            .files
+            .iter()
+            .filter(|(name, _)| {
+                name.rsplit_once('/')
+                    .is_some_and(|(_, file)| file == PRIVACY)
+            })
+            .map(|(name, file)| (name.clone(), file.plain.clone()))
+            .collect();
+        for (name, plain) in pages {
+            let page = String::from_utf8_lossy(&plain).replace(OPERATOR, &operator);
+            self.add(&name, page.into())?;
+        }
         Ok(())
     }
 
