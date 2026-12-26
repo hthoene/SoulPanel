@@ -17,7 +17,7 @@ How to install SoulPanel, open it, and decide who may do what. Every command and
 
 **There is no release and no public website yet.** Until then you build the package, as the [README](../README.md#try-it) says, and [run the website yourself](hosting.md).
 
-1. Copy `soulpanel.soul` into `plugins/` and restart the server. A native plugin is needed: there is no version for the sandbox, because plugins in it cannot connect to the outside.
+1. Copy `soulpanel.soul` into `plugins/` of a Soulshale server, 0.1.0-beta.40 or newer, and restart it. A native plugin is needed: there is no version for the sandbox, because plugins in it cannot connect to the outside.
 2. Write the address of the website into `plugins/soulpanel/config.toml`:
 
    ```toml
