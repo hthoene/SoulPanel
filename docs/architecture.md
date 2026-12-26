@@ -131,7 +131,7 @@ Draft 0.2. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs
 | `options` | `page`, `object?`, `path`, `text?`, `with?` (other values), `count?` | words with names |
 | `check` | as `apply` | `checked`, or a refusal or question as `apply` would give it; nothing happens |
 | `apply` | `id`, `changes`, `asked?` | 4.4 |
-| `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?` |
+| `order` | `id`, `cancel?` | `share?`, `text?`, `end?`, `answer?`, `cancel?`: whether it would stop now |
 | `do` | `id`, `page`, `object?`, `button`, `values?`, `asked?` | as `apply`; `done` holds values, a text, a link or blocks |
 
 Only `describe`, `page`, `read` and `apply` are needed for a settings page, and `order` if something is saved later than it is answered. A function that is there can be used: the list of the interface says so, nobody repeats it. Files in pieces are the functions `import` and `export`, and `file` of `do` (ability `file-1`). Order by dragging (`move {from, group, behind}`: where the object was and what it goes behind, not a version, so that two people can sort at the same time) comes with the first page that needs it, as an addition of the kind 6.1 describes. Event: `<plugin id>:panel-changed` with `page`, `object?`, `paths?`, `by?`; it has fields, so Java hears it, and is only built while somebody listens. Without `paths` anything on the page may be different.

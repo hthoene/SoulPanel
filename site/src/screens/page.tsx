@@ -20,11 +20,12 @@ import { anchorOf } from '../fields/use-field.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { sectionId } from '../parts/section-id.ts';
-import { fieldsOf, type Loaded, usePanel, usePart } from '../panel.ts';
+import { type Loaded, usePanel, usePart } from '../panel.ts';
 import { blockKinds } from '../blocks/register.ts';
-import { type Block, isField, type Item, type PageAnswer, type Place } from '../protocol.ts';
+import { type Block, isField, type PageAnswer, type Place } from '../protocol.ts';
 import { addressOf, go, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
+import { blocksIn, closedOn } from './closed.ts';
 import { focusField } from './save-bar.tsx';
 import { saying } from './saying.ts';
 import { plural, rich, t } from '../text.ts';
@@ -210,7 +211,7 @@ function Content({
   const full =
     doing === null ? undefined : blocksIn([...items, ...aside]).find(({ id }) => id === doing);
   const kind = full && blockKinds.get(full.kind);
-  const missing = [...fieldsOf(answer, place).values()].find((field) => field.missing)?.missing;
+  const closed = closedOn(answer, place);
   if (full && kind?.Full) {
     return (
       <Suspense fallback={<Shape />}>
@@ -228,18 +229,20 @@ function Content({
   );
   return (
     <>
-      {!can.has('change') && (
+      {closed && (
         <p className="sp-look-only">
           <LockIcon />
           <span>
-            {t('You may look, but not change anything here.')}
-            {missing && (
+            {closed.what === 'all'
+              ? t('You may look, but not change anything here.')
+              : t('You may not change the values here.')}
+            {closed.missing && (
               <>
                 {' '}
                 {rich(
                   'Missing right: <code>{right}</code>',
                   { code: (inner) => <code>{inner}</code> },
-                  { right: missing },
+                  { right: closed.missing },
                 )}
               </>
             )}
@@ -304,11 +307,6 @@ const entryOf = (block: Block) => {
 const isSection = ({ kind }: Block) => kind === 'section';
 
 /** Also those in others. */
-const blocksIn = (items: readonly Item[]): readonly Block[] =>
-  items.flatMap((item) =>
-    isField(item) ? [] : [item, ...blocksIn(blockKinds.get(item.kind)?.items?.(item) ?? [])],
-  );
-
 function Remove({
   place,
   title,
