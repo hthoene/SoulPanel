@@ -39,6 +39,7 @@ import { Making } from './making.tsx';
 import { Several } from './several.tsx';
 import { focusVisited, Line, ObjectCard, ObjectLink } from './table-row.tsx';
 import type { Column, TableBlock } from './table.ts';
+import { useStillColumns } from '../parts/still-columns.ts';
 import { rich, t } from '../text.ts';
 
 const SIZES = [25, 100, 250] as const;
@@ -187,7 +188,9 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
   // All of them from a moment ago are better than the first ones of now.
   const before = answer?.key === key ? answer.rows : seen.get(key);
   const whole = byHand && first?.more ? before : undefined;
-  const base = present?.rows ?? whole ?? known ?? seen.get(key) ?? answer?.rows;
+  const own = present?.rows ?? whole ?? known ?? seen.get(key);
+  const base = own ?? answer?.rows;
+  const box = useStillColumns(own && key);
   const error = present?.error;
   const waiting = !present && !known;
 
@@ -357,7 +360,7 @@ export default function Table({ block, place, can }: BlockProps<TableBlock>) {
   const narrowed = Boolean(asked.search) || Object.keys(asked.where).length > 0;
   const { noun } = block;
   return (
-    <div className="sp-table">
+    <div ref={box} className="sp-table">
       <div className="sp-table-tools">
         <SearchField
           ref={search}

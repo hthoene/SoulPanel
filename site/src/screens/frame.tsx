@@ -154,7 +154,7 @@ export function Frame() {
           )}
         </Boundary>
         {start && (
-          <p className="sp-whose">
+          <p key={`whose ${key}`} className="sp-whose">
             {t(
               'Never type the password of an account here. This website only passes on what the game server “{server}” sends.',
               { server: start.server },
