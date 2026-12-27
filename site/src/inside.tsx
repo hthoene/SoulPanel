@@ -1,6 +1,7 @@
-import { type ComponentType, useEffect } from 'react';
+import { type ComponentType, useEffect, useLayoutEffect } from 'react';
 import { loadAhead } from './blocks/register.ts';
 import type { Connection } from './connection.ts';
+import { settleFont } from './font.ts';
 import { Panel, PanelContext, usePart } from './panel.ts';
 import { Boundary } from './parts/boundary.tsx';
 import { EndScreen } from './screens/end.tsx';
@@ -9,6 +10,7 @@ import { Frame } from './screens/frame.tsx';
 
 /** What is behind the door: the session while it is open, and what is left of it afterwards. */
 export function Inside({ panel }: { readonly panel: Panel }) {
+  useLayoutEffect(settleFont, []);
   return (
     <PanelContext value={panel}>
       <Boundary>

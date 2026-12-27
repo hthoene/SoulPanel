@@ -4,6 +4,7 @@ import './style/door.css';
 import type { ComponentType } from 'react';
 import { details } from './browser.ts';
 import { dress, fetched } from './fetched.ts';
+import { fontIsNear } from './font.ts';
 import { dropLink, isBack, nowOpened, takeLink, wasOpened, watchLinks } from './link.ts';
 import { Session } from './session.ts';
 import { wished } from './wished.ts';
@@ -41,9 +42,11 @@ watchLinks();
 
 let coming: Promise<ComponentType> | undefined;
 const inside = () =>
-  (coming ??= Promise.all([fetched(() => import('./inside.tsx')), dress('inside')]).then(
-    ([{ makeInside }]) => makeInside(session),
-  ));
+  (coming ??= Promise.all([
+    fetched(() => import('./inside.tsx')),
+    dress('inside'),
+    fontIsNear(),
+  ]).then(([{ makeInside }]) => makeInside(session)));
 if (wasHere) void inside();
 
 const [{ draw }] = await Promise.all([fetched(() => import('./draw.tsx')), known]);

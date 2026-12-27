@@ -60,6 +60,11 @@ body > .sp-hidden {
   color: var(--s2g-text-secondary);
 }
 
+/* See font.ts. */
+:root[data-plain-font] {
+  --s2g-font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
 /* Whoever comes with a foreign link has to be able to tell whose pages these are. */
 .sp-whose {
   margin-block-start: var(--s2g-space-8);

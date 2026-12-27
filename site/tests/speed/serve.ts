@@ -70,6 +70,7 @@ export async function serve(net: Net) {
   };
   const trips = (count: number) => pause(net.trip * count);
   let isFirst = true;
+  let font: Promise<unknown> = Promise.resolve();
   // After an update: `old` until the page is opened anew, and the files it asks for are gone.
   let website: 'first' | 'old' | 'new' = 'first';
   const http = createServer((request, response) => {
@@ -79,6 +80,7 @@ export async function serve(net: Net) {
       const first = isFirst;
       isFirst = false;
       await trips(first ? 2.5 : 0.5);
+      if (file.endsWith('.woff2')) await font;
       const isPage = file === 'index.html';
       if (isPage && website === 'old' && request.headers['sec-fetch-dest'] === 'document') {
         website = 'new';
@@ -133,6 +135,12 @@ export async function serve(net: Net) {
     /** The service has started again with a newer website. */
     update: () => {
       website = 'old';
+    },
+    /** Holds the font back until the function it gives is called. */
+    holdFont: () => {
+      const { promise, resolve } = Promise.withResolvers<unknown>();
+      font = promise;
+      return () => resolve(undefined);
     },
     link: async () => `http://localhost:${port}/1/#${await server.host.link()}`,
     stop: () => {

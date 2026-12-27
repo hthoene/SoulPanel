@@ -25,10 +25,13 @@ const FOLLOW = `
   const seen = new Map();
   window.moved = [];
   window.follow = () => (seen.clear(), (window.moved = []));
+  const waits = () => document.querySelector('main :is(.s2g-skeleton, .sp-start[data-waits])');
   const look = () => {
     for (const one of document.querySelectorAll('header button, main :is(a, button, input, select, summary, thead th), .sp-whose')) {
       const { left, top, width } = one.getBoundingClientRect();
       if (!width || getComputedStyle(one).visibility === 'hidden') continue;
+      // After two seconds it is shown although the page is not complete, and has to give way to the rest.
+      if (one.matches('.sp-whose[data-late]') && waits()) continue;
       const before = seen.get(one);
       const isInView = Math.min(top, before?.top ?? top) < innerHeight;
       if (before && isInView && Math.hypot(left - before.left, top - before.top) > 1) {
@@ -171,6 +174,35 @@ async function visit(browser: Browser, width: number): Promise<string[]> {
   return wrong;
 }
 
+/** On a slow computer or line the font comes when the start page is there already. */
+async function lateFont(browser: Browser, width: number): Promise<string[]> {
+  const { server, link, holdFont, stop } = await serve({ trip: 0, rate: 10_000 });
+  const release = holdFont();
+  const page = await browser.tab(width);
+  try {
+    await page.open(await link());
+    await until('the code', () =>
+      page.see<boolean>(`!!document.body?.textContent.includes('Is this you?')`),
+    );
+    await server.typeCode();
+    await until('the start page', () => page.see<boolean>(isThere('main .sp-page-links a')));
+    await page.see(settled);
+    await page.see('follow(); 0');
+    release();
+    const isLoaded = `[...document.fonts].some((one) => one.status === 'loaded')`;
+    await until('the font', () => page.see<boolean>(isLoaded));
+    await page.see(settled);
+    const moved = await page.see<string[]>('window.moved');
+    return moved.length
+      ? [`${width} px, start page with a late font: ${moved.slice(0, 3).join('; ')}`]
+      : [];
+  } finally {
+    release();
+    stop();
+    await page.close();
+  }
+}
+
 /** A page that is open while the service gets a newer website, and needs a file of its own that is gone. */
 async function update(browser: Browser): Promise<void> {
   const { server, link, update: renew, stop } = await serve({ trip: 0, rate: 10_000 });
@@ -207,10 +239,12 @@ const browser = await (program === 'firefox' || program === 'webkit'
   ? playwright(program)
   : chromium(program));
 try {
-  const wrong = (await Promise.all(WIDTHS.map((width) => visit(browser, width)))).flat();
+  const visits = WIDTHS.flatMap((width) => [visit(browser, width), lateFont(browser, width)]);
+  const wrong = (await Promise.all(visits)).flat();
   if (wrong.length) throw new Error(`something moves by itself:\n${wrong.join('\n')}`);
   await update(browser);
   console.log('ok  an open page goes on after an update of the website, with what was typed');
+  console.log('ok  the start page holds still when the font comes late');
   console.log(`ok  ${PAGES.length + 2} pages hold still at ${WIDTHS.join(', ')} px`);
 } finally {
   await browser.stop();
