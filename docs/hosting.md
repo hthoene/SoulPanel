@@ -136,6 +136,7 @@ Cloudflare can change pages on their way. The service forbids it with `Cache-Con
 | WebSockets (Network) | on | no session begins |
 | Bot Fight Mode, Browser Integrity Check, Under Attack Mode, challenges | off | game servers are no browsers and cannot answer a challenge, so `/soulpanel` says that the website cannot be reached. Challenges also set cookies and load scripts, and the page about privacy says that there are none |
 | Web Analytics (automatic), Zaraz, Rocket Loader, Email Address Obfuscation | off | scripts are put into the page, which the browser then refuses, or the mail address of the operator cannot be read |
+| Network Error Logging (Network) | off | browsers send a report to `a.nel.cloudflare.com` when a connection fails, which the page about privacy does not say. It is off once no answer has a header `NEL` any more |
 | Cache | nothing to do; no rule "Cache Everything" | the page is kept, and after an update or with a password the wrong one is delivered |
 
 Cloudflare ends a WebSocket on which nothing was said for a while; the service says something every 30 seconds. Now and then it ends one all the same, and both sides come back by themselves. What Cloudflare sees is what the service sees: addresses, times and amounts, but no contents. It belongs into `SOULPANEL_OPERATOR` and onto [the page about privacy](#the-page-about-privacy).
