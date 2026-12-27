@@ -10,9 +10,10 @@ const link = location.hash.slice(1) || (sessionStorage.getItem('link') ?? '');
 sessionStorage.setItem('link', link);
 history.replaceState(null, '', location.pathname);
 
+const session = parseLink(link);
 const client = new Client({
-  link: parseLink(link),
-  key: await browserKey(),
+  link: session,
+  key: await browserKey(session),
   details: { browser: 'Trial', language: 'en', site: '0.1.0', can: [] },
   connect: webSocket(new URL('/ws', location.href.replace(/^http/, 'ws')).href),
   hear: (said) => heard.push(said),

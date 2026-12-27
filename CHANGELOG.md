@@ -15,6 +15,7 @@ The first version: the plugins of a server are set up in the browser, for a Soul
 
 - `/soulpanel` gives a link, and a code typed in the game lets the browser in. No port is opened and there is no account. `/soulpanel shop` opens one plugin alone.
 - What browser and game server say to each other is encrypted between the two; the website passes it on and cannot read it.
+- Each session has a key of its own in the browser, so game servers cannot tell by it that they have the same browser before them. What you typed and did not save still comes back with your next link.
 - Several sessions at the same time, for one person and for several. They go on after a restart of the game server and a lost connection, with what was typed.
 - A session ends when it is not used, when its person has left the game for long, is banned or no longer on the whitelist, and at once with `/soulpanel end`. `/soulpanel stop` ends everything.
 

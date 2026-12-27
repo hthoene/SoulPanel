@@ -15,7 +15,7 @@ use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Reason, Refused, Value as _};
 
 use crate::Shared;
-use crate::data::{Answer, Place, count, digest_of, fields, hidden, no_answer, nothing, sum, text};
+use crate::data::{Answer, Place, count, fields, hidden, no_answer, nothing, sum, text};
 use crate::files::{Files, Way as Going};
 use crate::guests::Invited;
 use crate::limit::Bucket;
@@ -127,8 +127,8 @@ const LANGUAGE: usize = 35;
 #[derive(Debug)]
 pub(crate) struct State {
     known: Known,
-    /// The public key of the browser and how it calls itself.
-    browser: (Vec<u8>, String),
+    /// How the browser calls itself.
+    browser: String,
     language: Option<String>,
     /// Whether the page knows proposals.
     pub can_propose: bool,
@@ -178,7 +178,7 @@ impl Desk {
             roles: shared.roles(),
             state: Mutex::new(State {
                 known: Known::default(),
-                browser: Default::default(),
+                browser: String::new(),
                 language: None,
                 can_propose: false,
                 open: BTreeMap::new(),
@@ -222,10 +222,10 @@ impl Desk {
 
     /// A browser sits down at it. Nothing is open there yet.
     /// `can`: what its page can do.
-    pub fn opened(&self, key: &[u8], browser: &str, language: &str, can: &[String]) {
+    pub fn opened(&self, browser: &str, language: &str, can: &[String]) {
         let mut state = self.state();
         state.can_propose = can.iter().any(|can| can == "proposals-1");
-        state.browser = (key.to_vec(), browser.to_owned());
+        browser.clone_into(&mut state.browser);
         state.open.clear();
         if state.speaks(language) {
             state.forget_pages();
@@ -272,7 +272,7 @@ impl Desk {
 
     /// How the browser calls itself.
     pub(crate) fn browser(&self) -> String {
-        self.state().browser.1.clone()
+        self.state().browser.clone()
     }
 
     pub(crate) fn tell(&self, news: Data) {
@@ -606,8 +606,8 @@ impl Desk {
         }
     }
 
-    /// The key for what the browser keeps: the same for the same person and browser, and of no use to
-    /// anybody who has only the browser.
+    /// The key for what the browser keeps: the same for the same person, also with the next link, and of
+    /// no use to anybody who has only the browser. The browser's key is another one in each session.
     pub(crate) fn keep(&self) -> Answer {
         let secret = self.shared.disk.secret().map_err(|error| {
             self.shared
@@ -623,8 +623,7 @@ impl Desk {
             who.extend([b"guest", guest.name.as_bytes()].concat());
         }
         let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &secret);
-        let said = [&digest_of(&self.state().browser.0)[..], &who].concat();
-        Ok(Data::bytes(ring::hmac::sign(&key, &said).as_ref()))
+        Ok(Data::bytes(ring::hmac::sign(&key, &who).as_ref()))
     }
 
     /// Something has changed in a plugin: a page or an object of it, by its event.

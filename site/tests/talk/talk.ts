@@ -1,8 +1,8 @@
 import type { Bytes } from '../../src/wire/bytes.ts';
-import { browserKey, forgetBrowser } from '../../src/wire/browser-key.ts';
+import { browserIsIn, browserKey, forgetBrowser } from '../../src/wire/browser-key.ts';
 import { Client, type Ear, type Heard } from '../../src/wire/client.ts';
 import { makeBrowserKey } from '../../src/wire/exchange.ts';
-import { parseLink } from '../../src/wire/link.ts';
+import { type Link, parseLink } from '../../src/wire/link.ts';
 
 /** The lines of `crates/soulpanel-wire/examples/host.rs`. */
 export type Lines = { send(line: string): void; hear(call: (line: string) => void): void };
@@ -127,6 +127,52 @@ class Person {
   }
 }
 
+/** How the browser keeps its keys: one for each session, and not without end. */
+async function keys(one: Link, other: Link): Promise<string[]> {
+  const point = async (link: Link) =>
+    hex(new Uint8Array(await crypto.subtle.exportKey('raw', (await browserKey(link)).publicKey)));
+  const wait = () => new Promise((done) => setTimeout(done, 2));
+  // Two tabs that open the same link at the same moment.
+  const [first, same] = await Promise.all([point(one), point(one)]);
+  check(first === same && first === (await point(one)), 'one session has one key');
+  check(first !== (await point(other)), 'another server gets another key');
+  check(
+    first !== (await point({ ...other, server: one.server })),
+    'also with the key of the first',
+  );
+  check(first !== (await point({ ...one, server: other.server })), 'also in the room of the first');
+
+  await browserIsIn(one);
+  await wait();
+  const many = Array.from({ length: 40 }, (_, at) => ({
+    ...other,
+    room: new Uint8Array(16).fill(at),
+  }));
+  const [oldest] = many;
+  if (!oldest) throw new Error('none');
+  const early = await point(oldest);
+  for (const link of many) {
+    await point(link);
+    await wait();
+  }
+  check(first === (await point(one)), 'links nobody has confirmed push out no open session');
+  check(early !== (await point(oldest)), 'the oldest key goes');
+  const database = await new Promise<IDBDatabase>((done, failed) => {
+    const request = indexedDB.open('soulpanel');
+    request.onsuccess = () => done(request.result);
+    request.onerror = () => failed(new Error('IndexedDB'));
+  });
+  const count = await new Promise<number>((done) => {
+    const request = database.transaction('sessions').objectStore('sessions').count();
+    request.onsuccess = () => done(request.result);
+  });
+  database.close();
+  check(count === 32, `at most 32 keys: ${count}`);
+  await forgetBrowser();
+  check(first !== (await point(one)), 'all keys are forgotten');
+  return ['each session has a key of its own, and the browser keeps 32 at most'];
+}
+
 /** Everything the browser's cryptography and `ring` have to agree on, with the real game server's
  * side at the other end. Fails with the first thing that is wrong; gives what was tried. */
 export async function talk(lines: Lines): Promise<string[]> {
@@ -141,7 +187,7 @@ export async function talk(lines: Lines): Promise<string[]> {
   const address = await link();
 
   const kept = 'indexedDB' in globalThis;
-  const key = kept ? await browserKey() : await makeBrowserKey();
+  const key = kept ? await browserKey(parseLink(address)) : await makeBrowserKey();
   const first = new Person(service, address, key, 'Firefox on Linux');
   const { code } = await first.next('code');
   await said('waits Firefox on Linux');
@@ -200,12 +246,17 @@ export async function talk(lines: Lines): Promise<string[]> {
   done.push('a restart needs no new code, and the link stays used up');
 
   if (kept) {
-    const again = new Person(service, address, await browserKey(), 'Chrome on Linux');
+    const again = new Person(
+      service,
+      address,
+      await browserKey(parseLink(address)),
+      'Chrome on Linux',
+    );
     await again.next('open');
     await said('opened Chrome on Linux');
     check((await first.next('end')).reason === 'elsewhere', 'the older tab is told');
     await forgetBrowser();
-    const other = new Person(service, address, await browserKey(), 'Forgotten');
+    const other = new Person(service, address, await browserKey(parseLink(address)), 'Forgotten');
     check((await other.next('end')).reason === 'used', 'a forgotten browser is a stranger');
     again.client.close();
     done.push('the browser keeps its key over a reload and can forget it');
@@ -228,5 +279,6 @@ export async function talk(lines: Lines): Promise<string[]> {
     stranger.client.close();
   }
   done.push('a wrong server and a wrong secret are noticed before anything is said');
+  if (kept) done.push(...(await keys(parseLink(address), parseLink(wrong))));
   return done;
 }

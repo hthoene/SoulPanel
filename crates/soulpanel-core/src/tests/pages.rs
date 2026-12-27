@@ -1,10 +1,11 @@
+use soulkit::command::Sender;
 use soulkit_api::panel::{Block, Mark, Shape, Where};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
 use super::shop::{SECRET, Way};
 use super::{Scene, at, owner};
-use crate::{Desk, Scope};
+use crate::{Desk, Owner, Scope};
 
 fn prices() -> Data {
     data!({ "ask": "page", "plugin": "shop", "page": "prices" })
@@ -31,11 +32,18 @@ fn the_start_names_what_there_is_and_who_does_not_answer() {
         panic!("{start:?}")
     };
     assert_eq!(keep.len(), 32);
-    // The same browser of another person has another key.
-    assert_eq!(
-        at(&scene.ask(&data!({ "ask": "start" })), "keep"),
-        &Data::Bytes(keep)
-    );
+    // The next session of the same person finds what this one has kept, another person does not.
+    let keep_of = |owner| {
+        let start = scene.desk_of(owner).answer(&data!({ "ask": "start" }));
+        at(&start, "keep").clone()
+    };
+    assert_eq!(keep_of(owner()), Data::Bytes(keep.clone()));
+    let leo = Owner {
+        who: Sender::Player(8),
+        name: "Leo".into(),
+        guest: None,
+    };
+    assert_ne!(keep_of(leo), Data::Bytes(keep));
 }
 
 #[test]

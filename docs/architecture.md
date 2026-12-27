@@ -108,7 +108,7 @@ Both sides make a key for the connection. The server signs with the key the link
 - **Signatures instead of a lasting key for ECDH** (Noise `NKpsk2`, the first plan): `ring` makes ECDH keys for one use only, so a key that serves several browsers and survives a restart would have needed a second library for cryptography. What is protected is the same.
 - **The browser greets first, then the server sends the code.** Only the greeting tells whether the browser is known; and nobody without the secret can take a waiting place.
 - One key for each direction, a running number as nonce that is counted and not sent; new keys with every connection. A message that does not open ends the connection.
-- **The browser's lasting key** is made so that scripts cannot read it out (`extractable: false`) and lies in IndexedDB. It says "the same browser as before", never more: a link is needed as well. Where a browser keeps nothing, a code is needed after each reload.
+- **The browser's key** is another one in each session, so game servers cannot tell together that it is the same browser. It is made so that scripts cannot read it out (`extractable: false`) and lies in IndexedDB. It says "the same browser as before", never more: a link is needed as well. Where a browser keeps nothing, a code is needed after each reload.
 - P-256 and not X25519, because every browser has had it for many years; X25519 came to the last of them in 2025.
 - **It is a protocol of our own, though made of known parts.** It is written down with test vectors before the service is built, read by Soulshale, and part of the security review (PA13).
 
@@ -246,7 +246,7 @@ A session says once, in `start`, what it can (`_can`) and takes (`_limits`), sin
 News from the server: `changed` (fields with new values, only for open pages), `rows`, `gone`, `work` (steps of a save), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
 
 - **The page description is reduced on the server,** before its hash is made: what somebody may not see is not in it.
-- **The hash** is made of the reduced description and the language. The key for the browser's store comes from SoulPanel's own secret, the browser's key and the person; it is sent after the code (specification 18.2).
+- **The hash** is made of the reduced description and the language. The key for the browser's store comes from SoulPanel's own secret and the person; it is sent after the code (specification 18.2).
 - A save goes out **once** with a number the browser makes up; after reconnecting it asks for that number. `not-found` means that it never arrived.
 
 ### 5.3 What follows from speed

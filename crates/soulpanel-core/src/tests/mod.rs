@@ -62,7 +62,7 @@ impl Scene {
         let heard = Arc::clone(&news);
         let way = Box::new(move |one| heard.lock().unwrap().push(one));
         let desk = Desk::new(shared.clone(), 1, owner(), Scope::default(), way);
-        desk.opened(b"key", "Firefox", "en", &["proposals-1".to_owned()]);
+        desk.opened("Firefox", "en", &["proposals-1".to_owned()]);
         Self {
             town,
             shared,
@@ -81,7 +81,7 @@ impl Scene {
             Scope::default(),
             Box::new(|_| {}),
         );
-        desk.opened(b"other", "Chrome", "en", &["proposals-1".to_owned()]);
+        desk.opened("Chrome", "en", &["proposals-1".to_owned()]);
         desk.learn();
         Arc::new(desk)
     }
