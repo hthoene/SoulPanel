@@ -109,7 +109,7 @@ async fn run(settings: Settings) -> Result<(), String> {
             .map_err(|error| format!("the website in {}: {error}", folder.display()))?,
         None => Site::own().map_err(|error| error.to_string())?,
     };
-    site.introduce(&settings.operator)
+    site.introduce(&settings.operator, settings.password.is_some())
         .map_err(|error| error.to_string())?;
     if site.versions().is_empty() {
         log::line("warning: there is no website, only the way for messages");

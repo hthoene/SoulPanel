@@ -291,11 +291,12 @@ class Trial:
 
     def beginning(self):
         server, mia = self.server, self.mia
-        found = [line for line in server.lines if "name the address of its website" in line]
-        self.check("the first start says what to do", len(found) == 1, found)
+        found = [line for line in server.lines if "opens the panel at https://" in line or "for a website of your own" in line]
+        self.check("the first start names the website and how to have another", len(found) == 2, found)
         settings = server.folder / "plugins/soulpanel/config.toml"
         text = settings.read_text()
-        text = text.replace('address = ""', f'address = "http://localhost:{self.port}"', 1)
+        text, count = re.subn(r'(?m)^address = ".*"', f'address = "http://localhost:{self.port}"', text, count=1)
+        self.check("the settings have an address", count == 1, text)
         settings.write_text(text.replace("look-seconds = 10", "look-seconds = 1"))
         server.expect("the address counts", "soulpanel reload", "read again|loaded|Settings")
         server.expect("both plugins are found", "soulpanel status", "Plugins with pages: shop.*zoo")

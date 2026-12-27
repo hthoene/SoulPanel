@@ -1,6 +1,6 @@
 # The protocol between browser and game server
 
-SoulPanel's plugin and its website talk through a small service that both connect to ([how it is run](hosting.md)). This page says what is sent, what the service can see, and what the limits are. **State: main version 1, a draft until the first release.**
+SoulPanel's plugin and its website talk through a small service that both connect to ([how it is run](hosting.md)). This page says what is sent, what the service can see, and what the limits are. **State: main version 1, that of SoulPanel 0.1.0.** What comes later is added without breaking it; before SoulPanel 1.0 that is an aim and no promise.
 
 Code: `crates/soulpanel-wire` (Rust, with `ring`), `crates/soulpanel-service` (the service) and `site/src/wire` (TypeScript, with the browser's WebCrypto). Both are held to the same bytes by `crates/soulpanel-wire/vectors.json`.
 
@@ -218,4 +218,4 @@ The service: every limit reached, with a made-up clock; frames that are none; ra
 
 `scripts/safety.py` goes through a session in Chromium, Firefox and WebKit behind both proxies.
 
-Not tested yet: Safari on a device of Apple, HTTP/2 to the service, and a security review by somebody who did not write it, which comes before the first release.
+Not tested yet: Safari on a device of Apple, and HTTP/2 to the service.

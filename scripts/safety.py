@@ -141,7 +141,7 @@ class Safety(Trial):
         self.file_of_faults = pathlib.Path(env.get("FAULT", os.devnull))
         self.plugins = self.server.folder / "plugins"
         self.settings = self.plugins / "soulpanel/config.toml"
-        self.server.wait_for("name the address of its website", 10)
+        self.server.wait_for("for a website of your own", 10)
         self.set(address=self.where)
         text = self.settings.read_text().replace("look-seconds = 10", "look-seconds = 1")
         if name in ("disk", "kills"):

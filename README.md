@@ -10,24 +10,29 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-none%20yet-e2ac3f" alt="No release yet">
-  <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
+  <a href="https://github.com/hthoene/SoulPanel/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulPanel?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
   <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-newer%20than%200.1.0--beta.40-e2ac3f" alt="Needs a Soulshale newer than 0.1.0-beta.40"></a>
+  <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
-  <a href="https://soulshale.org"><img src="https://img.shields.io/badge/website-soulshale.org-e2ac3f" alt="Website of Soulshale"></a>
+</p>
+
+<p align="center">
+  <a href="https://editor.soulshale.org"><img src="https://img.shields.io/badge/website-editor.soulshale.org-e2ac3f" alt="The website of SoulPanel"></a>
+  <a href="docs/guide.md"><img src="https://img.shields.io/badge/docs-in%20this%20repository-e2ac3f" alt="Documentation"></a>
   <a href="https://discord.soulshale.org"><img src="https://img.shields.io/badge/Discord-join-5865f2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
 <p align="center">
   <a href="#what-it-does">What it does</a> ·
-  <a href="#good-to-know">Good to know</a> ·
-  <a href="#try-it">Try it</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#first-steps">First steps</a> ·
+  <a href="#your-own-website">Your own website</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="#help">Help</a>
 </p>
 
 > [!WARNING]
-> **Nothing here can be installed yet.** Plugin, service and website work together and can be built and tried from this repository. But there is no release and no public website so far.
+> **The first version of SoulPanel is very untested.** Hardly any real server has used it so far, and it changes the settings and contents of your plugins: try it on a copy of your server first. It is actively developed. If something does not work as you expect, please [tell us on GitHub](https://github.com/hthoene/SoulPanel/issues).
 
 > **Built with AI.** SoulPanel is developed with AI. A person decides what is built and what is released, and every change has to pass the automatic checks first.
 
@@ -48,39 +53,37 @@ You want to raise the price of wheat in your shop. Instead of looking for the fi
 - **Others can help:** guests without an account of the game, and people who only propose what somebody else agrees to.
 - **Any plugin can have pages,** in Rust or Java, without web code: [how](docs/for-developers.md).
 
-## Good to know
+### Good to know
 
-| | |
+| What | How it is |
 |---|---|
-| Server | A [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.40. The plugin is native; there is none for the sandbox, which has no way to the outside |
-| Website | not public yet, so for now [your own](docs/hosting.md): one program or container, without a database |
-| Plugins with pages | those that [offer some](docs/for-developers.md) |
-| What is stored | by the website no contents and nothing on a disk: [exactly](docs/hosting.md#what-is-stored). On your game server a [log](docs/guide.md#the-log-and-taking-something-back) |
-| Trust | whoever delivers the website could change it. If you do not accept that, host it yourself |
+| **The website** | is [editor.soulshale.org](https://editor.soulshale.org), run by the people of Soulshale. Your server connects to it only while somebody uses the panel. You can also run [your own](#your-own-website) |
+| **Trust** | the website cannot read what passes through it, but whoever delivers it could change it. If you do not accept that, host it yourself |
+| **What is stored** | by the website no contents and nothing on a disk: [exactly](docs/hosting.md#what-is-stored). On your game server a [log](docs/guide.md#the-log-and-taking-something-back) |
+| **Plugins with pages** | those that [offer some](docs/for-developers.md): SoulEdit, SoulGuard, SoulPlots, SoulWorlds, and any other whose author adds them. Without one there is little to see |
+| **The interface for plugins** | is a draft before 1.0: it can still change, and plugins with pages may then need an update |
+| **WASM** | there is no such package: plugins in the sandbox have no way to the outside |
 
-## Try it
+## Install
 
-**Only the website,** with a made-up game server. It needs [Node.js](https://nodejs.org) 24 or newer.
+1. Make a backup, and check that the server is a [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.40. An older one says that it lacks a plugin interface and goes on without SoulPanel.
+2. Download `soulpanel.soul` from the [releases](https://github.com/hthoene/SoulPanel/releases), copy it into `plugins/` and restart the server.
 
-```sh
-scripts/site.sh
-```
+It is built for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64); so far it has only been tried on Linux with x86_64. Nothing has to be set up, and no port has to be opened.
 
-Then open <http://localhost:5173/>. The strip at the top plays the game, and **Try situations** brings about what otherwise takes a second person or a broken server, such as a conflict or a lost connection.
+## First steps
 
-**All of it,** on Linux, with Rust and Node.js:
+1. **Type `/soulpanel`** in the game as an operator and click the link. It counts for 10 minutes and for one browser.
+2. **Type the code** the page shows in the game: `/soulpanel yes 482913`. Only ever the one on your own screen.
+3. **Change something and save.** The page says of each value whether it is saved, and a log keeps what it was before.
+4. **Let others help:** [roles](docs/guide.md#who-may-do-what) for your team, `/soulpanel invite` for [guests](docs/guide.md#guests-people-without-an-account).
+5. **End it** with `/soulpanel end`. It also ends by itself after 30 minutes without a click.
 
-```sh
-scripts/image.sh                                      # or: npm run build in site/, cargo build -p soulpanel-service
-PROFILE=trial scripts/package.sh --native             # dist/soulpanel.soul
-PLUGIN=examples/shop PROFILE=trial scripts/package.sh --native  # dist/shop.soul, a plugin with pages
-```
-
-Put both packages into `plugins/` of a Soulshale server newer than 0.1.0-beta.40, and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
+**Settings** are in `plugins/soulpanel/config.toml`, each with its default and what it does; `/soulpanel reload` reads them again. To change a text or add a language, put it into `plugins/soulpanel/lang/<language>.json`.
 
 ## Your own website
 
-The website and the service behind it are one small container. With a domain, on a machine with Docker, it is one file to download, two lines to fill in and `docker compose up -d`; the certificate comes by itself. It also runs behind a web server you have, and can ask for a password. There is no image to download before the first release, but you can build it: [how](docs/hosting.md).
+The website and the service behind it are one small container. With a domain, on a machine with Docker, it is one file to download, two lines to fill in and `docker compose up -d`; the certificate comes by itself. It also runs behind a web server you have, and can ask for a password: [how](docs/hosting.md). Then name its address as `site.address` in `plugins/soulpanel/config.toml`, and `/soulpanel reload`.
 
 ## Documentation
 
@@ -102,14 +105,37 @@ The website and the service behind it are one small container. With a domain, on
 | <img src="https://raw.githubusercontent.com/hthoene/SoulEdit/main/docs/assets/logo.svg" width="32" alt=""> | [SoulEdit](https://github.com/hthoene/SoulEdit) | World editing: selections, brushes, schematics and undo |
 | <img src="https://raw.githubusercontent.com/hthoene/SoulGuard/main/docs/assets/logo.svg" width="32" alt=""> | [SoulGuard](https://github.com/hthoene/SoulGuard) | Region protection: who may build, use and fight where |
 | <img src="https://raw.githubusercontent.com/hthoene/SoulPlots/main/docs/assets/logo.svg" width="32" alt=""> | [SoulPlots](https://github.com/hthoene/SoulPlots) | Plots: worlds in which every player gets a place of their own |
+| <img src="https://raw.githubusercontent.com/hthoene/SoulWorlds/main/docs/assets/logo.svg" width="32" alt=""> | [SoulWorlds](https://github.com/hthoene/SoulWorlds) | Many worlds on one server, with portals and separate inventories |
 | <img src="https://raw.githubusercontent.com/hthoene/SoulMCP/main/docs/assets/logo.svg" width="32" alt=""> | [SoulMCP](https://github.com/hthoene/SoulMCP) | AI agents that look after a server, on your terms |
+
+All of them work alone. More plugins: [soulshale.org/plugins](https://soulshale.org/plugins).
 
 ## Help
 
 - [Report a problem](https://github.com/hthoene/SoulPanel/issues) or tell us what is missing. Holes in the security [go another way](SECURITY.md)
 - [Discord](https://discord.soulshale.org): questions and news about Soulshale and its plugins
 
-## For developers
+## Developing SoulPanel
+
+**Only the website,** with a made-up game server. It needs [Node.js](https://nodejs.org) 24 or newer.
+
+```sh
+scripts/site.sh
+```
+
+Then open <http://localhost:5173/>. The strip at the top plays the game, and **Try situations** brings about what otherwise takes a second person or a broken server, such as a conflict or a lost connection.
+
+**All of it,** on Linux, with Rust and Node.js:
+
+```sh
+scripts/image.sh                                      # or: npm run build in site/, cargo build -p soulpanel-service
+PROFILE=trial scripts/package.sh --native             # dist/soulpanel.soul
+PLUGIN=examples/shop PROFILE=trial scripts/package.sh --native  # dist/shop.soul, a plugin with pages
+```
+
+Put both packages into `plugins/` of a Soulshale server and run the service as [described](docs/hosting.md#without-docker-on-ones-own-computer). Name its address as `site.address` in `plugins/soulpanel/config.toml`, then `/soulpanel reload` and `/soulpanel`.
+
+**The checks:**
 
 ```sh
 scripts/quick-check.sh        # what a change can affect, before every push

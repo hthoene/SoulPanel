@@ -6,7 +6,8 @@
 #        image.sh archive    the programs, and one image for all architectures as the file
 #                            target/image/soulpanel.tar. Needs podman or buildah
 #        image.sh push       hands that file as it is to the registry, as IMAGE:VERSION, and prints the
-#                            digest. A tag that is there is never replaced. Needs skopeo, logged in
+#                            digest. A tag that is there is never replaced; if it is the same image,
+#                            that is fine. Needs skopeo, logged in
 #        image.sh follow     lets the tag of the main version, such as :0, lead to IMAGE:VERSION, which
 #                            is what `docker compose up -d --pull always` follows
 #
@@ -86,9 +87,14 @@ all_in_one() {
 }
 
 push() {
-    local said digest=$folder/digest
+    local said own digest=$folder/digest
     [ -f "$archive" ] || fail "$archive is missing: scripts/image.sh archive"
+    own=$(skopeo inspect --raw "oci-archive:$archive" | sha256sum)
     if said=$(skopeo inspect --raw "docker://$image:$version" 2>&1); then
+        if [ "$(skopeo inspect --raw "docker://$image:$version" | sha256sum)" = "$own" ]; then
+            echo "$image:$version@sha256:${own%% *} is there already"
+            return
+        fi
         fail "$image:$version is there already, and versions are never replaced"
     fi
     grep -qiE 'manifest unknown|name unknown|not found' <<<"$said" || fail "$said"

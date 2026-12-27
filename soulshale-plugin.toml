@@ -1,0 +1,9 @@
+#:schema https://soulshale.org/schemas/soulshale-plugin-1.json
+# What the plugin list on soulshale.org shows (https://soulshale.org/plugin-info).
+format = 1
+name = "SoulPanel"
+description = "Set up your plugins in the browser: type a command, open the link, change limits, regions or shops, and take changes back."
+# docs/assets/logo.svg on a dark tile; the list takes no SVG.
+image = "docs/assets/icon.png"
+category = "administration"
+support = "https://github.com/hthoene/SoulPanel/issues"

@@ -30,6 +30,9 @@ use crate::live::plugin_of;
 use crate::state::State;
 use crate::work::Event;
 
+/// How to run a website of one's own.
+const HOSTING: &str = "https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md";
+
 /// What the library has to know about the plugin.
 #[derive(Debug)]
 pub struct SoulPanel;
@@ -46,6 +49,8 @@ struct SoulPanelPlugin {
     state: Arc<State>,
     /// The plugins whose changes are heard.
     heard: Mutex<BTreeSet<String>>,
+    /// Whether there were no settings before this start.
+    is_first: bool,
 }
 
 impl SoulPanelPlugin {
@@ -103,6 +108,7 @@ impl SoulPanelPlugin {
 impl ConcurrentPlugin for SoulPanelPlugin {
     fn load(load: &mut Load<Self, sdk::Concurrent>) -> Result<Self> {
         let folder = data_dir()?;
+        let is_first = !State::has_settings(&folder);
         let (settings, problems) = State::settings(&folder);
         let own = Arc::new(std::sync::OnceLock::<Arc<State>>::new());
         let shared = Arc::clone(&own);
@@ -123,6 +129,7 @@ impl ConcurrentPlugin for SoulPanelPlugin {
         Ok(Self {
             state,
             heard: Mutex::default(),
+            is_first,
         })
     }
 
@@ -142,6 +149,11 @@ impl ConcurrentPlugin for SoulPanelPlugin {
             info!(
                 "/soulpanel opens the panel at {address}. Only while somebody uses it, this server is connected to it"
             );
+            if self.is_first {
+                info!(
+                    "for a website of your own set site.address in plugins/soulpanel/config.toml, then soulpanel reload. How to run one: {HOSTING}"
+                );
+            }
         }
         self.state.settle();
         self.state.restore();

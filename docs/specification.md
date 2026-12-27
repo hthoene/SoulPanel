@@ -778,7 +778,7 @@ A line for each change, refusal, opened and ended session, question and its answ
 
 ### 15.1 On soulshale.org
 
-A subdomain, a small service of its own, our container, run by the people of Soulshale beside their website; they set the version. It delivers the page and passes on sealed messages. It has no accounts and stores nothing on a disk. If it is ever taken offline, one changes `site.address`; plugins, files and commands do not notice.
+`https://editor.soulshale.org`, the default of `site.address`: a small service of its own, our container, run by the people of Soulshale beside their website; they set the version. It delivers the page and passes on sealed messages. It has no accounts and stores nothing on a disk. If it is ever taken offline, one changes `site.address`; plugins, files and commands do not notice.
 
 ### 15.2 Limits of the service
 
@@ -827,7 +827,7 @@ No cookies (but one if the operator has set a password, 7.6), no accounts, no an
 
 | Setting | Default | |
 |---|---|---|
-| `site.address` • | none; the hosted site once there is one | where page and service are |
+| `site.address` • | `https://editor.soulshale.org`, the hosted site | where page and service are |
 | `site.token` • | none | secret; for a website that is not open to everybody (7.6) |
 | `site.enabled` • | `true` | off: no connection outwards, the plugin rests |
 | `site.certificates` • | none | a file with certificates of one's own |
