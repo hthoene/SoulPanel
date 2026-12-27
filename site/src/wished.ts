@@ -25,9 +25,11 @@ export function wanted(): Offered | undefined {
 /**
  * The language plugins are asked for. It is the one this site is in, so that a page and what stands
  * around it are in the same one. Only if the site has none of theirs, a plugin may still have it.
+ * A site in English alone asks for the best one: whoever runs the server may have added it.
  */
 export function wished(): string {
   const all = own();
+  if (languages.length === 0) return (all[0] ?? 'en').slice(0, 35);
   const here = ['en', ...languages.map(({ locale }) => locale)];
   return (all.find((tag) => here.includes(main(tag))) ?? all[0] ?? 'en').slice(0, 35);
 }

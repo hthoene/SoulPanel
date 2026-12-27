@@ -15,7 +15,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - The service between browser and game server, with the website in it: one program or container, limits, orders for the operator, examples for Caddy and nginx ([docs/hosting.md](docs/hosting.md)).
 - One's own website with Docker in a few minutes: `deploy/compose.yaml` brings Caddy and the certificate along, `deploy/compose.behind-proxy.yaml` is for a web server that runs already, and everything of one's own stands in `.env`. The image is there for x86-64 and ARM, and says by itself whether it works (`--healthy`).
 - The website can be closed: with `SOULPANEL_PASSWORD` browsers have to know a password, with `SOULPANEL_TOKEN` game servers show a token, `site.token` in the settings of the plugin. Wrong attempts are limited for each address.
-- Plugins are asked for their pages in the language the website is in, and again when somebody chooses another one; what was typed stays. Whoever knows only English goes on as before (ability `language-1`, [docs/messages.md](docs/messages.md)).
+- Plugins are asked for their pages in the language of the browser. The website itself comes in English. Whoever knows only English goes on as before (ability `language-1`, [docs/messages.md](docs/messages.md)).
 - What a save has become is said and logged only as far as it is on the disk, also after a crash, a full disk or a file changed by hand. `scripts/safety.py` tries this and the ways around the rights.
 - Rights for others than operators: roles in `roles.toml`, also limited to some objects, and single rights of a permission plugin. `/soulpanel roles` lists them and `/soulpanel test` says who decides about a right. A session never gains a right while it is open and loses one at once.
 - Several sessions at the same time, for one person and for several, which go on after a restart of the game server.
@@ -35,6 +35,5 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Proposals of guests count for whoever has invited them: 20 of one person at most.
 - A session ends when its person is out of the game and could not come back, because of a ban or the whitelist.
 - The website stands up to hostile plugins, players and servers: a value that cannot be drawn stops one block and not the page, whoever decides about a change sees all of the value, addresses are shown as they are, and nothing is called done, saved or ended that the server has not said.
-- The website speaks German as well: in a browser set to German, or chosen under "Language" in the menu of the session.
-- The website has a page about privacy in English and German: what the service stores and for how long, and who runs it, which `SOULPANEL_OPERATOR` names.
+- The website has a page about privacy: what the service stores and for how long, and who runs it, which `SOULPANEL_OPERATOR` names.
 - Guides for operators ([docs/guide.md](docs/guide.md)), for a service of one's own ([docs/hosting.md](docs/hosting.md)) and for authors of plugins ([docs/for-developers.md](docs/for-developers.md)).

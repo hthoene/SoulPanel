@@ -2,8 +2,8 @@ import { createElement, Fragment, type ReactNode } from 'react';
 
 /**
  * The words of the site itself. The English text in the code is the key, so that English costs
- * nothing and a text nobody has translated yet still says something. Another language is one file
- * in `lang/`, with these texts and what they are there. `tests/texts.test.ts` compares both.
+ * nothing and a text nobody has translated yet still says something. We deliver no other language.
+ * One of your own is a file in `site/lang/`, with these texts and what they are there. `tests/texts.test.ts` compares both.
  */
 export type Dictionary = Readonly<Record<string, string | Plural>>;
 

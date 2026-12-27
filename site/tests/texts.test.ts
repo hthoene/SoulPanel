@@ -1,6 +1,6 @@
-// Every text of the site can be translated, and each language has all of them.
+// Every text of the site can be translated, and a language that is added in `lang/` has all of them.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -17,7 +17,7 @@ test('every_text_people_read_can_be_translated', () => {
   assert.deepEqual(bare, []);
 });
 
-for (const file of readdirSync(folder)) {
+for (const file of existsSync(folder) ? readdirSync(folder) : []) {
   const own = JSON.parse(readFileSync(new URL(file, folder), 'utf8')) as Dictionary;
   const isRead = Boolean(own['@read']);
   const keys = Object.keys(own).filter((key) => !key.startsWith('@'));

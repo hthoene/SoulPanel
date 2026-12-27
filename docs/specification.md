@@ -513,7 +513,7 @@ An author describes **what** there is, not how it looks. A page is a tree of blo
 | waits | "counts after a restart: 20" |
 | unknown block | 10.10 |
 
-**Texts** are English, or a table by language; the site takes the person's language or English. The site's own words exist in English and German, as the theme brings them.
+**Texts** are English, or a table by language; the site takes the person's language or English. The site's own words are English.
 
 **Keyboard, touch, phone:** everything can be done with the keyboard; targets are at least 44 px on touch; nothing depends on pointing without clicking or on colour alone; what can be dragged has buttons, too. The theme follows these rules already [R: UX.md, AGENTS.md], own components have to.
 
@@ -819,7 +819,7 @@ What the service processes, as a base for the privacy page:
 
 [hosting.md](hosting.md#what-is-stored) has the same with the log and proxies. The page `privacy.html` of the website says it to visitors, with who runs the service (`SOULPANEL_OPERATOR`).
 
-No cookies (but one if the operator has set a password, 7.6), no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: language, light or dark, descriptions of pages (encrypted, 30 days), what was typed and not saved, and the key by which it is recognised, which stays until a button or the browser removes it. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
+No cookies (but one if the operator has set a password, 7.6), no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: light or dark, descriptions of pages (encrypted, 30 days), what was typed and not saved, and the key by which it is recognised, which stays until a button or the browser removes it. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
 
 ## 17. Settings
 

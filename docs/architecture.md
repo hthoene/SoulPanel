@@ -142,7 +142,7 @@ Only `describe`, `page`, `read` and `apply` are needed for a settings page, and 
 |---|---|
 | `_by` | who asks: `kind` (`player`, `console`, `guest`, `agent`), `name`, `player?` (UUID), `for?` (who has invited or agreed). As with `:tools`, any plugin can write it; only the caller the server names is certain. Missing or unknown, `kind` counts as `guest` |
 | `_can` | what the asking side understands beyond the first version (6.2). **With every request,** not only with `describe`: an owner has several readers, forgets them with a reload, and must not have to remember what each of them can |
-| `_language` | the language for texts, also those of refusals; otherwise English. It is the one the website is in: the one chosen there, or the first of the browser's that the website has. Only if it has none of them, the first of the browser's |
+| `_language` | the language for texts, also those of refusals; otherwise English. It is the first of the browser's, since the website itself comes in English and the server may have files for others |
 | `_limits` | the asking side takes more than everybody has to (4.6) |
 
 ### 4.2 Blocks and shapes
@@ -599,7 +599,7 @@ flowchart LR
 | **PA10** SoulPlots | versions in `plot.change`, search; plots, works, areas | PA7 |
 | **PA11** SoulWorlds | together with its own packages | PA7, SoulWorlds |
 | **PA12** Rights | roles, `only`, guests, questions, proposals, log, undo, `test`; the whole table of specification 6 and 7 as tests | PA7 |
-| **PA15** Site: catalog | all blocks of P1, each with example and states; keyboard and phone; German | PA7 |
+| **PA15** Site: catalog | all blocks of P1, each with example and states; keyboard and phone | PA7 |
 | **PA16** Files | pieces, helper, preview, export. **Done** | PA7 |
 | **PA13** Launch | **security review by somebody who did not write it** (recommended before the public launch), privacy page with the table of specification 16, documentation, self-hosting package, recorded messages of 1.0 | all of P1 |
 | **PA14** SoulMCP | reads `<id>:panel` for its settings functions | PA3 |
