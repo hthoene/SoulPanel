@@ -18,6 +18,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **German:** players whose game is set to German read SoulPanel in German. The new setting `messages.default-language` says what players read whose own language has no texts. [How to add a language](https://github.com/hthoene/SoulKit/blob/main/docs/translating.md)
 - What the plugin says on the page, such as refusals, results and the log, is in the language of the page. Lines of the log from before stay English.
 - Plugins are asked for their pages in the language the website is in, and again when somebody chooses another one; what was typed stays. Whoever knows only English goes on as before (ability `language-1`, [docs/messages.md](docs/messages.md)).
+- A change made in the game shows on an open page at once for plugins in WebAssembly and in Java as well, instead of up to `look-seconds` later.
 - What a save has become is said and logged only as far as it is on the disk, also after a crash, a full disk or a file changed by hand. `scripts/safety.py` tries this and the ways around the rights.
 - Rights for others than operators: roles in `roles.toml`, also limited to some objects, and single rights of a permission plugin. `/soulpanel roles` lists them and `/soulpanel test` says who decides about a right. A session never gains a right while it is open and loses one at once.
 - Several sessions at the same time, for one person and for several, which go on after a restart of the game server.
