@@ -9,6 +9,7 @@ the pinned release. `trial.py` tries everything with the service and a browser.
 """
 
 import atexit
+import contextlib
 import hashlib
 import os
 import pathlib
@@ -60,6 +61,11 @@ def launch(command, **more):
     """Starts a program that ends with this script, and whatever the program starts with it."""
     if not STARTED:
         atexit.register(lambda: end(*STARTED))
+    # A trial may start hundreds, more than the files it may have open.
+    for old in STARTED:
+        if old.stdin and old.poll() is not None:
+            with contextlib.suppress(OSError):
+                old.stdin.close()
     process = subprocess.Popen(command, start_new_session=True, **more)
     STARTED.append(process)
     return process
@@ -169,8 +175,8 @@ class Server:
             self.wait_for(r"Done \(", wait)
 
     def read(self):
-        with open(self.folder / "console.log", "w") as log:
-            for line in self.process.stdout:
+        with self.process.stdout as said, open(self.folder / "console.log", "w") as log:
+            for line in said:
                 line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())
                 print(line, file=log, flush=True)
                 with self.news:

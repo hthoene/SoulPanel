@@ -74,10 +74,11 @@ class Program:
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
-        for line in self.process.stdout:
-            with self.news:
-                self.lines.append(line.rstrip())
-                self.news.notify_all()
+        with self.process.stdout as said:
+            for line in said:
+                with self.news:
+                    self.lines.append(line.rstrip())
+                    self.news.notify_all()
 
     def say(self, line):
         start = len(self.lines)
