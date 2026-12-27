@@ -23,9 +23,9 @@ export function WorkView({ work }: { readonly work: Work }) {
   const panel = usePanel();
   const [problem, setProblem] = useState<string>();
   const [isStopping, setStopping] = useState(false);
-  const { id, title, share, end, since, by, canStop } = work;
+  const { id, title, share, end, since, by, canStop, said } = work;
   const facts = [
-    work.text,
+    work.text !== said && work.text,
     by !== undefined && t('by {name}', { name: by }),
     since !== undefined && ago(since),
     !canStop && !end && t('It cannot be stopped'),
@@ -42,6 +42,7 @@ export function WorkView({ work }: { readonly work: Work }) {
           {...(share !== undefined && { value: share, max: 1, formatValue: percent })}
         />
       )}
+      {said && <p>{said}</p>}
       <p className="sp-help">{facts.join(' · ')}</p>
       {canStop && !end && (
         <Button
