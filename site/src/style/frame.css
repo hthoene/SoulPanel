@@ -64,6 +64,10 @@ body > .sp-hidden {
   display: flex;
   align-items: center;
   gap: var(--s2g-space-3);
+
+  &[data-waits] {
+    visibility: hidden;
+  }
 }
 
 .sp-search-button.s2g-button {

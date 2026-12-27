@@ -7,6 +7,7 @@ import { Skeleton } from '@slop2gether/react/skeleton';
 import { TextLink } from '@slop2gether/react/text-link';
 import { lazy, Suspense, useEffect } from 'react';
 import { dress, fetched } from '../fetched.ts';
+import { drawLater } from '../parts/draw-later.ts';
 import { usePanel, usePart } from '../panel.ts';
 import { addressOf, ownAddress } from '../route.ts';
 import { onTimeline } from './moment.ts';
@@ -28,6 +29,8 @@ export function StartScreen() {
   const hasWork = usePart((state) => state.work.length > 0);
   const toDecide = usePart((state) => state.toDecide);
   const isKnown = start !== undefined;
+  // What is said above the plugins would push them down.
+  const isLookedAt = usePart((state) => state.isLookedAt);
   useEffect(() => {
     if (isKnown) void panel.loadLog();
   }, [panel, isKnown]);
@@ -89,7 +92,7 @@ export function StartScreen() {
       )}
       <div className="sp-start">
         <section aria-label={t('Plugins')} className="sp-plugins">
-          {start && !plugins.length && (
+          {isLookedAt && !plugins.length && (
             <EmptyState
               heading={t('No plugin has pages yet')}
               description={t(
@@ -97,30 +100,32 @@ export function StartScreen() {
               )}
             />
           )}
-          {!start && [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />)}
-          {plugins.map(({ id, title, version, help, state, pages, settings }) => (
-            <Card key={id} heading={title} headingAs="h2">
-              <p className="sp-help">{[help, version].filter(Boolean).join(' · ')}</p>
-              {state && <p>{state}</p>}
-              <ul className="sp-page-links">
-                {pages.map((page) => (
-                  <li key={page.id}>
-                    <a href={addressOf({ plugin: id, page: page.id })}>
-                      <span>{page.title}</span>
-                      {page.count !== undefined && <span>{number(page.count)}</span>}
-                    </a>
-                  </li>
-                ))}
-                {settings.size > 0 && (
-                  <li>
-                    <a href={ownAddress('settings-file', new URLSearchParams({ plugin: id }))}>
-                      <span>{t('Settings as a file')}</span>
-                    </a>
-                  </li>
-                )}
-              </ul>
-            </Card>
-          ))}
+          {!isLookedAt && [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />)}
+          {(isLookedAt ? plugins : []).map(
+            ({ id, title, version, help, state, pages, settings }) => (
+              <Card key={id} ref={drawLater} heading={title} headingAs="h2">
+                <p className="sp-help">{[help, version].filter(Boolean).join(' · ')}</p>
+                {state && <p>{state}</p>}
+                <ul className="sp-page-links">
+                  {pages.map((page) => (
+                    <li key={page.id}>
+                      <a href={addressOf({ plugin: id, page: page.id })}>
+                        <span>{page.title}</span>
+                        {page.count !== undefined && <span>{number(page.count)}</span>}
+                      </a>
+                    </li>
+                  ))}
+                  {settings.size > 0 && (
+                    <li>
+                      <a href={ownAddress('settings-file', new URLSearchParams({ plugin: id }))}>
+                        <span>{t('Settings as a file')}</span>
+                      </a>
+                    </li>
+                  )}
+                </ul>
+              </Card>
+            ),
+          )}
         </section>
         {log.length > 0 && (
           <section className="sp-log">

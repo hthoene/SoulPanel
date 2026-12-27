@@ -661,17 +661,21 @@ function Moving({
   }
   return (
     <p className="sp-help sp-moving">
-      {state === 'loading' &&
-        t('Fetching all {many}, so that they can be moved …', { many: noun.many })}
       {state === 'long' &&
         t('More than {things} cannot be moved here. Change “{title}” of one instead.', {
           things: count(MOST_BY_HAND, noun),
           title: number.title,
         })}
-      {state === 'ready' && (
+      {(state === 'loading' || state === 'ready') && (
+        // Both keep the room of the longer one.
         <>
-          {t('Drag a row by its handle to move it.')}{' '}
-          <span className="sp-keys"> {t('Or press ↑ or ↓ on the handle.')}</span>
+          <span aria-hidden={state !== 'loading'}>
+            {t('Fetching all {many}, so that they can be moved …', { many: noun.many })}
+          </span>
+          <span aria-hidden={state !== 'ready'}>
+            {t('Drag a row by its handle to move it.')}{' '}
+            <span className="sp-keys"> {t('Or press ↑ or ↓ on the handle.')}</span>
+          </span>
         </>
       )}
     </p>

@@ -88,6 +88,8 @@ export type State = {
   readonly followed: Readonly<Record<string, Followed>>;
   /** What goes on on the server, or was finished a moment ago. */
   readonly work: readonly Work[];
+  /** Whether it was asked once what goes on and what waits for a decision. */
+  readonly isLookedAt: boolean;
   /** Whether all of `drafts` survive a reload of the page. */
   readonly kept: boolean;
   readonly saving?: SaveStep;
@@ -153,6 +155,7 @@ export class Panel {
       forms: {},
       followed: {},
       work: [],
+      isLookedAt: false,
       toDecide: 0,
       kept: true,
     };
@@ -266,8 +269,9 @@ export class Panel {
     await Promise.all([
       withStart && this.#start(),
       this.#state.log && this.loadLog(),
-      this.loadWork(),
-      this.#countProposals(),
+      Promise.all([this.loadWork(), this.#countProposals()]).then(() => {
+        if (!this.#state.isLookedAt) this.#set({ isLookedAt: true });
+      }),
       ...[...each.values()].map((place) => this.load(place)),
     ]);
   }

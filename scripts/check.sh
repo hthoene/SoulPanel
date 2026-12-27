@@ -44,6 +44,12 @@ through() {
     node site/tests/talk/service.ts "$TARGET/debug" "$chromium" "${proxies[@]}"
 }
 
+steady() {
+    local chromium
+    chromium=${CHROMIUM:-$(command -v chromium || command -v google-chrome)} || return 1
+    node site/tests/speed/steady.ts "$chromium"
+}
+
 # Each trial starts as soon as what it needs is built, beside the checks that still run.
 trials() {
     local both=() packages=() running=()
@@ -57,6 +63,7 @@ trials() {
         return 1
     fi
     step "talk through the service" through & running+=($!)
+    step "pages that hold still" steady & running+=($!)
     if all "${packages[@]}"; then
         SKIP_BUILD=1 step "trial on a server" scripts/trial.py & running+=($!)
         step "contents of the package" python3 scripts/bundle.py verify & running+=($!)

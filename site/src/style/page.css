@@ -124,9 +124,12 @@
   padding: var(--s2g-space-4) var(--_inset);
   border-block-start: var(--s2g-border-width) solid var(--s2g-border);
   color: var(--s2g-text);
-  /* A page can have hundreds: the browser only draws those near the window. */
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 5.5rem;
+
+  /* See draw-later.ts. */
+  &[data-later] {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 5.5rem;
+  }
 
   .sp-fields:last-child > &:last-child {
     margin-block-end: calc(-1 * var(--_inset));
@@ -438,8 +441,7 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   gap: var(--s2g-space-4);
 
-  /* One for each plugin, of which only the first few are seen. */
-  & > * {
+  & > [data-later] {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 12rem;
   }
