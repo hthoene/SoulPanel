@@ -23,11 +23,15 @@ use crate::{Ask, Away, Offers, Server, Standing};
 /// Never to be found anywhere outside the shop.
 pub const SECRET: &str = "sesame-sesame";
 
-/// The texts as the server has them: English, then German.
+/// The texts as the server has them: English, then a few that somebody has added in German.
 static LANGUAGES: LazyLock<[BTreeMap<String, String>; 2]> = LazyLock::new(|| {
     [
         include_str!("../../../../lang/en_us.json"),
-        include_str!("../../../../lang/de.json"),
+        r#"{
+            "soulpanel.away.you": "Du bist nicht im Spiel.",
+            "soulpanel.done.saved": "%s: gespeichert",
+            "soulpanel.page.hidden": "Das gibt es nicht."
+        }"#,
     ]
     .map(|texts| serde_json::from_str(texts).unwrap())
 });

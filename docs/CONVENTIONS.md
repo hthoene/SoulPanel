@@ -27,7 +27,7 @@ When goals collide, the higher one wins:
 
 Everything in the repository is in English: code, comments, documentation, texts for players, commit messages and branch names. Texts for players live in language files, so that an admin can change them or add a language.
 
-One exception: translations, as `lang/<language>.json` beside `en_us.json`. The file has the name of the language alone, `de.json`, which players from all its countries read; one with a country, `pt_br.json`, holds only what differs there. A language ships once somebody who speaks it has read it, whoever or whatever wrote it.
+Only `en_us.json` ships. Other languages are files on the server, `plugins/<plugin>/lang/<language>.json`, which whoever runs it adds. [How that is done](https://github.com/hthoene/SoulKit/blob/main/docs/translating.md).
 
 ## Structure
 
@@ -198,7 +198,7 @@ similar_names = "allow"
 - **One boundary to the server:** `src/connection.ts`, which `src/session.ts` fills with the real protocol. Nothing else knows where answers come from. [messages.md](messages.md) says what is asked; a change there changes `src/read/` and the made-up game server in `src/demo/` in the same commit.
 - **Only `src/read/` looks into messages,** with the functions of `parts.ts`: a missing or wrong part is `undefined` and never an error.
 - **Pages are drawn from descriptions.** No page of a plugin is written by hand. A new kind of field or block is one file in `src/fields/` or `src/blocks/` and one line in the register there. What a later version may send is in `src/demo/newer.ts` and its test.
-- **Every text goes through `src/text.ts`:** `t('Delete {title}?', { title })`, `plural(…)` with a number, `rich(…)` with elements in it. The English text is the key. A language is one file, `site/lang/<language>.json`, and a test names what is missing in it or was forgotten in the code. It is delivered only with `@read`: once somebody who speaks it has read it. Until then only the demo has it.
+- **Every text goes through `src/text.ts`:** `t('Delete {title}?', { title })`, `plural(…)` with a number, `rich(…)` with elements in it. The English text is the key. We deliver no other language. In a build of one's own it is one file, `site/lang/<language>.json`, and a test names what is missing in it or was forgotten in the code. Without `@read` in it only the demo has it.
 - **Everything from servers and plugins is untrusted text:** no `dangerouslySetInnerHTML`, no address from outside as a link without a check.
 - **Strict Content-Security-Policy:** no inline script or style in the HTML, nothing from elsewhere.
 - **Every state is drawn:** loading, empty, error, no right, changed, conflict, waiting. Nothing jumps when one follows another.

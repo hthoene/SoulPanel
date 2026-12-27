@@ -49,6 +49,10 @@ class People(Safety):
         super().__init__("people", DIST / "warden.soul")
         self.file_of_roles = self.plugins / "soulpanel/roles.toml"
         self.file_of_roles.write_text(ROLES)
+        # A language that whoever runs the server has added.
+        added = self.plugins / "soulpanel/lang/de.json"
+        added.parent.mkdir(exist_ok=True)
+        added.write_text(json.dumps({"soulpanel.away.you": "Du bist nicht im Spiel."}))
         self.expect("soulpanel reload", "read again|loaded|Settings")
         self.tom = self.joins("Tom")
         for node in ("use", "role.shop", "role.carer"):

@@ -176,7 +176,7 @@ Then look whether the rest is true for you:
 - **Cookies:** the page says that there are none. That is no longer true with [a password](#only-for-some-people), nor if something in front of the service sets some.
 - **Another text:** take the website out of the program (`site/dist` after `npm run build` in `site/`), put it into a folder `1` below the one `SOULPANEL_SITE` names, and change `1/privacy.html` there. After an update it has to be done again.
 
-The page has the text in English and in German and shows the one the visitor's browser is set to. Whoever changes one changes both. This is no legal advice.
+This is no legal advice.
 
 ## Settings
 

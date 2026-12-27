@@ -52,12 +52,6 @@
   }
 }
 
-/* Without scripts all languages stand there, one below the other. */
-:root[data-only='en'] article:not([lang='en']),
-:root[data-only='de'] article:not([lang='de']) {
-  display: none;
-}
-
 /* What the operator writes has lines of its own. */
 .sp-operator {
   white-space: pre-line;
