@@ -594,7 +594,7 @@ class People(Safety):
         browser.change("shop", "settings", price=12)
         self.check("it saves", browser.saves("shop"))
         browser.press("Count all eggs")
-        self.check("work goes on and ends", browser.shows("eggs"), browser.text())
+        self.check("work goes on, and the page says what came of it", browser.shows("There are 12 eggs."), browser.text())
 
         # What a mark of the server makes stricter is asked about in the game, for all of them at once.
         text = self.settings.read_text()
