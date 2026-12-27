@@ -280,6 +280,14 @@ class Trial:
         self.mia.say(f"soulpanel yes {code}")
         self.browser.shows("Overview")
 
+    def operator(self):
+        """Makes Mia one, and waits until the server lets them type what only operators may."""
+        self.server.expect("an operator", "op Mia", "Mia a server op|Nothing changed")
+        end = time.monotonic() + SECONDS
+        while "session" not in (said := self.mia.types("soulpanel sessions", "session|Unknown")) and time.monotonic() < end:
+            time.sleep(0.2)
+        self.check(f"the right counts within {SECONDS} s", "session" in said and not said.startswith("NOTHING"), said)
+
     def beginning(self):
         server, mia = self.server, self.mia
         found = [line for line in server.lines if "name the address of its website" in line]
@@ -291,7 +299,7 @@ class Trial:
         server.expect("the address counts", "soulpanel reload", "read again|loaded|Settings")
         server.expect("both plugins are found", "soulpanel status", "Plugins with pages: shop.*zoo")
         self.hears("nothing for others than operators", mia.types("soulpanel", "."), "Unknown|permission|not")
-        server.expect("an operator", "op Mia", "Mia")
+        self.operator()
 
     def door(self):
         browser, mia = self.browser, self.mia
@@ -417,7 +425,7 @@ class Trial:
         self.enter()
         server.say("deop Mia")
         self.check("without the rights it is over at once", browser.shows("type this in the game"), browser.text())
-        server.expect("an operator again", "op Mia", "Mia a server op|Nothing changed")
+        self.operator()
         self.enter("soulpanel shop")
         self.check("a session for one plugin", "zoo" not in browser.text(), browser.text())
         mia.say("soulpanel end")
