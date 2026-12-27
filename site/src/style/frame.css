@@ -68,8 +68,9 @@ body > .sp-hidden {
   overflow-wrap: anywhere;
 }
 
-/* It stands below everything, so it would be pushed away by what is still on its way. */
-main:has(.s2g-skeleton, .sp-start[data-waits]) .sp-whose {
+/* It stands below everything, so it would be pushed away by what is still on its way. But a game server
+ * that never sends the rest must not hide it. */
+main:has(.s2g-skeleton, .sp-start[data-waits]) .sp-whose:not([data-late]) {
   visibility: hidden;
 }
 

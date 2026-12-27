@@ -156,6 +156,14 @@ async function visit(browser: Browser, width: number): Promise<string[]> {
     await until('the list of work', () => page.see<boolean>(isThere('main .sp-work-list')));
     await until('the start page', () => page.see<boolean>(isThere('main .sp-page-links a')));
     await check('start page while something goes on');
+    // A game server that never sends all of a page cannot hide whose page it is.
+    await page.see(`location.hash = '#/shop/settings'; 0`);
+    await until('the page', () => page.see<boolean>(isThere('main input')));
+    await page.see(
+      `document.getElementById('main').append(Object.assign(document.createElement('i'), { className: 's2g-skeleton' })); 0`,
+    );
+    const whose = `getComputedStyle(document.querySelector('.sp-whose')).visibility === 'visible'`;
+    await until('whose page it is', () => page.see<boolean>(whose));
   } finally {
     stop();
     await page.close();

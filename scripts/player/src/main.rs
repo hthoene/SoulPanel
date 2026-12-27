@@ -1,5 +1,6 @@
 //! A player for tests: `player <port> <name> [language]`. Types each line of stdin as a command and prints
-//! what the server says, as `chat <JSON>`. The end of stdin lets the player leave.
+//! `ready` once they are in the game, and what the server says, as `chat <JSON>`. The end of stdin lets
+//! the player leave.
 
 use std::error::Error;
 use std::io::{BufRead as _, ErrorKind};
@@ -43,7 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map_while(Result::ok)
             .try_for_each(|line| typed.send(line))
     });
-    println!("ready");
+    let mut is_in = false;
     loop {
         match lines.try_recv() {
             Ok(command) => client.send(&to::ChatCommand {
@@ -66,14 +67,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 desired_chunks_per_tick: 64.0,
             })?,
             Ok(From::KeepAlive(alive)) => client.send(&to::KeepAlive { id: alive.id })?,
-            Ok(From::PlayerPosition(new)) => client.send(&to::AcceptTeleportation {
-                id: new.teleport_id,
-                x: new.change.position.x,
-                y: new.change.position.y,
-                z: new.change.position.z,
-                y_rot: 0.0,
-                x_rot: 0.0,
-            })?,
+            Ok(From::PlayerPosition(new)) => {
+                client.send(&to::AcceptTeleportation {
+                    id: new.teleport_id,
+                    x: new.change.position.x,
+                    y: new.change.position.y,
+                    z: new.change.position.z,
+                    y_rot: 0.0,
+                    x_rot: 0.0,
+                })?;
+                // Only now do plugins find the player in the game.
+                if !std::mem::replace(&mut is_in, true) {
+                    println!("ready");
+                }
+            }
             Ok(From::SystemChat(message)) => println!("chat {}", message.content.to_json_string()),
             Ok(From::Disconnect(why)) => return Err(format!("sent away: {why:?}").into()),
             _ => {}

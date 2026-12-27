@@ -5,7 +5,7 @@ use soulkit_api::sdk::data;
 
 use super::shop::{SECRET, Way};
 use super::{Scene, at, owner};
-use crate::{Desk, Owner, Scope};
+use crate::{Desk, Guest, Owner, Scope};
 
 fn prices() -> Data {
     data!({ "ask": "page", "plugin": "shop", "page": "prices" })
@@ -43,7 +43,18 @@ fn the_start_names_what_there_is_and_who_does_not_answer() {
         name: "Leo".into(),
         guest: None,
     };
-    assert_ne!(keep_of(leo), Data::Bytes(keep));
+    assert_ne!(keep_of(leo), Data::Bytes(keep.clone()));
+    // Nor does a guest of theirs, or another guest.
+    let guest = |name: &str| Owner {
+        guest: Some(Guest {
+            name: name.to_owned(),
+            role: "admin".to_owned(),
+        }),
+        ..owner()
+    };
+    let lena = keep_of(guest("Lena"));
+    assert_ne!(lena, Data::Bytes(keep));
+    assert_ne!(lena, keep_of(guest("Tom")));
 }
 
 #[test]
