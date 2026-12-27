@@ -4,6 +4,7 @@
  * guess how high they are; nobody has seen them yet, so nothing moves under a finger.
  */
 const FIRST = 24;
+const FIRST_OF_PHONE = 8;
 const EACH = 12;
 
 const late = new Set<HTMLElement>();
@@ -27,13 +28,20 @@ function show(row: HTMLElement): void {
 }
 
 /** For the `ref` of each row. */
-export function drawLater(row: HTMLElement | null) {
+export const drawLater = (row: HTMLElement | null) => draw(row, FIRST);
+
+/** For cards, which are higher: on a phone they stand below each other, and fewer fill the window. */
+export const drawCardLater = (card: HTMLElement | null) =>
+  // Asking for the size of the window instead would make the browser lay out the page for each.
+  draw(card, screen.width < 600 ? FIRST_OF_PHONE : FIRST);
+
+function draw(row: HTMLElement | null, first: number) {
   if (!row) return undefined;
   if (!isGoing) {
     isGoing = true;
     requestAnimationFrame(goOn);
   }
-  if (atOnce++ >= FIRST) {
+  if (atOnce++ >= first) {
     row.dataset.later = '';
     late.add(row);
   }

@@ -75,6 +75,19 @@ async function visit(chromium: Chromium, width: number): Promise<string[]> {
       );
       await check(address);
     }
+    // What goes on stands above the plugins, and its list is a file of its own.
+    await page.see(`location.hash = '#/worlds/worlds/arena'; 0`);
+    const draw = `[...document.querySelectorAll('main button')].find((one) => one.innerText === 'Draw the map')`;
+    await until('the button', () => page.see<boolean>(`!!${draw}`));
+    await page.see(`${draw}.click()`);
+    await until('the work', () =>
+      page.see<boolean>(isThere('main progress, main [role=progressbar]')),
+    );
+    await page.see(`location.hash = '#/'; 0`);
+    await page.call('Page.reload');
+    await until('the list of work', () => page.see<boolean>(isThere('main .sp-work-list')));
+    await until('the start page', () => page.see<boolean>(isThere('main .sp-page-links a')));
+    await check('start page while something goes on');
   } finally {
     stop();
     await page.call('Page.close');
@@ -86,7 +99,7 @@ const chromium = await Chromium.start(program);
 try {
   const wrong = (await Promise.all(WIDTHS.map((width) => visit(chromium, width)))).flat();
   if (wrong.length) throw new Error(`something moves by itself:\n${wrong.join('\n')}`);
-  console.log(`ok  ${PAGES.length + 1} pages hold still at ${WIDTHS.join(' and ')} px`);
+  console.log(`ok  ${PAGES.length + 2} pages hold still at ${WIDTHS.join(' and ')} px`);
 } finally {
   await chromium.stop();
 }
