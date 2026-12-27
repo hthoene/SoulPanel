@@ -556,7 +556,7 @@ Not covered: Safari on a real Apple device, a real full file system, and power f
 | | Desktop | Phone | Goal | |
 |---|---|---|---|---|
 | **G1** the code | 0.50 s | 1.8 s | 1 s; 3 s | yes |
-| **G2** the start page | 0.16 s | 0.54 s | 0.3 s; 1 s | yes |
+| **G2** the start page | 0.16 s | line and processor together 0.74 to 1.02 s, middle 0.80 s; least on the clock 0.63 s (27 December 2026) | 0.3 s; 1 s | yes, on the phone with little to spare |
 | **G3** a page of 50 settings | 0.22 s | 0.72 s | 0.3 s; 1 s | yes |
 | **G4** the same again, after a reload | 0.17 s | 0.38 to 0.67 s; line and processor together 0.46 s | 0.2 s; 0.6 s | yes, on the phone with little to spare |
 | **G5** table: first page, sorted, searched | 0.14, 0.13, 0.06 s | 0.35, 0.29, 0.07 s | 0.3 s; 0.8 s | yes |
@@ -567,6 +567,8 @@ Not covered: Safari on a real Apple device, a real full file system, and power f
 | **G10** 100 rows | 2.3 kB | | 10 kB | yes |
 | **G11** one changed value | 155 bytes | | 512 bytes | yes |
 | **G17** keyboard alone; 360 px | every page and flow, light and dark, in Chromium, Firefox and WebKit | | | yes |
+
+G2 on the phone was measured anew with 30 to 110 programs waiting, in turns with the version before it (1.03 to 2.03 s). What goes on and what waits for a decision is asked before the start page itself, so that everything above the plugins is known with it: the page is drawn once and nothing moves. `tests/speed/steady.ts` holds that.
 
 G8 to G10 are of made-up texts, which repeat themselves and so become smaller than real ones. Not tried: dragging rows by touch in Firefox and WebKit (the buttons for it work), and real phones.
 
