@@ -73,15 +73,13 @@ async fn files_are_packed_and_kept() {
 fn the_page_about_privacy_names_the_operator_as_plain_text() {
     let page = |operator: &str| {
         let mut site = Site::default();
-        let text = "<p>%operator%</p><p>%operator:de%</p>".into();
+        let text = "<p>%operator%</p>".into();
         site.add("1/privacy.html", text).unwrap();
         site.introduce(operator).unwrap();
         String::from_utf8(site.get("1/privacy.html").unwrap().plain.to_vec()).unwrap()
     };
-    let named = "<p>A &amp; &lt;b&gt;\n1 Road</p>";
-    assert_eq!(page("A & <b>\n1 Road"), named.repeat(2));
-    let unknown = page(" ");
-    assert!(unknown.contains("not written down yet") && unknown.contains("noch nicht"));
+    assert_eq!(page("A & <b>\n1 Road"), "<p>A &amp; &lt;b&gt;\n1 Road</p>");
+    assert!(page(" ").contains("not written down yet"));
 }
 
 #[tokio::test(start_paused = true)]

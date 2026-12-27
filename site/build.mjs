@@ -17,9 +17,8 @@ const out = new URL(`${folder}/`, import.meta.url).pathname;
 const entry = demo ? 'src/demo/main.tsx' : 'src/main.ts';
 /** All building blocks with their states, a page of its own in the demo. */
 const CATALOG = 'src/demo/catalog/main.tsx';
-/** The page about privacy has its styles, and a script that only chooses the language. */
+/** The page about privacy has its styles. */
 const PRIVACY = 'src/style/privacy.css';
-const PRIVACY_LANGUAGE = 'src/privacy.ts';
 /** The page for a password, which the service shows if it has one. */
 const PASSWORD = 'src/style/password.css';
 const PASSWORD_PAGE = 'src/password.ts';
@@ -83,7 +82,6 @@ const page = {
       ]) {
         const text = (await readFile(`src/${file}`, 'utf8'))
           .replace('%mode%', name(mode))
-          .replace('%language%', built(PRIVACY_LANGUAGE))
           .replace('%password%', built(PASSWORD_PAGE))
           .replace('%style%', built(style));
         await writeFile(join(out, file), text);
@@ -173,7 +171,10 @@ const languages = {
       namespace: 'languages',
     }));
     build.onLoad({ filter: /.*/, namespace: 'languages' }, async () => {
-      const files = (await readdir(folder)).filter((name) => name.endsWith('.json')).toSorted();
+      // Without other languages there is no folder.
+      const files = (await readdir(folder).catch(() => []))
+        .filter((name) => name.endsWith('.json'))
+        .toSorted();
       const all = [];
       for (const file of files) {
         const {
@@ -203,7 +204,6 @@ const options = {
     main: entry,
     mode: 'src/mode.ts',
     privacy: PRIVACY,
-    'privacy-language': PRIVACY_LANGUAGE,
     password: PASSWORD,
     'password-page': PASSWORD_PAGE,
     ...(demo && { catalog: CATALOG }),

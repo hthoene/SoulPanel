@@ -20,18 +20,10 @@ const PAGE: &str = "index.html";
 const PRIVACY: &str = "privacy.html";
 /// The page that asks for the password, if there is one.
 const PASSWORD: &str = "password.html";
-/// The place in each of its languages for whoever runs the service, and what is said there as long
-/// as nobody has filled it in.
-const OPERATOR: [(&str, &str); 2] = [
-    (
-        "%operator%",
-        "Whoever runs this service has not written down yet who they are.",
-    ),
-    (
-        "%operator:de%",
-        "Wer diesen Dienst betreibt, hat noch nicht aufgeschrieben, wer das ist.",
-    ),
-];
+/// The place in it for whoever runs the service.
+const OPERATOR: &str = "%operator%";
+/// What is said there as long as nobody has filled it in.
+const UNKNOWN: &str = "Whoever runs this service has not written down yet who they are.";
 /// Files below this size are not worth packing.
 const PACK_FROM: usize = 512;
 /// All files of a folder together. More is no website of ours but the wrong folder.
@@ -154,15 +146,12 @@ impl Site {
             .map(|(name, file)| (name.clone(), file.plain.clone()))
             .collect();
         for (name, plain) in pages {
-            let mut page = String::from_utf8_lossy(&plain).into_owned();
-            for (place, unknown) in OPERATOR {
-                let who = if operator.is_empty() {
-                    unknown
-                } else {
-                    &operator
-                };
-                page = page.replace(place, who);
-            }
+            let who = if operator.is_empty() {
+                UNKNOWN
+            } else {
+                &operator
+            };
+            let page = String::from_utf8_lossy(&plain).replace(OPERATOR, who);
             self.add(&name, page.into())?;
         }
         Ok(())
