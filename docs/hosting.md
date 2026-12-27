@@ -117,7 +117,7 @@ echo "SOULPANEL_TRUSTED_PROXIES=$(echo $(curl -s https://www.cloudflare.com/ips-
 docker compose up -d
 ```
 
-A web server on the same machine needs no name there, since it is in the service's network. **If it runs on another machine, add its own address to the list**, separated by a space: without it the service takes it for the visitor, all visitors count as one, and a few wrong passwords lock everybody out. What the web server has to do is one line:
+A web server on the same machine needs no name there, since it is in the service's network. **If it runs on another machine, its own address has to be in the list as well**, separated by a space, such as `10.0.0.5`: without it the service takes the web server for the visitor, all visitors count as one address, and a few wrong passwords lock everybody out. What the web server has to do is one line:
 
 | Your web server | In the block of this one domain |
 |---|---|
@@ -134,11 +134,12 @@ Cloudflare can change pages on their way. The service forbids it with `Cache-Con
 |---|---|---|
 | SSL/TLS | Full (strict) | the way to your machine is not encrypted, or not checked |
 | WebSockets (Network) | on | no session begins |
-| Bot Fight Mode, Browser Integrity Check, Under Attack Mode, challenges | off | game servers are no browsers and cannot answer a challenge, so `/soulpanel` says that the website cannot be reached. Challenges also set cookies and load scripts, and the page about privacy says that there are none |
+| Bot Fight Mode, Browser Integrity Check, Under Attack Mode, challenges | off | game servers are no browsers and cannot answer a challenge, so `/soulpanel` says that the website cannot be reached. Challenges also load scripts and set cookies; the page about privacy names only one of those, which expires after 30 minutes |
 | Web Analytics (automatic), Zaraz, Rocket Loader, Email Address Obfuscation | off | scripts are put into the page, which the browser then refuses, or the mail address of the operator cannot be read |
+| Network Error Logging (Network) | off | browsers send a report to `a.nel.cloudflare.com` when a connection fails, which the page about privacy does not say. It is off once no answer has a header `NEL` any more |
 | Cache | nothing to do; no rule "Cache Everything" | the page is kept, and after an update or with a password the wrong one is delivered |
 
-Cloudflare ends a WebSocket on which nothing was said for a while; the service says something every 30 seconds. Now and then it ends one all the same, and both sides come back by themselves. What Cloudflare sees is what the service sees: addresses, times and amounts, but no contents. It belongs into `SOULPANEL_OPERATOR` and onto [the page about privacy](#the-page-about-privacy).
+Cloudflare ends a WebSocket on which nothing was said for a while; the service says something every 30 seconds. Now and then it ends one all the same, and both sides come back by themselves. Tried through Cloudflare and Caddy: game server and browsers stayed connected for 17 minutes without a word, and came back a second after a cut. What Cloudflare sees is what the service sees: addresses, times and amounts, but no contents. It belongs into `SOULPANEL_OPERATOR` and onto [the page about privacy](#the-page-about-privacy).
 
 ## Only for some people
 
@@ -159,7 +160,7 @@ SOULPANEL_TOKEN=<the output of: openssl rand -hex 24>
 - **In files** instead, such as with Docker's secrets: `SOULPANEL_PASSWORD_FILE` and `SOULPANEL_TOKEN_FILE`. The service runs as user 65532, who has to be able to read them.
 - `/healthz` and `/version.json` stay open. Give out password and token only over HTTPS addresses: over `http://` both could be read on the way.
 
-With the password there is **one cookie,** which the page about privacy has to say; see [there](#the-page-about-privacy).
+With the password there is **one cookie,** which the page about privacy names; see [there](#the-page-about-privacy).
 
 ## Without Docker, on one's own computer
 
@@ -173,7 +174,7 @@ Then look whether the rest is true for you:
 
 - **Addresses in the log** are off by default. If you switch them on, delete the log [after 14 days](#what-is-stored).
 - **Something in front of the service,** such as a proxy with a log, a protection against attacks or a content delivery network, sees addresses as well. The files in `deploy/` keep no such log. Whatever else you use belongs on the page.
-- **Cookies:** the page says that there are none. That is no longer true with [a password](#only-for-some-people), nor if something in front of the service sets some.
+- **Cookies:** the page names two, that of [the password](#only-for-some-people) and one a company such as Cloudflare may set to tell people from programs. Whatever else in front of the service sets some belongs on the page.
 - **Another text:** take the website out of the program (`site/dist` after `npm run build` in `site/`), put it into a folder `1` below the one `SOULPANEL_SITE` names, and change `1/privacy.html` there. After an update it has to be done again.
 
 This is no legal advice.
