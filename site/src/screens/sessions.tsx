@@ -1,7 +1,7 @@
 import { Badge } from '@slop2gether/react/badge';
 import { Button } from '@slop2gether/react/button';
 import { Card } from '@slop2gether/react/card';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Shape } from '../blocks/shape.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { NoAnswer } from '../connection.ts';
@@ -22,6 +22,8 @@ export function SessionsScreen() {
   const panel = usePanel();
   // Rights can be different while the page is open.
   usePart((state) => state.start);
+  const [isKnown, setKnown] = useState(false);
+  const hasSessions = panel.offers('sessions-1', 'sessions');
   return (
     <>
       <OwnHeader
@@ -29,17 +31,24 @@ export function SessionsScreen() {
         help={t('Who has SoulPanel open, and who may come in without an account of the game.')}
       />
       <div className="sp-blocks">
-        {panel.offers('sessions-1', 'sessions') && <Sessions />}
-        {panel.offers('guests-1', 'guests') && <Guests />}
+        {hasSessions && <Sessions onKnown={setKnown} />}
+        {/* It stands where the list above ends. */}
+        {panel.offers('guests-1', 'guests') && (
+          <div hidden={hasSessions && !isKnown}>
+            <Guests />
+          </div>
+        )}
       </div>
     </>
   );
 }
 
-function Sessions() {
+function Sessions({ onKnown }: { readonly onKnown: (isKnown: boolean) => void }) {
   const { answer, error, again } = useAsked('sessions', { ask: 'sessions' }, 'sessions');
   const [ending, setEnding] = useState<Fields>();
   const all = answer && maps(answer, 'sessions');
+  const isKnown = all !== undefined || error !== undefined;
+  useLayoutEffect(() => onKnown(isKnown), [onKnown, isKnown]);
   return (
     <Card headingAs="h2" heading={t('Open sessions')}>
       {error && <Failed text={error.message} onAgain={again} />}

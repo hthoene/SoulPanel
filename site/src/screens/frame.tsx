@@ -97,7 +97,8 @@ export function Frame() {
                 <span className="sp-server">{start?.server}</span>
               </span>
             </a>
-            <div className="sp-header-tools">
+            {/* The name of the person decides where they stand. */}
+            <div className="sp-header-tools" data-waits={start ? undefined : ''}>
               {canFind && (
                 <Button
                   className="sp-search-button"

@@ -5,6 +5,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - **Needs the version of Soulshale after 0.1.0-beta.40.** On beta.40 this version does not start.
+- The new setting `messages.default-language` says what players read whose own language has no texts.
 - Whoever is not in the game reads that changes are only possible there, and that a right is missing where the permission plugin denies it. What it denies meanwhile disappears from the page at once.
 - The protocol between browser and game server, in Rust and TypeScript ([docs/protocol.md](docs/protocol.md)). Later versions can add to it without breaking it.
 - The website: opens with a link and a code, draws the pages of plugins from their descriptions, collects changes and saves them together, shows conflicts and refusals, and loses nothing that was typed ([docs/messages.md](docs/messages.md)). `scripts/site.sh` shows it with a made-up game server.

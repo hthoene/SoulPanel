@@ -563,6 +563,18 @@
 
 .sp-moving {
   min-block-size: 1.5rem;
+
+  &:has(> [aria-hidden]) {
+    display: grid;
+
+    & > * {
+      grid-area: 1 / 1;
+    }
+
+    & > [aria-hidden='true'] {
+      visibility: hidden;
+    }
+  }
 }
 
 .sp-by-hand.s2g-data-table {
