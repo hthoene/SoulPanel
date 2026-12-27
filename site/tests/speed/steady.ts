@@ -171,12 +171,45 @@ async function visit(browser: Browser, width: number): Promise<string[]> {
   return wrong;
 }
 
+/** A page that is open while the service gets a newer website, and needs a file of its own that is gone. */
+async function update(browser: Browser): Promise<void> {
+  const { server, link, update: renew, stop } = await serve({ trip: 0, rate: 10_000 });
+  const page = await browser.tab(1280);
+  try {
+    await page.open(await link());
+    await until('the code', () =>
+      page.see<boolean>(`!!document.body?.textContent.includes('Is this you?')`),
+    );
+    await server.typeCode();
+    await until('the start page', () => page.see<boolean>(isThere('main .sp-page-links a')));
+    await page.see(`location.hash = '#/shop/settings'; 0`);
+    const field = `document.querySelector('main input[inputmode]')`;
+    await until('the page', () => page.see<boolean>(`!!${field}`));
+    await page.see(
+      `${field}.focus(); ${field}.select(); document.execCommand('insertText', false, '77')`,
+    );
+    const unsaved = `document.body.innerText.includes('Review and save')`;
+    await until('what is typed', () => page.see<boolean>(unsaved));
+    await page.see(settled);
+    renew();
+    await page.see(`location.hash = '#/log'; 0`);
+    await until('the log, from the newer website', () =>
+      page.see<boolean>(`${isThere('main h1')} && ${isThere('script[src$="?new"]')} && ${unsaved}`),
+    );
+  } finally {
+    stop();
+    await page.close();
+  }
+}
+
 const browser = await (program === 'firefox' || program === 'webkit'
   ? playwright(program)
   : chromium(program));
 try {
   const wrong = (await Promise.all(WIDTHS.map((width) => visit(browser, width)))).flat();
   if (wrong.length) throw new Error(`something moves by itself:\n${wrong.join('\n')}`);
+  await update(browser);
+  console.log('ok  an open page goes on after an update of the website, with what was typed');
   console.log(`ok  ${PAGES.length + 2} pages hold still at ${WIDTHS.join(', ')} px`);
 } finally {
   await browser.stop();

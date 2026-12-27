@@ -70,6 +70,8 @@ export async function serve(net: Net) {
   };
   const trips = (count: number) => pause(net.trip * count);
   let isFirst = true;
+  // After an update: `old` until the page is opened anew, and the files it asks for are gone.
+  let website: 'first' | 'old' | 'new' = 'first';
   const http = createServer((request, response) => {
     void (async () => {
       const file = (request.url ?? '').replace(/^\/1\/|\?.*/g, '') || 'index.html';
@@ -77,15 +79,22 @@ export async function serve(net: Net) {
       const first = isFirst;
       isFirst = false;
       await trips(first ? 2.5 : 0.5);
-      const raw = await readFile(new URL(file, DIST)).catch(() => null);
-      if (!raw) return response.writeHead(404).end();
+      const isPage = file === 'index.html';
+      if (isPage && website === 'old' && request.headers['sec-fetch-dest'] === 'document') {
+        website = 'new';
+      }
+      let raw = await readFile(new URL(file, DIST)).catch(() => null);
+      if (raw && isPage && website !== 'first') {
+        raw = Buffer.from(raw.toString().replace(/(main-\w+\.js)/, '$1?new'));
+      }
+      if (!raw || (!isPage && website === 'old')) return response.writeHead(404).end();
       const isPacked = !file.endsWith('.woff2');
       const body = isPacked ? gzipSync(raw) : raw;
       await arrive(body.length);
       response.writeHead(200, {
         ...headersOf(file),
         ...(isPacked && { 'content-encoding': 'gzip' }),
-        'cache-control': file === 'index.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+        'cache-control': isPage ? 'no-cache' : 'public, max-age=31536000, immutable',
       });
       return response.end(body);
     })();
@@ -121,6 +130,10 @@ export async function serve(net: Net) {
   const { port } = http.address() as AddressInfo;
   return {
     server,
+    /** The service has started again with a newer website. */
+    update: () => {
+      website = 'old';
+    },
     link: async () => `http://localhost:${port}/1/#${await server.host.link()}`,
     stop: () => {
       for (const stream of streams) stream.destroy();
