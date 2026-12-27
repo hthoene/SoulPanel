@@ -106,9 +106,32 @@ const word = (error: NoAnswer) => text(error.said, 'refused');
 
 const isPicture = (name: string) => /\.(png|jpe?g)$/i.test(name);
 
-/** A name of the server as one for the disk: no folders, and nothing that turns the letters round. */
-export const nameToSave = (name: string) =>
-  name.replace(/[\p{Cc}\p{Cf}/\\]/gu, '_').replace(/^\.+/, '') || 'file';
+/** What a computer runs, installs, mounts or shows as a page of its own once somebody opens it. */
+const RUNS = new Set(
+  `ade adp apk app appimage application appinstaller appref-ms appx appxbundle bash bat cer chm cmd
+  com command cpl crt csh deb desktop diagcab dll dmg docm dotm drv exe fish gadget hlp hta htm html
+  img inf ins iso isp jar jnlp job js jse ksh library-ms lnk mde mht mhtml mobileconfig msc msh msi
+  msix msixbundle msp mst ocx osx paf pif pkg potm ppam ppsm pptm prg ps1 ps1xml ps2 psc1 psd1 psm1 py
+  pyc pyw pyz rb rdp reg rpm run scf scpt scr sct search-ms settingcontent-ms sh shb shs shtml slk svg
+  svgz sys terminal theme tool udl url vb vbe vbs vhd vhdx vxd webloc website wsc wsf wsh xbap xht
+  xhtml xla xlam xll xlsm xltm xsl zsh`.split(/\s+/),
+);
+
+/**
+ * A name of the server as one for the disk: no folders, and nothing that turns the letters round. The
+ * browser says that the file is from this website, but any game server may send one: so none can be
+ * run by opening it.
+ */
+export function nameToSave(name: string): string {
+  const plain =
+    name
+      .replace(/[\p{Cc}\p{Cf}/\\:]/gu, '_')
+      .replace(/^[.\s]+/, '')
+      // Windows leaves them away, and with them what hides the ending.
+      .replace(/[.\s]+$/, '') || 'file';
+  const ending = /\.([^.]*)$/.exec(plain)?.[1]?.trim().toLowerCase();
+  return ending !== undefined && RUNS.has(ending) ? [plain, 'txt'].join('.') : plain;
+}
 
 /** Gives a file to the person. */
 export function saveFile(name: string, content: Blob): void {

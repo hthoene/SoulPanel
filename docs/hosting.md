@@ -196,7 +196,7 @@ Environment variables, all with a default; with Docker Compose they stand in `.e
 | `SOULPANEL_ORIGINS` | none | Origins of other pages that may connect, such as `https://panel.example.org`. The service's own page always may. |
 | `SOULPANEL_MORE_FOR` | nobody | Addresses that get more, such as those of hosting companies, where many game servers share one. |
 | `SOULPANEL_SITE` | the one in the program | A folder with another website, with one folder for each main version. |
-| `SOULPANEL_ROOMS` | 500 | Rooms at the same time. |
+| `SOULPANEL_ROOMS` | 1000 | Rooms at the same time. |
 | `SOULPANEL_ROOM_MB` | 100 | What a room passes on in its whole life, in MB. Then it ends. |
 | `SOULPANEL_ROOM_KB_PER_SECOND` | 256 | How fast a room passes on after its burst, in KB a second. What is faster waits. |
 | `SOULPANEL_ROOM_BURST_MB` | 4 | What a room passes on at full speed after a rest, in MB. |
@@ -287,7 +287,7 @@ There are no cookies (but one with a [password](#only-for-some-people)), no acco
 
 ## What is limited, and what is not
 
-Rooms, connections, amounts and speed are limited for each address, each room and altogether, so that the service is of no use as a tunnel for something else. Of IPv6 the first half (/64) counts as one address; one customer can have 65,536 of them, a /48, so all of a /48 together get four times what one address does (`SOULPANEL_NETWORK_TIMES`; 0 takes this limit away). Mistakes count for the /64 alone. Downloads of the website are not counted. **What remains:** whoever has ten addresses of IPv4, or three times a /48 of IPv6, can use up all rooms or the amount of a day with the usual settings. Nobody new gets in then; nothing can be read. IPv4 has no limit for whole networks, as many customers who do not know each other share one there. `kill -USR1` lists the rooms with their addresses, and `block 203.0.113.0/24` or `block 2001:db8::/48` in the orders keeps such a network out; against addresses from everywhere helps only what stands in front of the service.
+Rooms, connections, amounts and speed are limited for each address, each room and altogether, so that the service is of no use as a tunnel for something else. Of IPv6 the first half (/64) counts as one address; one customer can have 65,536 of them, a /48, so all of a /48 together get four times what one address does (`SOULPANEL_NETWORK_TIMES`; 0 takes this limit away). Mistakes count for the /64 alone. Downloads of the website are not counted. **The less is left, the less one address gets:** a tenth of the rooms and of the amount of a day that are left, a twentieth of the connections, and always 2 rooms, 16 connections and the amount of one room (four times that for a /48, `SOULPANEL_MORE_TIMES` as much for addresses in `SOULPANEL_MORE_FOR`). So a few addresses cannot take everything. **What remains:** whoever has very many of them, a hundred of IPv4 or a dozen times a /48 of IPv6, can. Nobody new gets in then; nothing can be read. IPv4 has no limit for whole networks, as many customers who do not know each other share one there. `kill -USR1` lists the rooms with their addresses, and `block 203.0.113.0/24` or `block 2001:db8::/48` in the orders keeps such a network out; against addresses from everywhere helps only what stands in front of the service.
 
 ## Measured
 
