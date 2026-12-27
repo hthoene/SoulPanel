@@ -236,6 +236,8 @@ export class Panel {
   }
 
   async #open(): Promise<void> {
+    // Asked first, so that all of it is there with the start and the page is drawn once.
+    const looked = this.#look(true);
     if (!(await this.#start())) return; // The next connection asks again.
     if (!this.#restored) {
       const kept = await this.connection.kept.read();
@@ -248,7 +250,14 @@ export class Panel {
         });
       }
     }
-    await this.#refresh(false);
+    await Promise.all([looked, this.#refresh(true)]);
+  }
+
+  /** What goes on, and what waits for a decision. */
+  async #look(isEarly = false): Promise<void> {
+    await Promise.all([this.loadWork(), this.#countProposals(isEarly)]);
+    // Without a connection nothing was learned, and the next one asks again.
+    if (!this.#state.isLookedAt && this.connection.online) this.#set({ isLookedAt: true });
   }
 
   async #start(): Promise<boolean> {
@@ -262,16 +271,14 @@ export class Panel {
   }
 
   /** The pages somebody looks at or has changed say again what they have; others when opened. */
-  async #refresh(withStart = true): Promise<void> {
+  async #refresh(isOpening = false): Promise<void> {
     const homes = [...this.#state.drafts.values()].map(({ home }) => home);
     const places = [...[...this.#visits.values()].map(({ place }) => place), ...homes];
     const each = new Map(places.map((place) => [keyOf(place), place]));
     await Promise.all([
-      withStart && this.#start(),
+      !isOpening && this.#start(),
+      !isOpening && this.#look(),
       this.#state.log && this.loadLog(),
-      Promise.all([this.loadWork(), this.#countProposals()]).then(() => {
-        if (!this.#state.isLookedAt) this.#set({ isLookedAt: true });
-      }),
       ...[...each.values()].map((place) => this.load(place)),
     ]);
   }
@@ -290,9 +297,12 @@ export class Panel {
     return this.connection.can.has(ability) && this.#state.start?.may.has(right) === true;
   }
 
-  async #countProposals(): Promise<void> {
+  /** Early, the rights are not known yet. Whoever may decide nothing gets none to count. */
+  async #countProposals(isEarly = false): Promise<void> {
     let toDecide = 0;
-    if (this.offers('proposals-1', 'proposals')) {
+    if (
+      isEarly ? this.connection.can.has('proposals-1') : this.offers('proposals-1', 'proposals')
+    ) {
       try {
         const all = maps(await this.connection.ask({ ask: 'proposals' }), 'proposals');
         toDecide = all.filter((one) => !flag(one, 'own')).length;

@@ -104,7 +104,9 @@ export async function serve(net: Net) {
     const line = server.host.connect({
       open: () => undefined,
       message: (bytes) => {
-        turn = turn.then(() => arrive(bytes.length)).then(() => browser.send(bytes));
+        // Under way at once: several answers do not wait for each other to arrive.
+        const there = arrive(bytes.length);
+        turn = turn.then(() => there).then(() => browser.send(bytes));
       },
       closed: (code) => {
         turn = turn.then(() => browser.close(code));
