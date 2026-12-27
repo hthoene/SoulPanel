@@ -193,9 +193,10 @@ async function update(browser: Browser): Promise<void> {
     await page.see(settled);
     renew();
     await page.see(`location.hash = '#/log'; 0`);
-    await until('the log, from the newer website', () =>
-      page.see<boolean>(`${isThere('main h1')} && ${isThere('script[src$="?new"]')} && ${unsaved}`),
-    );
+    const isLog = `${isThere('main h1')} && ${isThere('script[src$="?new"]')} && ${unsaved}`;
+    // Between the two pages there is nothing to look at.
+    const look = () => page.see<boolean>(isLog).catch(() => false);
+    await until('the log, from the newer website', look);
   } finally {
     stop();
     await page.close();
