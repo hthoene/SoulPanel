@@ -1,6 +1,7 @@
 import { Button } from '@slop2gether/react/button';
 import { SettingRow } from '@slop2gether/react/setting-row';
 import { memo, type ReactNode, useMemo } from 'react';
+import { drawLater } from '../parts/draw-later.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel, usePart } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
@@ -111,6 +112,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const problem = entry && (entry.issue === 'mistake' || entry.issue === 'refused');
   return (
     <div
+      ref={drawLater}
       className="sp-field"
       id={`${id}-row`}
       data-changed={entry ? '' : undefined}

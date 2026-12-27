@@ -489,7 +489,7 @@ TypeScript with React and `@slop2gether/react`, built with esbuild; no router or
 **Built (PA6):** all of this with settings, objects, tables, an order by hand, a map, summary, conflicts, refusals and the search. The game server is made up (`src/demo/`), but speaks the real protocol, in the browser for trying out and in Node for tests.
 
 - **Unsaved changes** are kept sealed in IndexedDB after each change and come back after reloading, or with the next link of the same person in the same browser. **Secrets are not kept,** not even sealed: the browser asks before the page is closed instead.
-- **The door comes first** (`src/main.ts`): the connection begins before React is there, and what lies behind the code (`src/inside.tsx` and its styles) is fetched while the person types it. Rows of settings and cards of plugins outside the window are not laid out (`content-visibility`).
+- **The door comes first** (`src/main.ts`): the connection begins before React is there, and what lies behind the code (`src/inside.tsx` and its styles) is fetched while the person types it. Of a long page the first rows are drawn at once and the others in the pictures after it (`src/parts/draw-later.ts`), so that nothing has a guessed height once somebody can press it; `tests/speed/steady.ts` checks that pages hold still.
 - **`check` is not used yet:** the owner checks when saving, and rules that can be told (range, length, words) are checked while typing.
 
 **Missing in the theme, built by us and offered to it:** row with origin of a value (`inherit`), preview for texts of the game, choice of block or item with properties, item grid, map of areas, dragging in trees, number with special value, position. Position and duration are put together from parts that exist.

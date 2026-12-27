@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Conflict, COUNTS } from '../fields/row.tsx';
 import { anchorOf, controlOf, gripId } from '../fields/use-field.ts';
 import { isOrder } from '../fields/objects.ts';
+import { drawAll } from '../parts/draw-later.ts';
 import { CheckIcon, UndoIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { type Entry, type Outcome, useEntries, usePanel, usePart } from '../panel.ts';
@@ -53,6 +54,7 @@ export function focusField(id: string): boolean {
   const row = document.getElementById(`${id}-row`);
   if (!row) return false;
   reveal(row);
+  drawAll();
   row.scrollIntoView({ block: 'center' });
   controlOf(id)?.focus({ preventScroll: true });
   row.dataset.found = '';
