@@ -251,6 +251,24 @@ def alone():
     compose("down", "-v")
 
 
+def past_cloudflare(name):
+    """Somebody calls Caddy themselves, from an address that is not Cloudflare's, and names another."""
+    own = run("hostname", "-I").split()[0]
+    headers = ["-H", "CF-Connecting-IP: {0}", "-H", "X-Forwarded-For: {0}, {0}"]
+
+    def found(forged):
+        named = [one.format(forged) for one in headers]
+        to = ["--resolve", f"localhost:8443:{own}", "https://localhost:8443/healthz"]
+        return run("curl", "-sk", "-o", "/dev/null", "-w", "%{http_code}", *named, *to)
+
+    check(f"{name}: past Cloudflare nobody is somebody who is blocked", (said := found("203.0.113.7")) == "200", said)
+    (FOLDER / "orders/orders.txt").write_text(f"block {own}\n")
+    compose("kill", "-s", "HUP", "soulpanel")
+    wait_for("the orders", lambda: "1 in force" in logs())
+    for forged in ("203.0.113.8", "127.0.0.1", "unknown", ""):
+        check(f"{name}: past Cloudflare nobody is '{forged}'", (said := found(forged)) == "403", said)
+
+
 def behind():
     """compose.behind-proxy.yaml with a password, behind Caddy. The service believes that this machine
     is Cloudflare."""
@@ -307,6 +325,7 @@ SOULPANEL_LOG_ADDRESSES=true
             for forged in ("203.0.113.7", "203.0.113.8"):
                 found = get("https://localhost:8443/healthz", CF_Connecting_IP=said, X_Forwarded_For=forged)[0]
                 check(f"{name}: the visitor is {said}, not {forged}", found == status, found)
+        past_cloudflare(name)
 
         update(name)
         check(f"{name}: the password is needed still", get("https://localhost:8443/1/")[0] == 401)

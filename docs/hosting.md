@@ -124,7 +124,9 @@ A web server on the same machine needs no name there, since it is in the service
 
 Your other sites and global options stay as they are. Without this line all visitors have the addresses of Cloudflare, share their limits and are blocked together. Do not hand on the `X-Forwarded-For` that comes from Cloudflare instead (`trusted_proxies` of Caddy, `$proxy_add_x_forwarded_for` of nginx): its beginning is written by the visitor, and a program that runs at Cloudflare itself could pretend to be anybody with it.
 
-**Look whether it is right:** open a session, `docker compose kill -s USR1 soulpanel`, and `docker compose logs --tail 20 soulpanel` lists it with the address of the game server, which has to be the real one. Only Cloudflare should reach the ports 80 and 443 of the machine.
+**Look whether it is right:** open a session, `docker compose kill -s USR1 soulpanel`, and `docker compose logs --tail 20 soulpanel` lists it with the address of the game server, which has to be the real one.
+
+**The ports 80 and 443 may stay open for others than Cloudflare,** such as for your other sites. Whoever calls your web server past Cloudflare counts with the address they call from, whatever they write into their headers, so they can neither pretend to be somebody else nor get anybody locked out. A firewall that lets in only Cloudflare is a second line of defence: a flood of requests then cannot go past Cloudflare's protection. It is for the whole machine, so it needs all its sites to be behind Cloudflare.
 
 Cloudflare can change pages on their way. The service forbids it with `Cache-Control: no-transform`, which its e-mail obfuscation keeps to, and its policy lets no foreign script run. Set it up so that it does not try, for this one name:
 

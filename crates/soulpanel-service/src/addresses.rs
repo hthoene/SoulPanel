@@ -68,6 +68,11 @@ impl FromStr for Network {
             None => (text, None),
         };
         let address = address.parse::<IpAddr>().map_err(drop)?;
+        // One of IPv4 written as one of IPv6. A range of them stays as it is.
+        let address = match length {
+            Some(_) => address,
+            None => address.to_canonical(),
+        };
         let most = if address.is_ipv4() { 32 } else { 128 };
         let length = match length {
             Some(length) => length.parse().ok().filter(|l| *l <= most).ok_or(())?,
@@ -99,7 +104,7 @@ pub fn forwarded<'a>(
 ) -> Option<IpAddr> {
     let mut last = None;
     for text in headers.rev().flat_map(|header| header.rsplit(',')) {
-        let address = text.trim().parse::<IpAddr>().ok()?;
+        let address = text.trim().parse::<IpAddr>().ok()?.to_canonical();
         last = Some(address);
         if !trusted.iter().any(|network| network.contains(address)) {
             break;
@@ -460,6 +465,7 @@ mod tests {
             |network: &str, address| network.parse::<Network>().unwrap().contains(ip(address));
         assert!(holds("192.0.2.0/24", "192.0.2.255") && !holds("192.0.2.0/24", "192.0.3.0"));
         assert!(holds("192.0.2.7", "::ffff:192.0.2.7") && !holds("192.0.2.7", "192.0.2.6"));
+        assert!(holds("::ffff:192.0.2.7", "192.0.2.7"));
         assert!(holds("0.0.0.0/0", "8.8.8.8") && !holds("0.0.0.0/0", "::1"));
         assert!(holds("2001:db8::/32", "2001:db8:ff::1") && !holds("2001:db8::/32", "2001:db9::"));
         for wrong in [
@@ -485,6 +491,10 @@ mod tests {
         );
         assert_eq!(from(&["6.6.6.6", "192.0.2.1"]), Some(ip("192.0.2.1")));
         assert_eq!(from(&["10.0.0.3, 10.0.0.2"]), Some(ip("10.0.0.3")));
+        assert_eq!(from(&["::ffff:192.0.2.1"]), Some(ip("192.0.2.1")));
+        // Behind Cloudflare, but called past it: the caller, whatever they say.
+        assert_eq!(from(&["10.0.0.3, 192.0.2.1"]), Some(ip("192.0.2.1")));
+        assert_eq!(from(&["unknown, 192.0.2.1"]), Some(ip("192.0.2.1")));
         assert_eq!(from(&["6.6.6.6, unknown"]), None);
         assert_eq!(from(&[]), None);
     }
