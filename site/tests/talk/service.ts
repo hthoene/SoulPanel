@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { build } from 'esbuild';
 import { Chromium, type Page, until } from './chromium.ts';
+import { environment } from './environment.ts';
 
 const [, , programs, browser, ...proxies] = process.argv;
 if (!programs || !browser) throw new Error('usage: service.ts <folder> <chromium> [<proxy> ...]');
@@ -43,7 +44,7 @@ class Program {
   readonly all: string[] = [];
 
   constructor(program: string, args: string[], env: Record<string, string> = {}) {
-    this.process = spawn(program, args, { env: { ...process.env, ...env } });
+    this.process = spawn(program, args, { env: environment(env) });
     running.push(this.process);
     for (const stream of [this.process.stdout, this.process.stderr]) {
       if (!stream) continue;

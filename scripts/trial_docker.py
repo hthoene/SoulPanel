@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 
 from project import ROOT, TARGET
-from server import end, report
+from server import end, environment, report
 from trial import Browser, Program
 
 IMAGE = "localhost:5000/soulpanel"
@@ -47,7 +47,8 @@ def check(what, is_right, seen=None):
 
 
 def run(*command, folder=FOLDER, may_fail=False):
-    done = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+    # Compose takes a variable that is set before the one in `.env`.
+    done = subprocess.run(command, cwd=folder, env=environment(), capture_output=True, text=True)
     if done.returncode and not may_fail:
         sys.exit(f"{' '.join(map(str, command))} failed:\n{done.stdout}{done.stderr}")
     return done.stdout + done.stderr
@@ -128,7 +129,7 @@ def plain_way(port):
 
 
 def game(port, token=None):
-    env = os.environ | ({"TOKEN": token} if token else {})
+    env = environment(**({"TOKEN": token} if token else {}))
     return Program(GAME, f"ws://localhost:{plain_way(port)}/ws", env=env)
 
 

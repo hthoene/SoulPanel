@@ -50,6 +50,12 @@ END_SECONDS = 5
 STARTED = []
 
 
+def environment(**more):
+    """Our own environment for a program of a trial, with `more`. The settings of the service are left out: whoever
+    runs the trial may have those of a real one there, and only the trial itself says how its own is set."""
+    return {name: value for name, value in os.environ.items() if not name.startswith("SOULPANEL_")} | more
+
+
 def launch(command, **more):
     """Starts a program that ends with this script, and whatever the program starts with it."""
     if not STARTED:
@@ -151,7 +157,7 @@ class Server:
         self.process = (subprocess.Popen if console else launch)(
             [server_program()],
             cwd=self.folder,
-            env=os.environ | self.env,
+            env=environment(**self.env),
             stdin=None if console else subprocess.PIPE,
             stdout=None if console else subprocess.PIPE,
             stderr=None if console else subprocess.STDOUT,

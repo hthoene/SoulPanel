@@ -25,7 +25,7 @@ import zipfile
 
 from project import ROOT, TARGET
 from bundle import DIST
-from server import Server, build, end, launch, report
+from server import Server, build, end, environment, launch, report
 
 PLAYER = TARGET / "player/debug/player"
 SERVICE = TARGET / "debug/soulpanel-service"
@@ -69,7 +69,7 @@ class Program:
 
     def __init__(self, *command, **more):
         pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-        self.process = launch(list(command), text=True, **pipes, **more)
+        self.process = launch(list(command), text=True, **pipes, **({"env": environment()} | more))
         self.lines, self.news = [], threading.Condition()
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -238,7 +238,7 @@ def service(port, **settings):
     site = pathlib.Path(OWN.name, "site")
     shutil.rmtree(site, ignore_errors=True)
     shutil.copytree(SITE / "dist", site / "1")
-    env = os.environ | settings | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}", "SOULPANEL_SITE": str(site)}
+    env = environment(**settings) | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}", "SOULPANEL_SITE": str(site)}
     started = Program(SERVICE, env=env)
     if not started.wait_for(lambda line: "SoulPanel service" in line):
         sys.exit(f"no service: {started.lines}")
