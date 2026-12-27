@@ -9,11 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { build } from 'esbuild';
+import { environment } from './environment.ts';
 import { type Lines, talk } from './talk.ts';
 
 const [, , program, browser] = process.argv;
 if (!program) throw new Error('usage: run.ts <host example> [<chromium>]');
-const host = spawn(program, { stdio: ['pipe', 'pipe', 'inherit'] });
+const host = spawn(program, { env: environment(), stdio: ['pipe', 'pipe', 'inherit'] });
 const lines: Lines = {
   send: (line) => host.stdin.write(`${line}\n`),
   hear: (call) => createInterface({ input: host.stdout }).on('line', call),

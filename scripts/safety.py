@@ -31,7 +31,7 @@ import time
 import trial
 from bundle import DIST
 from project import ROOT, TARGET
-from server import build, end, report
+from server import build, end, environment, report
 from trial import Browser, Player, Program, Trial, free_port
 
 WORK = TARGET / "safety"
@@ -67,7 +67,7 @@ class Stranger(Program):
     """A browser that keeps to no rule."""
 
     def __init__(self, link, can=""):
-        super().__init__("node", ROOT / "scripts/stranger.ts", link, env=os.environ | {"CAN": can})
+        super().__init__("node", ROOT / "scripts/stranger.ts", link, env=environment(CAN=can))
         self.asked = 0
 
     def heard(self):
@@ -235,8 +235,7 @@ class Safety(Trial):
         # For the certificate of localhost Caddy is its own authority.
         options = "{\n\tadmin off\n\tskip_install_trust\n\tauto_https disable_redirects\n}\n"
         (folder / "Caddyfile").write_text(options + text)
-        env = os.environ | {"SERVICE": f"127.0.0.1:{self.port}"}
-        env |= {"XDG_DATA_HOME": str(folder), "XDG_CONFIG_HOME": str(folder)}
+        env = environment(SERVICE=f"127.0.0.1:{self.port}", XDG_DATA_HOME=str(folder), XDG_CONFIG_HOME=str(folder))
         program = Program(os.environ.get("CADDY", "caddy"), "run", "--config", folder / "Caddyfile", env=env)
         found["Caddy"] = f"https://localhost:{port}", program
 
