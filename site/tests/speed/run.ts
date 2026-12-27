@@ -5,7 +5,7 @@
 // the processor hardly does: it is measured without a brake, and a phone needs four times as much.
 // Added to the time of the line it is the most that a machine with nothing else to do needs.
 import { loadavg } from 'node:os';
-import { Chromium, type Page, pause, until } from '../talk/chromium.ts';
+import { Chromium, type Page, pause, until, within } from '../talk/chromium.ts';
 import { type Net, serve } from './serve.ts';
 
 const [, , program, rounds = '3'] = process.argv;
@@ -20,12 +20,28 @@ const phone: Kind = { name: 'phone', net: { trip: 150, rate: 200 }, slower: 4 };
 const text = (words: string) =>
   `!!document.querySelector('main')?.textContent.includes(${JSON.stringify(words)})`;
 const some = (selector: string) => `!!document.querySelector('main ${selector}')`;
+/** The start page with the plugins of the crowd, which the made-up server has beside its own. */
+const CROWD = `document.querySelectorAll('main .sp-page-links').length > 100`;
 const FIELD = 'main input:is([inputmode], [type=text])';
 
-/** Looks before each picture until it holds, and gives the time of the clock. */
+const LIMIT = 45;
+
+/**
+ * Looks before each picture until it holds, and gives the time of the clock. After the limit it says
+ * what the page shows instead; a page that no longer answers at all is left to the limit of `call`.
+ */
 const when = (page: Page, holds: string) =>
-  page.see<number>(`new Promise((done) => {
-    const look = () => (${holds} ? (performance.mark('seen'), done(Date.now())) : requestAnimationFrame(look));
+  page.see<number>(`new Promise((done, failed) => {
+    const end = performance.now() + ${LIMIT * 1000};
+    const look = () => {
+      if (${holds}) {
+        performance.mark('seen');
+        done(Date.now());
+      } else if (performance.now() > end) {
+        const shown = document.querySelector('main')?.innerText.slice(0, 300);
+        failed(new Error(${JSON.stringify(`waited ${LIMIT} s for nothing: ${holds}`)} + '\\nat ' + location.hash + ' with: ' + shown));
+      } else requestAnimationFrame(look);
+    };
     look();
   })`);
 
@@ -69,7 +85,7 @@ async function visit(chromium: Chromium, { net, slower }: Kind, isPhone: boolean
     await around('G2 the start page', async () => {
       const begun = Date.now();
       await server.typeCode();
-      return (await when(page, text('103 plugins'))) - begun;
+      return (await when(page, CROWD)) - begun;
     });
     const step = async (name: string, act: string, holds: string) => {
       await pause(300);
@@ -107,7 +123,8 @@ async function visit(chromium: Chromium, { net, slower }: Kind, isPhone: boolean
     if (chromium.complaints.length) throw new Error(chromium.complaints.join('\n'));
   } finally {
     stop();
-    await page.call('Page.close');
+    // A page that stands still does not close either, and must not hide why.
+    await page.call('Page.close').catch(() => undefined);
   }
 }
 
@@ -129,7 +146,7 @@ async function workOf(chromium: Chromium, act: () => Promise<unknown>): Promise<
   // What follows the first picture belongs to it.
   await pause(250);
   await chromium.call('Tracing.end');
-  await complete;
+  await within(() => 'the end of the trace', complete);
   // Steps that wait for a picture mark it, in the thread of the page.
   const seen = events.find(({ name }) => name === 'seen');
   const styles = seen ? [seen] : events.filter(({ name }) => name === 'UpdateLayoutTree');
@@ -200,5 +217,12 @@ async function processor(kind: Kind): Promise<string> {
 const load = () => loadavg().map(Math.round).join(' ');
 console.log(`Load before: ${load()}`);
 const all = [processor(desk), processor(phone), clock(desk), clock(phone)];
-for (const text of await Promise.all(all)) console.log(`\n${text}`);
+// All of them end, so that no browser is left behind.
+for (const one of await Promise.allSettled(all)) {
+  if (one.status === 'fulfilled') console.log(`\n${one.value}`);
+  else {
+    console.error('\n', one.reason);
+    process.exitCode = 1;
+  }
+}
 console.log(`\nLoad after: ${load()}`);
