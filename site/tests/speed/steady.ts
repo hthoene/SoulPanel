@@ -24,7 +24,7 @@ const FOLLOW = `
   window.moved = [];
   window.follow = () => (seen.clear(), (window.moved = []));
   const look = () => {
-    for (const one of document.querySelectorAll('header button, main :is(a, button, input, select, summary)')) {
+    for (const one of document.querySelectorAll('header button, main :is(a, button, input, select, summary), .sp-whose')) {
       const { left, top, width } = one.getBoundingClientRect();
       if (!width || getComputedStyle(one).visibility === 'hidden') continue;
       const before = seen.get(one);

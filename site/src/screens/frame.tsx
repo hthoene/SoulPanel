@@ -156,7 +156,7 @@ export function Frame() {
         {start && (
           <p className="sp-whose">
             {t(
-              'Everything on these pages comes from the game server “{server}”. This website only passes it on. Never type the password of an account here.',
+              'Never type the password of an account here. This website only passes on what the game server “{server}” sends.',
               { server: start.server },
             )}
           </p>
