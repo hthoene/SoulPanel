@@ -1,6 +1,7 @@
 // The site and a game server through a whole session, with everything sealed between them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readForms, writeDrafts } from '../src/drafts.ts';
 import { maps } from '../src/read/parts.ts';
 import { takeOver } from '../src/settings-file.ts';
 import { ENGLISH, speak } from '../src/text.ts';
@@ -34,6 +35,12 @@ test('a_value_that_was_not_there_is_set_after_a_yes_in_the_game', async () => {
   server.answer(true);
   await saved;
   assert.equal(panel.valueOf(spawn, 'console-command-on-entry'), 'give %player% bread');
+});
+
+test('a_form_that_was_closed_still_names_who_was_chosen', () => {
+  const [values, names] = [{ owner: 'bf0eed7b' }, new Map([['bf0eed7b', 'Tom']])];
+  const kept = writeDrafts(new Map(), { give: { values, hidden: { code: 'secret' }, names } });
+  assert.deepEqual(readForms(kept ?? {}), { give: { values, hidden: {}, names } });
 });
 
 test('nothing_typed_is_lost_when_somebody_else_is_faster', async () => {
