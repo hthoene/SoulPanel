@@ -164,7 +164,7 @@ Every length is checked before anything is reserved. A session holds at most one
 
 | | |
 |---|---|
-| Rooms | 500; 50 from one address, and 300 new ones an hour |
+| Rooms | 1,000; 50 from one address, and 300 new ones an hour |
 | Life of a room | 24 hours; 15 minutes without a browser; 60 seconds without its game server |
 | Amount | 100 MB for a room, 5 GB a day for the rooms of an address, 50 GB a day for all |
 | Speed | a room 256 KB a second after 4 MB at once; all together 8 MB a second. Who is faster waits. Rooms below an eighth of their speed do not wait for the others |
@@ -174,7 +174,7 @@ Every length is checked before anything is reserved. A session holds at most one
 | Mistakes | 60 an hour from one address: a wrong or missing first message, a room that does not exist, being sent away by a game server, reading or sending too slowly. Then it is let in again step by step |
 | Connections | 5,000; 128 from one address |
 
-One address is an address of IPv4 or a /64 of IPv6. All addresses of a /48 of IPv6 together get four times the rooms, new rooms, amount and connections of one. Hosting companies whose servers share one can be given more.
+One address is an address of IPv4 or a /64 of IPv6. The less is left of rooms, connections and the amount of a day, the less one address gets. All addresses of a /48 of IPv6 together get four times the rooms, new rooms, amount and connections of one. Hosting companies whose servers share one can be given more.
 
 ## 7. How it grows
 

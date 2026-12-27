@@ -15,7 +15,7 @@ use crate::Settings;
 use crate::addresses::Addresses;
 use crate::line::Line;
 use crate::log::Tally;
-use crate::meter::{Day, Meter, Rate};
+use crate::meter::{Meter, Rate};
 use crate::orders::{Handle, Orders};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -74,7 +74,6 @@ pub struct Rooms {
     light_rate: Rate,
     rate: Rate,
     meter: Meter,
-    day: Day,
     is_stopping: bool,
 }
 
@@ -83,7 +82,7 @@ impl Rooms {
     pub fn new(settings: Arc<Settings>, orders: Orders, now: Instant) -> Self {
         Self {
             by_name: HashMap::new(),
-            addresses: Addresses::new(&settings),
+            addresses: Addresses::new(&settings, now),
             orders,
             tally: Tally::new(settings.log_addresses),
             room_rate: Rate::new(
@@ -102,7 +101,6 @@ impl Rooms {
                 settings.mb_per_second << 21,
             ),
             meter: Meter::new(now),
-            day: Day::new(now),
             is_stopping: false,
             settings,
         }
@@ -158,7 +156,7 @@ impl Rooms {
         } else {
             let what = if self.by_name.len() as u64 >= self.settings.rooms {
                 Some("rooms")
-            } else if self.day.used(now) >= self.settings.day_gb << 30 {
+            } else if self.addresses.passed(now) >= self.settings.day_gb << 30 {
                 Some("amount of the day")
             } else if !self.addresses.open(line.address, now) {
                 Some("rooms of an address")
@@ -276,7 +274,7 @@ impl Rooms {
         let is_light = entry.light.spend(&self.light_rate, amount, now).is_zero();
         let what = if !self.addresses.pass(address, amount, now) {
             "amount of an address"
-        } else if self.day.add(amount, now) > self.settings.day_gb << 30 {
+        } else if self.addresses.passed(now) > self.settings.day_gb << 30 {
             "amount of the day"
         } else {
             let others = self.meter.spend(&self.rate, amount, now);

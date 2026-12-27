@@ -16,7 +16,7 @@ import { moment, onTimeline } from '../src/screens/moment.ts';
 import { Change } from '../src/screens/told-change.tsx';
 import { Session } from '../src/session.ts';
 import { listed, t } from '../src/text.ts';
-import { transfersOf } from '../src/transfers.ts';
+import { nameToSave, transfersOf } from '../src/transfers.ts';
 import { ago } from '../src/values.ts';
 import { makeBrowserKey } from '../src/wire/exchange.ts';
 import { parseLink } from '../src/wire/link.ts';
@@ -95,8 +95,26 @@ test('a_file_is_named_as_it_is_saved', async () => {
   transfers.fetch(where, 'b');
   await until('the file', () => transfers.download(where, 'b')?.stage.kind === 'done');
   const stage = transfers.download(where, 'b')?.stage;
-  assert.deepEqual(saved, ['_photo_gnp.exe']);
+  assert.deepEqual(saved, ['_photo_gnp.exe.txt']);
   assert.equal(stage?.kind === 'done' && stage.name, saved[0]);
+});
+
+test('no_file_of_a_server_is_run_by_opening_it', () => {
+  for (const name of [
+    'a.exe',
+    'a.HTML',
+    'a.lnk. .',
+    'a.js ',
+    'a.csv.scr',
+    'a.exe:b.hta',
+    '.x.bat',
+  ]) {
+    assert.match(nameToSave(name), /\.txt$/, name);
+  }
+  for (const name of ['house.schem', 'prices.csv', 'config.toml', 'a.tar.gz', 'map.png', 'exe']) {
+    assert.equal(nameToSave(name), name);
+  }
+  assert.equal(nameToSave(' . '), 'file');
 });
 
 test('a_day_there_is_not_is_said_and_breaks_nothing', () => {

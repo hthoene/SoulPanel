@@ -112,7 +112,7 @@ macro_rules! numbers {
 }
 
 numbers! {
-    rooms: "ROOMS" = 500, 1 to 100_000, "Rooms at the same time.";
+    rooms: "ROOMS" = 1000, 1 to 100_000, "Rooms at the same time.";
     room_mb: "ROOM_MB" = 100, 1 to 100_000, "What a room passes on in its whole life, in MB. Then it ends.";
     room_kb_per_second: "ROOM_KB_PER_SECOND" = 256, 16 to 1_000_000, "How fast a room passes on after its burst, in KB a second. What is faster waits.";
     room_burst_mb: "ROOM_BURST_MB" = 4, 1 to 1000, "What a room passes on at full speed after a rest, in MB.";

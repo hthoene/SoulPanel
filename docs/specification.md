@@ -384,6 +384,18 @@ For a trial, or for one's own servers alone, the operator can set a password and
 
 It says who may use the service. Who gets into a game server is still decided by the link, the code and the rights there.
 
+### 7.7 A game server of somebody else
+
+Anybody may run a game server with the hosted website, also one made to deceive. Its link leads to a page with our look and its own words.
+
+| What it tries | What stops it, or does not |
+|---|---|
+| Looking like the website itself, to get a password | every page says which game server it comes from, that the website only passes it on, and to type no password of an account. **Whoever does so anyway is not stopped** |
+| Giving a file that does harm once opened, with our address as where it came from | a file whose ending a computer runs, or shows as a page, is saved with `.txt` behind it |
+| Leading elsewhere | a link shows the address it leads to; no page, picture or script is loaded from elsewhere |
+| Learning who somebody is | it gets the kind of browser and the language, and a key by which it knows the browser again. It gets no address |
+| Using up the service | the less is left, the less one address gets ([hosting](hosting.md#what-is-limited-and-what-is-not)) |
+
 ## 8. The contract: one owner for every value
 
 A plugin takes part by offering the functions of `<plugin id>:panel` over Soulshale's calls between plugins (`soulshale.interop`), like `<plugin id>:tools`. It works for native, WASM and Java plugins, without knowing SoulPanel, and anybody may read it, for example SoulMCP. This section says what the contract promises; its messages are in the architecture, section 4.

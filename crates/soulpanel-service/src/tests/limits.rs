@@ -377,9 +377,10 @@ async fn an_address_and_all_together_have_an_amount_for_a_day() {
     let service = service(|s| {
         s.day_gb = 1;
         s.address_day_mb = 600;
+        s.room_mb = 600;
     });
     let mut servers = Vec::new();
-    for (number, most) in [(1, 599), (2, 424)] {
+    for (number, most) in [(1, 599), (2, 423)] {
         let from = format!("192.0.2.{number}");
         // A new room as soon as the one before has used up its amount.
         let mut passed = 0;
@@ -529,4 +530,78 @@ async fn random_bytes_end_connections_and_nothing_else() {
     let heard = timeout(Duration::from_secs(200), server.hear()).await;
     assert!(heard.is_err(), "{heard:?}");
     assert_eq!(service.connections(), 1);
+}
+
+/// Ten addresses, three of them with a whole /48 of IPv6 behind them.
+fn crowd() -> impl Iterator<Item = String> {
+    let network = |net| (0..4).map(move |half| format!("2001:db8:{net}:{half}::1"));
+    let single = (0..7).map(|last| format!("198.51.100.{last}"));
+    single.chain((0..3).flat_map(network))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_few_addresses_cannot_take_all_rooms() {
+    let service = service(|s| {
+        s.rooms = 500;
+        s.connections = 1000;
+    });
+    let mut held = Vec::new();
+    for from in crowd() {
+        for _ in 0..50 {
+            let mut token = token(1);
+            token.0[..8].copy_from_slice(&held.len().to_be_bytes());
+            let Ok(one) = host(&service, &from, token).await else {
+                break;
+            };
+            held.push(one);
+        }
+    }
+    assert!(held.len() > 200, "{} rooms", held.len());
+    let left = 500 - held.len();
+    assert!(left > 50, "only {left} rooms are left");
+    assert!(host(&service, HOST, token(2)).await.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_few_addresses_cannot_take_all_connections() {
+    let service = service(|s| s.connections = 1000);
+    let mut held = Vec::new();
+    for from in crowd() {
+        for _ in 0..128 {
+            let Ok(one) = connect(&service, &from, &[]).await else {
+                break;
+            };
+            held.push(one);
+        }
+    }
+    let left = 1000 - held.len();
+    assert!(left > 100, "only {left} connections are left");
+    assert!(host(&service, HOST, token(2)).await.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_few_addresses_cannot_take_the_amount_of_a_day() {
+    let service = service(|_| ());
+    let mut left = 50 << 10;
+    let mut number = 0;
+    for from in crowd() {
+        // A new room as soon as the one before has used up its amount.
+        loop {
+            number += 1;
+            let mut token = token(1);
+            token.0[..8].copy_from_slice(&u64::to_be_bytes(number));
+            let room = token.room();
+            let Ok(_server) = host(&service, &from, token).await else {
+                break;
+            };
+            let pass = || {
+                let mut rooms = service.rooms();
+                rooms.from_browser(&room, 1 << 20, crate::service::now())
+            };
+            let passed = std::iter::repeat_with(pass).take_while(Result::is_ok);
+            left -= passed.count();
+        }
+    }
+    assert!(left > 5 << 10, "only {left} MB are left");
+    assert!(host(&service, HOST, token(2)).await.is_ok());
 }
