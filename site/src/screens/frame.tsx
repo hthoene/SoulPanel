@@ -153,6 +153,14 @@ export function Frame() {
             <StartScreen />
           )}
         </Boundary>
+        {start && (
+          <p className="sp-whose">
+            {t(
+              'Everything on these pages comes from the game server “{server}”. This website only passes it on. Never type the password of an account here.',
+              { server: start.server },
+            )}
+          </p>
+        )}
       </AppShell>
       <Search dialog={search} />
       <Toast

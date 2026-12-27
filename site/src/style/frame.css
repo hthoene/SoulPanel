@@ -60,6 +60,13 @@ body > .sp-hidden {
   color: var(--s2g-text-secondary);
 }
 
+/* Whoever comes with a foreign link has to be able to tell whose pages these are. */
+.sp-whose {
+  margin-block-start: var(--s2g-space-8);
+  color: var(--s2g-text-secondary);
+  font-size: var(--s2g-font-size-sm);
+}
+
 .sp-header-tools {
   display: flex;
   align-items: center;
