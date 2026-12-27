@@ -24,6 +24,17 @@ export async function until<T>(
   }
 }
 
+/** Waits for an answer, but not for ever. */
+export async function within<T>(what: () => string, answer: Promise<T>, seconds = 60): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const end = new Promise<never>((_, failed) => {
+    timer = setTimeout(() => {
+      failed(new Error(`waited ${seconds} s for nothing: ${what()}`));
+    }, seconds * 1000);
+  });
+  return Promise.race([answer, end]).finally(() => clearTimeout(timer));
+}
+
 export class Chromium {
   readonly #process: ChildProcess;
   readonly #profile: string;
@@ -80,11 +91,12 @@ export class Chromium {
 
   async call(method: string, params: object = {}, sessionId?: string): Promise<unknown> {
     const id = this.#next++;
-    const reply = await new Promise<Reply>((done) => {
+    const answer = new Promise<Reply>((done) => {
       this.#open.set(id, done);
       this.#socket.send(JSON.stringify({ id, method, params, sessionId }));
     });
-    this.#open.delete(id);
+    const what = () => `${method} ${JSON.stringify(params).slice(0, 300)}`;
+    const reply = await within(what, answer).finally(() => this.#open.delete(id));
     if (reply.error) throw new Error(`${method}: ${reply.error.message}`);
     return reply.result;
   }
