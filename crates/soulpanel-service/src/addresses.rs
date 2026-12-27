@@ -14,6 +14,10 @@ const HOUR: Duration = Duration::from_hours(1);
 /// forgotten, which gives them back what they have used up; those with wrong guesses last.
 const REMEMBERED: usize = 20_000;
 
+/// Whoever has used up this part of the amount of a day is remembered in any case. No more than so
+/// many addresses can have.
+const MUCH: u64 = 2000;
+
 /// What counts as one address: one of IPv4, a /64 of IPv6, which is what one customer gets at least.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Source {
@@ -145,6 +149,27 @@ struct Limits {
     mistakes: Rate,
     guesses: Rate,
     day: u64,
+    /// How many times what one address gets.
+    times: u64,
+}
+
+/// What is left of everything, a part of which is what one address may have at most: so a few of them
+/// cannot take it all, however much a single one is allowed while there is enough.
+#[derive(Debug, Clone, Copy)]
+struct Share {
+    most: u64,
+    /// One of so many parts of what is left.
+    part: u64,
+    /// So much is no matter of sharing.
+    least: u64,
+}
+
+impl Share {
+    const fn of(&self, used: u64, times: u64) -> u64 {
+        let part = self.most.saturating_sub(used).saturating_mul(times) / self.part;
+        let least = self.least.saturating_mul(times);
+        if part > least { part } else { least }
+    }
 }
 
 impl Limits {
@@ -158,6 +183,7 @@ impl Limits {
             mistakes: hourly(settings.address_mistakes),
             guesses: hourly(settings.address_guesses),
             day: day.saturating_mul(1 << 20),
+            times,
         }
     }
 }
@@ -171,11 +197,16 @@ pub struct Addresses {
     more: (Limits, Limits),
     known: Vec<Network>,
     has_networks: bool,
+    /// Of all addresses together.
+    all: Record,
+    connections: Share,
+    rooms: Share,
+    day: Share,
 }
 
 impl Addresses {
     /// Nobody was here yet.
-    pub fn new(settings: &Settings) -> Self {
+    pub fn new(settings: &Settings, now: Instant) -> Self {
         let networks = settings.network_times;
         let limits = |times| {
             let network = Limits::new(settings, times * networks);
@@ -187,6 +218,24 @@ impl Addresses {
             more: limits(settings.more_times),
             known: settings.more_for.clone(),
             has_networks: networks > 0,
+            all: Record::new(now),
+            // A browser that loads the page has more than ten for a moment.
+            connections: Share {
+                most: settings.connections,
+                part: 20,
+                least: 16,
+            },
+            rooms: Share {
+                most: settings.rooms,
+                part: 10,
+                least: 2,
+            },
+            // A room that is there may use up what is meant for it.
+            day: Share {
+                most: settings.day_gb << 30,
+                part: 10,
+                least: settings.room_mb << 20,
+            },
         }
     }
 
@@ -212,13 +261,16 @@ impl Addresses {
     fn at(&mut self, key: Key, now: Instant) -> &mut Record {
         if self.records.len() >= REMEMBERED && !self.records.contains_key(&key) {
             self.records.retain(|_, r| r.is_used() || !r.is_rested(now));
-            // Whoever has many addresses must not be able to wipe out wrong guesses with them. These
-            // records cost a guess each, so a network of IPv6 gets only a few.
+            // Whoever has many addresses must not be able to wipe out wrong guesses with them, or what
+            // they have used up. Guesses cost one for each record, so a network of IPv6 gets only a few.
             if self.records.len() >= REMEMBERED {
+                let much = self.day.most / MUCH;
+                let stays = |r: &Record| r.is_used() || r.day.used(now) > much;
                 let has_guessed = |r: &Record| !r.guesses.is_rested(now);
-                self.records.retain(|_, r| r.is_used() || has_guessed(r));
+                self.records
+                    .retain(|key, r| stays(r) || has_guessed(r) || matches!(key, Key::Network(_)));
                 if self.records.len() > REMEMBERED / 2 {
-                    self.records.retain(|_, r| r.is_used());
+                    self.records.retain(|_, r| stays(r));
                 }
             }
         }
@@ -247,8 +299,12 @@ impl Addresses {
 
     /// Counts a connection, if one more is allowed.
     pub fn connect(&mut self, address: IpAddr, now: Instant) -> bool {
-        let is_free = self.allows(address, now, |r, limits| r.connections < limits.connections);
+        let (share, used) = (self.connections, self.all.connections);
+        let is_free = self.allows(address, now, |r, limits| {
+            r.connections < limits.connections.min(share.of(used, limits.times))
+        });
         if is_free {
+            self.all.connections += 1;
             for (key, _) in self.counts_for(address) {
                 self.at(key, now).connections += 1;
             }
@@ -258,6 +314,7 @@ impl Addresses {
 
     /// A counted connection has ended.
     pub fn disconnect(&mut self, address: IpAddr) {
+        self.all.connections = self.all.connections.saturating_sub(1);
         self.give_back(address, |r| r.connections = r.connections.saturating_sub(1));
     }
 
@@ -290,12 +347,15 @@ impl Addresses {
 
     /// Counts a new room, if one more is allowed.
     pub fn open(&mut self, address: IpAddr, now: Instant) -> bool {
+        let (rooms, day) = (self.rooms, self.day);
+        let (held, passed) = (self.all.rooms, self.passed(now));
         let is_free = self.allows(address, now, |r, limits| {
-            r.rooms < limits.rooms
+            r.rooms < limits.rooms.min(rooms.of(held, limits.times))
                 && r.opened.allows(&limits.opened, now)
-                && r.day.used(now) < limits.day
+                && r.day.used(now) < limits.day.min(day.of(passed, limits.times))
         });
         if is_free {
+            self.all.rooms += 1;
             for (key, limits) in self.counts_for(address) {
                 let record = self.at(key, now);
                 record.rooms += 1;
@@ -309,9 +369,13 @@ impl Addresses {
     pub fn move_room(&mut self, from: IpAddr, to: IpAddr, now: Instant) -> bool {
         // Where it counts already it is not one more.
         self.close(from);
+        let (share, held) = (self.rooms, self.all.rooms);
         let is_free = Source::from(from) == Source::from(to)
-            || self.allows(to, now, |r, limits| r.rooms < limits.rooms);
+            || self.allows(to, now, |r, limits| {
+                r.rooms < limits.rooms.min(share.of(held, limits.times))
+            });
         let at = if is_free { to } else { from };
+        self.all.rooms += 1;
         for (key, _) in self.counts_for(at) {
             self.at(key, now).rooms += 1;
         }
@@ -320,14 +384,23 @@ impl Addresses {
 
     /// A room has ended.
     pub fn close(&mut self, address: IpAddr) {
+        self.all.rooms = self.all.rooms.saturating_sub(1);
         self.give_back(address, |r| r.rooms = r.rooms.saturating_sub(1));
+    }
+
+    /// What all rooms together have passed on in the running 24 hours.
+    pub fn passed(&self, now: Instant) -> u64 {
+        self.all.day.used(now)
     }
 
     /// Counts what a room of this address passes on. `false`: that was too much for a day.
     pub fn pass(&mut self, address: IpAddr, amount: u64, now: Instant) -> bool {
+        let share = self.day;
+        let passed = self.all.day.add(amount, now);
         self.counts_for(address)
             .fold(true, |is_free, (key, limits)| {
-                self.at(key, now).day.add(amount, now) <= limits.day && is_free
+                let most = limits.day.min(share.of(passed, limits.times));
+                self.at(key, now).day.add(amount, now) <= most && is_free
             })
     }
 
@@ -361,7 +434,7 @@ mod tests {
     fn addresses(change: impl FnOnce(&mut Settings)) -> Addresses {
         let mut settings = Settings::default();
         change(&mut settings);
-        Addresses::new(&settings)
+        Addresses::new(&settings, Instant::now())
     }
 
     #[test]
@@ -503,6 +576,24 @@ mod tests {
         }
         assert!(!all.may_guess(home, now));
         assert!(all.may_guess(home, now + HOUR));
+    }
+
+    #[test]
+    fn a_crowd_of_addresses_does_not_wipe_out_what_was_passed_on() {
+        let mut all = addresses(|s| s.address_day_mb = 100);
+        let (now, home) = (Instant::now(), ip("2001:db8:1:1::1"));
+        assert!(!all.pass(home, 401 << 20, now));
+        // All of them from the same network.
+        for net in 2..u128::from(u16::MAX) {
+            let from = u128::from(0x2001_0db8_0001_u64) << 80 | net << 64;
+            all.mistake(IpAddr::V6(from.into()), now);
+        }
+        assert!(all.len() <= REMEMBERED);
+        assert!(!all.open(home, now), "the address begins anew");
+        assert!(
+            !all.open(ip("2001:db8:1:2::1"), now),
+            "its network begins anew"
+        );
     }
 
     #[test]
