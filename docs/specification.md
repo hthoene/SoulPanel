@@ -2,7 +2,7 @@
 
 SoulPanel is a native Soulshale plugin with a website. An operator types a command in the game, opens a link, and changes settings and contents of the installed plugins in the browser: limits, regions, flags, plots, worlds, or whatever another plugin offers. The game server opens no port. Files and commands of every plugin stay complete without SoulPanel.
 
-State: 2026-12-25. Read: Soulshale `dev` at `65939923e` (after beta.40), SoulKit `a892447`, slop2gether-theme 0.1.0 (`99fcaf4`), Soul2Web 0.2.1 (documentation only), the public LuckPerms wiki. **Nothing has been built or tried.** The [architecture plan](architecture.md) is a document of its own ("the architecture").
+State: 2026-12-28. Read: Soulshale `dev` at `65939923e` (after beta.40), SoulKit `a892447`, slop2gether-theme 0.1.0 (`99fcaf4`), Soul2Web 0.2.1 (documentation only), the public LuckPerms wiki. **Nothing has been built or tried.** The [architecture plan](architecture.md) is a document of its own ("the architecture").
 
 ## Contents
 

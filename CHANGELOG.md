@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.1.0
+## 0.1.0 (2026-12-28)
 
 The first version: the plugins of a server are set up in the browser, for Soulshale 0.1.0-beta.41 or newer. [Installation and first steps](README.md), [guide for operators](docs/guide.md), [reference](docs/reference.md), [a website of your own](docs/hosting.md), [pages for your plugin](docs/for-developers.md).
 
