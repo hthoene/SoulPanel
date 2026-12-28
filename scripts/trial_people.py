@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Several people with different rights at the same time, on a real server with a permission plugin.
 
-usage: trial_people.py [roles | two | loses | whitelist | guests | later | asked | buttons | files | several | website | restart] ...     all of them without a name
+usage: trial_people.py [roles | two | loses | whitelist | absent | guests | later | asked | buttons | files | several | website | restart] ...     all of them without a name
 
 - roles       a role, its limits, and `/soulpanel test`; a wrong roles.toml
 - two         two people at once, the list of sessions, and one ends that of the other
 - loses       a right goes, or comes, while a page is open
 - whitelist   who is out of the game and could not come back
+- absent      a permission plugin that cannot tell, allows or denies while somebody is out of the game
 - guests      somebody without an account of the game, whoever has invited them, and how that ends
 - later       proposals, a question to somebody else, taking a change back, and the log
 - asked       what the question shows of letters nobody sees, and the console as the one who agrees
@@ -48,6 +49,10 @@ class People(Safety):
         super().__init__("people", DIST / "warden.soul")
         self.file_of_roles = self.plugins / "soulpanel/roles.toml"
         self.file_of_roles.write_text(ROLES)
+        # A language that whoever runs the server has added.
+        added = self.plugins / "soulpanel/lang/de.json"
+        added.parent.mkdir(exist_ok=True)
+        added.write_text(json.dumps({"soulpanel.away.you": "Du bist nicht im Spiel."}))
         self.expect("soulpanel reload", "read again|loaded|Settings")
         self.tom = self.joins("Tom")
         for node in ("use", "role.shop", "role.carer"):
@@ -197,6 +202,41 @@ class People(Safety):
         self.expect("whitelist off", "[Ww]hitelist")
         self.mia, self.tom = self.joins("Mia"), self.joins("Tom")
 
+    def absent(self):
+        self.ends()
+        his, guests = self.sits_down(self.tom), self.guest_in(self.invites("soulpanel invite Lena shop 1d"))
+        price = self.file()["price"]
+        version = his.values()["price"]["version"]
+        self.goes(self.tom)
+        self.goes(self.mia)
+        for word, what in (("unknown", "it cannot tell"), ("forget", "it allows")):
+            for name in ("Tom", "Mia"):
+                self.warden(word, f"{name} *")
+            answer = his.saves(change(price + 1, version))
+            self.check(f"nothing is changed, {what}", results(answer) == "offline" and "You are not in the game" in answer["text"], answer)
+            answer = guests.saves(change(price + 1, version))
+            self.check("nor by a guest", results(answer) == "offline" and "Mia, who has invited you" in answer["text"], answer)
+            self.check("the page stays", all("missing" not in str(page.asks("page", plugin="shop", page="settings")["description"]["blocks"][0]) for page in (his, guests)))
+        his.asks("language", language="de")
+        answer = his.saves(change(price + 1, version))
+        self.check("in German", "Du bist nicht im Spiel" in answer["text"], answer)
+        node = "soulpanel.edit.shop.settings.price"
+        for name, page in (("Tom", his), ("Mia", guests)):
+            self.warden("deny", f"{name} {node}")
+            answer = page.saves(change(price + 1, version))
+            self.check(f"what {name} is denied is said to be that", results(answer) == {"shop": "refused"} and node in str(answer), answer)
+            self.check("and is closed on the page", node in str(page.asks("page", plugin="shop", page="settings")["description"]))
+            answer = page.saves(change("Fair", page.values()["name"]["version"], "name"))
+            self.check("the rest is as before", results(answer) == "offline", answer)
+        self.check("nothing was changed", self.file()["price"] == price, self.file())
+        self.warden("deny", "Tom soulpanel.use")
+        self.check("without the last right the session ends", his.end() == "game", his.lines[-2:])
+        self.warden("allow", "Tom soulpanel.use")
+        for name in ("Tom", "Mia"):
+            self.warden("forget", f"{name} {node}")
+        self.expect("soulpanel guest remove Lena", "Lena")
+        self.mia, self.tom = self.joins("Mia"), self.joins("Tom")
+
     def asked(self):
         """In the game, and with `confirm.power = "console"`."""
         mia, server = self.mia, self.server
@@ -270,12 +310,9 @@ class People(Safety):
         self.warden("forget", "Mia soulpanel.edit.shop.settings.price")
         mia.leave()
         self.server.wait_for("Mia lost connection", 10)
-        # The line comes a moment before the server has let go of her.
-        for _ in range(20):
-            answer = page.saves(change(72, page.values()["price"]["version"], "price"))
-            if answer.get("refused") == "offline" or "saved" in str(answer):
-                break
-            time.sleep(0.1)
+        # The line comes a moment before the server has let go of her, and until then she counts.
+        self.server.expect("the inviter is out of the game", "list", r"players online(?!.*Mia)")
+        answer = page.saves(change("Fair", page.values()["name"]["version"], "name"))
         self.check("nothing while the inviter is away", answer.get("refused") == "offline" and "Mia" in answer["text"], answer)
         self.mia = mia = self.joins("Mia")
         self.hears("the inviter sees her session", mia.types("soulpanel sessions", "Lena"), "A browser on another system")
@@ -694,6 +731,6 @@ if __name__ == "__main__":
     trial.prepare()
     if "SKIP_BUILD" not in trial.os.environ:
         build("scripts/warden", "native")
-    parts = sys.argv[1:] or ["roles", "two", "loses", "whitelist", "guests", "later", "asked", "buttons", "website", "files", "several", "restart"]
+    parts = sys.argv[1:] or ["roles", "two", "loses", "whitelist", "absent", "guests", "later", "asked", "buttons", "website", "files", "several", "restart"]
     people = People()
     people.run(*(getattr(people, part) for part in parts))

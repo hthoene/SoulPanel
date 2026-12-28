@@ -5,12 +5,13 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use soulkit::message::Message;
 use soulkit_api::panel::{
     self, Block, Export, Given, Import, Incoming, Limits, MOST_PIECE, Mark, Outgoing, PageText,
     Taken,
 };
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Reason, Refused, Unknown, Value as _, Wrong};
+use soulkit_api::{Reason, Unknown, Value as _, Wrong};
 
 use crate::data::{
     Answer, Place, count, field, fields, hidden, map, plain, random_name, short, text,
@@ -18,6 +19,7 @@ use crate::data::{
 use crate::desk::{Desk, READING};
 use crate::pages::View;
 use crate::raw::{Button, blocks_for};
+use crate::refusal::Refusal;
 use crate::rights::{For, Grant, Verb};
 use crate::settings;
 
@@ -120,8 +122,8 @@ impl Files {
                 ("bytes", field(before.bytes)),
                 ("at", field(before.at)),
             ]);
-            let text = "Another file is on its way in this session. Wait for it or cancel it.";
-            return Err(Refused::new(Reason::Busy, text).with("running", running));
+            let text = Message::new("file.busy");
+            return Err(Refusal::new(Reason::Busy, text).with("running", running));
         }
         Ok(place.replace(new))
     }
@@ -148,22 +150,20 @@ impl Amount {
 }
 
 /// Whether nothing more can become of a file after this.
-fn is_final(no: &Refused) -> bool {
-    let word = no.reason.word();
-    !["busy", "offline", "limit", "no-answer"].contains(&word)
+fn is_final(no: &Refusal) -> bool {
+    !["busy", "offline", "limit", "no-answer"].contains(&no.word())
 }
 
-fn invalid(text: impl Into<String>) -> Refused {
-    Refused::new(Reason::Invalid, text)
+fn invalid(text: Message) -> Refusal {
+    Refusal::new(Reason::Invalid, text)
 }
 
 impl Desk {
     /// One step of a file. Whatever a step cannot do ends the file, except for what passes.
     pub(crate) fn file(&self, way: Way, question: &Data, until: Instant) -> Answer {
         let id = text(question, "id").filter(|id| (1..=MOST_ID).contains(&id.len()));
-        let id = id.ok_or_else(|| {
-            Refused::new(Reason::NotUnderstood, "This file has no number of its own.")
-        })?;
+        let id =
+            id.ok_or_else(|| Refusal::new(Reason::NotUnderstood, Message::new("file.no-number")))?;
         if question.field("cancel") == Some(&Data::Bool(true)) {
             if let Some(moving) = self.files.take(way, id) {
                 self.forget(way, &moving);
@@ -175,8 +175,8 @@ impl Desk {
             return self.begin_file(way, id, question, &limits, until);
         }
         let moving = self.files.get(way, id).ok_or_else(|| {
-            let text = "This file is not on its way any more. Begin again.";
-            Refused::new(Reason::NotFound, text)
+            let text = Message::new("file.gone");
+            Refusal::new(Reason::NotFound, text)
         })?;
         let answer = self.may_move(&moving).and_then(|()| match way {
             Way::In => self.take_in(&moving, question, &limits, until),
@@ -196,8 +196,8 @@ impl Desk {
         if limits.enabled {
             return Ok(limits);
         }
-        let text = "Files are switched off on this server.";
-        Err(Refused::new(Reason::Off, text))
+        let text = Message::new("file.off");
+        Err(Refusal::new(Reason::Off, text))
     }
 
     /// Counts these bytes for the day.
@@ -208,11 +208,8 @@ impl Desk {
             .amount
             .take(bytes, limits.per_day_mb << 20, crate::now() / 3600);
         is_taken.then_some(()).ok_or_else(|| {
-            let text = format!(
-                "This server passes on {} MB in files a day, and that was reached.",
-                limits.per_day_mb
-            );
-            Refused::new(Reason::Limit, text)
+            let text = Message::new("file.day").arg(limits.per_day_mb);
+            Refusal::new(Reason::Limit, text)
         })
     }
 
@@ -242,8 +239,8 @@ impl Desk {
             let (place, path) = (&moving.place, Some(&*moving.block));
             if self.grants(*verb, place, path, For::Changing)? != Grant::Yes {
                 let node = verb.node(&place.plugin, &place.page, path);
-                let text = format!("You may not do this any more: {node} is missing.");
-                return Err(Refused::new(Reason::NotAllowed, text));
+                let text = Message::new("file.not-allowed").arg(node);
+                return Err(Refusal::new(Reason::NotAllowed, text));
             }
         }
         Ok(())
@@ -262,12 +259,12 @@ impl Desk {
         let button = button.filter(|button| way.fits(&button.block));
         let button = button.ok_or_else(hidden)?.clone();
         if let Some(closed) = &button.closed {
-            return Err(Refused::new(Reason::NotAllowed, closed.text()));
+            return Err(closed.refusal());
         }
         let can = described.said.can.iter().any(|can| can == panel::FILES);
         if !can || !described.has(way.function()) {
-            let text = format!("{} offers files, but cannot pass any on.", described.title);
-            return Err(Refused::new(Reason::Off, text));
+            let text = Message::new("file.cannot").arg(plain(&described.title));
+            return Err(Refusal::new(Reason::Off, text));
         }
         Ok(button)
     }
@@ -288,17 +285,17 @@ impl Desk {
             name = plain(text(question, "name").unwrap_or_default());
             bytes = count(question, "bytes").map_or(0, |bytes| bytes as u64);
             if name.chars().count() > MOST_NAME {
-                return Err(invalid("The name of this file is too long."));
+                return Err(invalid(Message::new("file.long-name")));
             }
-            let taken = button.block.takes(&name, bytes);
-            taken.map_err(|why| invalid(format!("This file is not taken: {why}.")))?;
+            let taken = button.block.check_file(&name, bytes);
+            taken.map_err(|why| invalid(Message::new("file.not-taken").arg(why)))?;
             fits_server(bytes, limits)?;
         }
         let known = self.files.get(way, id);
         if let Some(known) = &known {
             let is_same = known.place == place && known.block == block;
             if !is_same || way == Way::In && (&known.name, known.bytes) != (&name, bytes) {
-                return Err(invalid("This number belongs to another file."));
+                return Err(invalid(Message::new("file.other-number")));
             }
         } else {
             let new = Moving {
@@ -359,7 +356,7 @@ impl Desk {
             }
             let is_sum = sum.len() == 64 && sum.bytes().all(|digit| digit.is_ascii_hexdigit());
             if !is_sum {
-                return Err(invalid("This is no checksum of a file."));
+                return Err(invalid(Message::new("file.no-checksum")));
             }
             let (_, view) = self.view_for(&moving.place, For::Changing, until)?;
             let end = Import::end(&*moving.file, sum.to_ascii_lowercase());
@@ -367,11 +364,11 @@ impl Desk {
             return self.taken(moving, &answer, Some(&view));
         }
         let Some(Data::Bytes(piece)) = question.field("piece") else {
-            let text = "A step of a file has a piece, a checksum, or the place it begins at.";
-            return Err(Refused::new(Reason::NotUnderstood, text));
+            let text = Message::new("file.step");
+            return Err(Refusal::new(Reason::NotUnderstood, text));
         };
         if piece.is_empty() || piece.len() > MOST_PIECE {
-            let text = format!("A piece of a file has 1 to {MOST_PIECE} bytes.");
+            let text = Message::new("file.piece").arg(Message::count(MOST_PIECE));
             return Err(invalid(text));
         }
         // Sent twice or too early: they go on from what is there.
@@ -379,7 +376,7 @@ impl Desk {
             return here();
         }
         if moving.at + piece.len() as u64 > moving.bytes {
-            return Err(invalid("There is more of this file than was said."));
+            return Err(invalid(Message::new("file.more")));
         }
         self.amount(piece.len(), limits)?;
         let piece = Import::piece(&*moving.file, moving.at, piece.clone());
@@ -396,8 +393,8 @@ impl Desk {
         }
         // What was seen of it belongs to what came then. What comes now may be something else.
         if taken.at < moving.at {
-            let text = "Its plugin has lost this file. Begin again.";
-            return Err(Refused::new(Reason::NotFound, text));
+            let text = Message::new("file.lost");
+            return Err(Refusal::new(Reason::NotFound, text));
         }
         self.files
             .change(Way::In, &moving.id, |moving| moving.at = taken.at);
@@ -465,9 +462,12 @@ impl Desk {
             line["places"] = serde_json::json!([{
                 "page": place.page, "object": place.object, "paths": []
             }]);
-            line["text"] =
-                format!("{}: a file was taken out ({})", place.plugin, moving.block).into();
-            line["detail"] = format!("{name}, {} bytes", file.bytes).into();
+            let text = Message::new("done.file")
+                .arg(&*place.plugin)
+                .arg(&*moving.block);
+            self.shared.say(&mut line, "text", &text);
+            self.shared
+                .say(&mut line, "detail", &size_of(&name, file.bytes));
             self.shared.note_if_possible(line);
         }
         self.files.change(Way::Out, &moving.id, |moving| {
@@ -490,21 +490,27 @@ impl Desk {
         Ok(fields(all))
     }
 
-    fn wrong_step(&self, moving: &Moving, wrong: &Wrong) -> Refused {
+    fn wrong_step(&self, moving: &Moving, wrong: &Wrong) -> Refusal {
         let plugin = &moving.place.plugin;
         self.shared
             .server
             .warn(&format!("{plugin} answers wrongly about a file: {wrong}"));
-        let text = format!("{plugin} has made a mistake. The console says more.");
-        Refused::new("failed".into(), text)
+        let text = Message::new("plugin.mistake").arg(&**plugin);
+        Refusal::new("failed".into(), text)
     }
+}
+
+/// A file with its size, for the log and the question in the game.
+pub fn size_of(name: &str, bytes: u64) -> Message {
+    let size = Message::new("value.bytes").arg(Message::count(bytes));
+    Message::join([name.into(), ", ".into(), size])
 }
 
 fn fits_server(bytes: u64, limits: &settings::Files) -> Answer<()> {
     if bytes <= limits.most_mb << 20 {
         return Ok(());
     }
-    let text = format!("A file may have {} MB on this server.", limits.most_mb);
+    let text = Message::new("file.large").arg(limits.most_mb);
     Err(invalid(text))
 }
 

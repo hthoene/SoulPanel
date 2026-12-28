@@ -45,6 +45,8 @@ const ANSWER_MS = 12_000;
 /** All settings of a plugin are asked for page by page. */
 const SETTINGS_MS = 20_000;
 const DRAFTS = 'drafts';
+/** No session lasts longer. */
+const SESSION_DAYS = 1;
 
 /** Sentences for reasons, where the server gives none. */
 const REASONS: Readonly<Record<string, string>> = {
@@ -75,16 +77,19 @@ type Question = {
   readonly failed: (error: NoAnswer) => void;
 };
 
+type Ended = (Phase & { phase: 'ended' })['reason'];
+
 export type SessionSetup = {
   /** `null`: the page was opened without one. */
   readonly link: Link | null | 'damaged';
-  readonly key: () => Promise<CryptoKeyPair>;
+  /** By which this session knows the browser again. */
+  readonly key: (link: Link) => Promise<CryptoKeyPair>;
   readonly details: Omit<Details, 'can'>;
   readonly connect: (ear: Ear) => Wire;
   /** The language plugins are asked for by now. Without it, the one of the greeting for ever. */
   readonly wished?: () => string;
-  /** The session is over for good: the link is worth nothing any more. */
-  readonly over?: () => void;
+  /** The session is over for good: the link is worth nothing any more, unless another tab goes on. */
+  readonly over?: (reason: Ended) => void;
   /** The session is open. */
   readonly opened?: () => void;
   /** It was, before the page was loaded again. */
@@ -104,6 +109,8 @@ export class Session implements Connection {
   #client: Client | undefined;
   #isOpen = false;
   #number = 0;
+  /** Its room, for what is kept for this session alone. */
+  #session = '';
   /** The language the game server was told, for texts of plugins. */
   #language = '';
   #store: KeptStore | undefined;
@@ -121,12 +128,13 @@ export class Session implements Connection {
       return;
     }
     this.phase = { phase: 'connecting', again: false };
+    this.#session = link.room.join('.');
     this.#language = setup.details.language;
     onSpeak(() => this.#speak());
     const { key, details, connect, wasOpen = false } = setup;
     this.#client = new Client({
       link,
-      key: key(),
+      key: key(link),
       details: { ...details, can: CAN },
       connect,
       wasOpen,
@@ -209,11 +217,11 @@ export class Session implements Connection {
     for (const { failed } of questions) failed(new NoAnswer(t(LOST)));
   }
 
-  #finish(reason: (Phase & { phase: 'ended' })['reason']): void {
+  #finish(reason: Ended): void {
     if (this.phase.phase === 'ended') return;
     this.isUnanswered = this.#steps.size > 0;
     this.#lose();
-    this.#setup.over?.();
+    this.#setup.over?.(reason);
     this.#enter({ phase: 'ended', reason });
     // Whoever still waits is told that nothing will come.
     const waiting = this.#waiting;
@@ -360,14 +368,16 @@ export class Session implements Connection {
   async page(place: Place): Promise<PageAnswer> {
     const { plugin, page: id } = place;
     const name = `page ${plugin} ${id} ${this.#language}`;
+    // Of this session alone: which descriptions a browser has would tell servers that it is the same.
+    const kept = `${this.#session} ${name}`;
     // It knows all kinds of fields and blocks, which the code can do without.
     const { readPage, TooMuch } = await import('./read/page.ts');
     let known = this.#pages.get(name);
     if (!known) {
-      const kept = await this.#store?.read(name);
-      const raw = kept && map(kept, 'page');
+      const found = await this.#store?.read(kept);
+      const raw = found && map(found, 'page');
       const page = raw && tolerant(readPage, raw);
-      if (kept && page) known = { hash: at(kept, 'hash') ?? null, page };
+      if (found && page) known = { hash: at(found, 'hash') ?? null, page };
     }
     const answer = await this.#ask({
       ask: 'page',
@@ -385,7 +395,7 @@ export class Session implements Connection {
       }
       const hash = at(answer, 'hash') ?? null;
       known = { hash, page };
-      void this.#store?.write(name, { hash, page: raw });
+      void this.#store?.write(kept, { hash, page: raw }, SESSION_DAYS);
     }
     if (!page || !known) throw new NoAnswer(t('Your server did not say what is on this page.'));
     this.#pages.set(name, known);

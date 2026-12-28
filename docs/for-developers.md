@@ -15,7 +15,7 @@ SoulPanel draws pages that plugins describe. Your plugin says which values it ha
 
 ## See your page
 
-1. Build the plugin and SoulPanel and start the service, as in [Try it](../README.md#try-it).
+1. Build the plugin and SoulPanel and start the service, as in [Developing SoulPanel](../README.md#developing-soulpanel).
 2. `/soulpanel <your plugin>` opens only your pages. If they are missing, the log of the server says what is wrong with their description.
 3. `scripts/site.sh` shows every building block in all its states, without a server: open `catalog.html` there.
 

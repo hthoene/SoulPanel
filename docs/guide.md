@@ -15,17 +15,15 @@ How to install SoulPanel, open it, and decide who may do what. Every command and
 
 ## Install it
 
-**There is no release and no public website yet.** Until then you build the package, as the [README](../README.md#try-it) says, and [run the website yourself](hosting.md).
+1. Copy `soulpanel.soul` from the [releases](https://github.com/hthoene/SoulPanel/releases) into `plugins/` of a server with Soulshale 0.1.0-beta.41 or newer, and restart it. A native plugin is needed: there is no version for the sandbox, because plugins in it cannot connect to the outside.
+2. `/soulpanel status` names the website and the plugins with pages.
 
-1. Copy `soulpanel.soul` into `plugins/` of a Soulshale server, 0.1.0-beta.40 or newer, and restart it. A native plugin is needed: there is no version for the sandbox, because plugins in it cannot connect to the outside.
-2. Write the address of the website into `plugins/soulpanel/config.toml`:
+The website is [editor.soulshale.org](https://editor.soulshale.org), which the people of Soulshale run. Your server connects to it only while a session is open, its link waits to be used, or a guest is awaited (24 hours after an invitation, `guests.wait-hours`), and [what it sees](hosting.md#what-is-stored) are addresses, times and amounts, not what you read or change. For [a website of your own](hosting.md) write its address into `plugins/soulpanel/config.toml`, then `/soulpanel reload`:
 
-   ```toml
-   [site]
-   address = "https://panel.example.org"
-   ```
-
-3. `/soulpanel reload`, then `/soulpanel status`. It names the website and the plugins with pages.
+```toml
+[site]
+address = "https://panel.example.org"
+```
 
 **No port has to be open.** The game server connects to the website by itself. SoulPanel shows only plugins that [offer pages](for-developers.md); without one there is little to see.
 
@@ -128,7 +126,7 @@ All are in `plugins/soulpanel/config.toml`, explained there and in the [referenc
 
 | You see | Do this |
 |---|---|
-| “nobody can open the panel yet” on the console | set `address` in `[site]` |
+| “nobody can open the panel yet” on the console | `address` in `[site]` is empty. Write `https://editor.soulshale.org` there, or the address of your own website |
 | `/soulpanel` says that the website cannot be reached | open the address in a browser on the same machine. For a certificate of your own name its file in `certificates` |
 | `/soulpanel` says that the website lets in only game servers it knows, or does not know the token | whoever runs the website gives you a token. It stands as `token` below `[site]` in `config.toml`, then `/soulpanel reload` |
 | the page does not open, or shows no code | the link is older than 10 minutes or was used: `/soulpanel` makes a new one |

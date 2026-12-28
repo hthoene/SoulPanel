@@ -60,11 +60,23 @@ body > .sp-hidden {
   color: var(--s2g-text-secondary);
 }
 
+/* See font.ts. */
+:root[data-plain-font] {
+  --s2g-font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
 /* Whoever comes with a foreign link has to be able to tell whose pages these are. */
 .sp-whose {
   margin-block-start: var(--s2g-space-8);
   color: var(--s2g-text-secondary);
   font-size: var(--s2g-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* It stands below everything, so it would be pushed away by what is still on its way. But a game server
+ * that never sends the rest must not hide it. */
+main:has(.s2g-skeleton, .sp-start[data-waits]) .sp-whose:not([data-late]) {
+  visibility: hidden;
 }
 
 .sp-header-tools {

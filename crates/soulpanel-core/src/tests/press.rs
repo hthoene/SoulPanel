@@ -1,6 +1,5 @@
 //! Buttons, and work that goes on for longer.
 
-use soulkit::message::Message;
 use soulkit_api::panel::{Block, End, Mark, Progress, Shape};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
@@ -223,13 +222,9 @@ fn what_is_typed_for_power_is_asked_about_as_it_is_or_not_at_all() {
     let typed = "say hi\n/op Tom\u{200b}\", \"x";
     scene.save(&press("b", "fire", data!({ "says": typed })));
     answering.join().unwrap();
-    let told = scene.town.told.lock().unwrap();
-    let is_there = |all: &[Message]| {
-        let shown = format!("{all:?}");
-        let wanted = r#"Says: "say hi\n/op Tom\u{200b}\", \"x""#;
-        shown.contains(&format!("{wanted:?}").trim_matches('"').to_owned())
-    };
-    assert!(is_there(&told), "{told:?}");
+    let told = scene.told_in_english();
+    let wanted = r#"Says: "say hi\n/op Tom\u{200b}\", \"x""#;
+    assert!(told.contains(wanted), "{told}");
 }
 
 #[test]

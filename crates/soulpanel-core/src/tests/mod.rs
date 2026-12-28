@@ -11,6 +11,7 @@ mod session;
 mod sheet;
 mod shop;
 mod undo;
+mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -61,7 +62,7 @@ impl Scene {
         let heard = Arc::clone(&news);
         let way = Box::new(move |one| heard.lock().unwrap().push(one));
         let desk = Desk::new(shared.clone(), 1, owner(), Scope::default(), way);
-        desk.opened(b"key", "Firefox", "en", &["proposals-1".to_owned()]);
+        desk.opened("Firefox", "en", &["proposals-1".to_owned()]);
         Self {
             town,
             shared,
@@ -80,7 +81,7 @@ impl Scene {
             Scope::default(),
             Box::new(|_| {}),
         );
-        desk.opened(b"other", "Chrome", "en", &["proposals-1".to_owned()]);
+        desk.opened("Chrome", "en", &["proposals-1".to_owned()]);
         desk.learn();
         Arc::new(desk)
     }
@@ -131,6 +132,13 @@ impl Scene {
     fn told(&self) -> String {
         let told = std::mem::take(&mut *self.town.told.lock().unwrap());
         format!("{told:?}")
+    }
+
+    /// The same as somebody reads it who plays in English.
+    fn told_in_english(&self) -> String {
+        let told = std::mem::take(&mut *self.town.told.lock().unwrap());
+        let lines = told.iter().map(|line| self.shared.server.words(line, None));
+        lines.collect::<Vec<_>>().join("\n")
     }
 
     /// Everything that is on the disk now.

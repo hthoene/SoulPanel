@@ -8,9 +8,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use soulkit_api::{Reason, Refused};
+use soulkit::message::Message;
 
-use crate::data::Answer;
 use crate::roles::{self, ADMIN, ROLE, Roles};
 use crate::server::{Away, Standing};
 
@@ -164,26 +163,24 @@ pub enum For {
     Changing,
 }
 
-/// Nobody can say what this person may do.
-fn absent(guest: Option<&str>) -> Refused {
-    let who = guest.map_or_else(
-        || "You are not in the game, so nobody can check what you may do. Join the server and save again."
-            .to_owned(),
-        |inviter| format!(
-            "{inviter}, who has invited you, is not in the game, so nobody can check what you may do. Save \
-             again when they are back."
-        ),
-    );
-    Refused::new(
-        Reason::Offline,
-        format!("{who} What you have typed stays here."),
-    )
+/// Why nothing can be said about the rights of somebody.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsure {
+    /// Nothing is changed for somebody who is not in the game.
+    Absent,
+    /// Nor is anything shown to them that they were never asked about.
+    Unseen,
 }
 
-fn unknown() -> Refused {
-    let text = "Nobody can check now whether you may see this, since whose rights count here is not in \
-                the game.";
-    Refused::new(Reason::Offline, text)
+impl Unsure {
+    /// What is said of it. `inviter`: the name, if it is their guest who asks.
+    pub fn message(self, inviter: Option<&str>) -> Message {
+        match (self, inviter) {
+            (Self::Absent, None) => Message::new("away.you"),
+            (Self::Absent, Some(inviter)) => Message::new("away.inviter").arg(inviter),
+            (Self::Unseen, _) => Message::new("away.unseen"),
+        }
+    }
 }
 
 impl Known {
@@ -210,7 +207,7 @@ impl Known {
         is_for: For,
         inviter: Option<&str>,
         away: impl FnOnce() -> Away,
-    ) -> Answer<()> {
+    ) -> Result<(), Unsure> {
         if let Some(standing) = standing {
             let is_admin = level.is_some_and(|level| standing.level >= level);
             self.is_admin = Some(is_admin && self.is_admin.unwrap_or(true));
@@ -232,18 +229,22 @@ impl Known {
                 self.changes += u64::from(before != Some(*state));
             }
         } else {
-            if is_for == For::Changing {
-                return Err(absent(inviter));
-            }
             let away = away();
             self.has_lost |= !away.may_join;
             self.is_admin = self.is_admin.map(|is| is && away.is_operator);
+            for node in away.denied {
+                let before = self.states.insert(node, State::Denied);
+                self.changes += u64::from(before != Some(State::Denied));
+            }
+            if is_for == For::Changing {
+                return Err(Unsure::Absent);
+            }
         }
         self.has_lost |= !self.holds(USE) || inviter.is_some() && !self.holds(INVITE);
         if asked.iter().all(|node| self.states.contains_key(node)) {
             Ok(())
         } else {
-            Err(unknown())
+            Err(Unsure::Unseen)
         }
     }
 
@@ -551,6 +552,7 @@ mod tests {
     const HERE: Away = Away {
         is_operator: true,
         may_join: true,
+        denied: Vec::new(),
     };
 
     /// The player of a test: their level, and what the permission plugin says.
@@ -595,13 +597,11 @@ mod tests {
         player: Option<&Player>,
         node: &str,
         is_for: For,
-    ) -> Result<Grant, Reason> {
+    ) -> Result<Grant, Unsure> {
         let roles = roles();
         let asked = Known::asked([node], roles);
         let standing = player.map(Player::standing);
-        known
-            .take(&asked, standing, Some(4), is_for, None, || HERE)
-            .map_err(|no| no.reason)?;
+        known.take(&asked, standing, Some(4), is_for, None, || HERE)?;
         Ok(Rights::new(Some(known), [roles, roles], None).grants(
             node,
             REGIONS,
@@ -801,7 +801,7 @@ mod tests {
                             "{round}/{step} {node}"
                         );
                     }
-                    Err(why) => assert_eq!((why, is_away), (Reason::Offline, true)),
+                    Err(why) => assert_eq!((why, is_away), (Unsure::Absent, true)),
                 }
                 if rng.below(3) == 0 {
                     player = change(&mut rng);
@@ -822,7 +822,7 @@ mod tests {
         let mia = Player::new(4, &[], &[]);
         assert_eq!(
             ask(&mut known, None, PVP, For::Showing),
-            Err(Reason::Offline)
+            Err(Unsure::Unseen)
         );
         let mut known = Known::default();
         assert_eq!(
@@ -832,7 +832,7 @@ mod tests {
         assert_eq!(ask(&mut known, None, PVP, For::Showing), Ok(Grant::Yes));
         assert_eq!(
             ask(&mut known, None, PVP, For::Changing),
-            Err(Reason::Offline)
+            Err(Unsure::Absent)
         );
         // No operator any more, or banned.
         for (is_operator, may_join) in [(false, true), (true, false)] {
@@ -842,11 +842,35 @@ mod tests {
             let away = || Away {
                 is_operator,
                 may_join,
+                denied: Vec::new(),
             };
             known
                 .take(&asked, None, Some(4), For::Showing, None, away)
                 .unwrap();
             assert!(known.has_lost());
+            assert_eq!(
+                ask(&mut known, Some(&mia), PVP, For::Changing),
+                Ok(Grant::No)
+            );
+        }
+    }
+
+    #[test]
+    fn a_no_to_somebody_who_is_out_of_the_game_counts_and_stays() {
+        let mia = Player::new(4, &[], &[]);
+        let asked = Known::asked([PVP], roles());
+        for is_for in [For::Showing, For::Changing] {
+            let mut known = Known::default();
+            ask(&mut known, Some(&mia), PVP, For::Showing).unwrap();
+            let before = known.stamp();
+            let away = || Away {
+                denied: vec!["soulpanel.edit.soulguard".to_owned()],
+                ..HERE
+            };
+            let is = known.take(&asked, None, Some(4), is_for, None, away);
+            assert_eq!(is.is_err(), is_for == For::Changing);
+            assert_ne!(known.stamp(), before);
+            assert_eq!(ask(&mut known, None, PVP, For::Showing), Ok(Grant::No));
             assert_eq!(
                 ask(&mut known, Some(&mia), PVP, For::Changing),
                 Ok(Grant::No)

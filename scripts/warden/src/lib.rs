@@ -3,6 +3,7 @@
 //!
 //! - `/warden deny <node>` and `/warden allow <node>` answer that from now on, and tell the server
 //! - `/warden quietly-deny <node>` does not tell the server, as some plugins forget to
+//! - `/warden unknown <node>` answers that it cannot tell, for `*` whatever the node
 //! - `/warden forget <node>`: nothing is set any more
 
 #![forbid(unsafe_code)]
@@ -17,16 +18,19 @@ use soulkit_api::sdk::{
 
 /// By the player it is for, if it is for one, and the node.
 type Answers = Arc<Mutex<BTreeMap<(Option<u128>, String), Permission>>>;
+/// Everybody a command was given for, also after they have left.
+type Names = Arc<Mutex<BTreeMap<String, u128>>>;
 
 /// `[player] <node>`.
-fn read(typed: &str) -> (Option<u128>, String) {
+fn read(typed: &str, names: &Names) -> (Option<u128>, String) {
     let Some((name, node)) = typed.split_once(' ') else {
         return (None, typed.to_owned());
     };
-    let mut online = Player::online().unwrap_or_default().into_iter();
-    let one = online.find(|one| one.name().is_ok_and(|own| own == name));
-    // Somebody who is not there gets nothing.
-    let id = one.map_or(0, |one| one.uuid().to_u128());
+    let online = Player::online().unwrap_or_default().into_iter();
+    let mut names = names.lock().unwrap_or_else(PoisonError::into_inner);
+    names.extend(online.filter_map(|one| Some((one.name().ok()?, one.uuid().to_u128()))));
+    // Somebody nobody knows gets nothing.
+    let id = names.get(name).copied().unwrap_or(0);
     (Some(id), node.to_owned())
 }
 
@@ -36,10 +40,16 @@ impl ConcurrentPlugin for Warden {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let answers = Answers::default();
         let own = Arc::clone(&answers);
+        let names = Names::default();
         permission_provider(move |player, node| {
             let answers = own.lock().unwrap_or_else(PoisonError::into_inner);
             let of = |player| answers.get(&(player, node.to_owned())).copied();
-            let answer = of(Some(player.to_u128())).or_else(|| of(None));
+            let whole = answers
+                .get(&(Some(player.to_u128()), "*".to_owned()))
+                .copied();
+            let answer = whole
+                .or_else(|| of(Some(player.to_u128())))
+                .or_else(|| of(None));
             answer.unwrap_or(Permission::Undefined)
         })?;
         let mut command = Command::literal("warden").requires_level(4);
@@ -47,16 +57,17 @@ impl ConcurrentPlugin for Warden {
             ("deny", Some(Permission::Deny)),
             ("quietly-deny", Some(Permission::Deny)),
             ("allow", Some(Permission::Allow)),
+            ("unknown", Some(Permission::Unknown)),
             ("forget", None),
         ] {
-            let answers = Arc::clone(&answers);
+            let (answers, names) = (Arc::clone(&answers), Arc::clone(&names));
             let node = Command::argument("node", ArgType::GreedyString).executes(
                 move |_: &Self, _, typed| {
                     let node = typed.string("node").unwrap_or_default().to_owned();
                     let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
                     match answer {
-                        Some(answer) => answers.insert(read(&node), answer),
-                        None => answers.remove(&read(&node)),
+                        Some(answer) => answers.insert(read(&node, &names), answer),
+                        None => answers.remove(&read(&node, &names)),
                     };
                     drop(answers);
                     if word != "quietly-deny" {

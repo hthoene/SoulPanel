@@ -1,6 +1,6 @@
 # The protocol between browser and game server
 
-SoulPanel's plugin and its website talk through a small service that both connect to ([how it is run](hosting.md)). This page says what is sent, what the service can see, and what the limits are. **State: main version 1, a draft until the first release.**
+SoulPanel's plugin and its website talk through a small service that both connect to ([how it is run](hosting.md)). This page says what is sent, what the service can see, and what the limits are. **State: main version 1, that of SoulPanel 0.1.0.** What comes later is added without breaking it; before SoulPanel 1.0 that is an aim and no promise.
 
 Code: `crates/soulpanel-wire` (Rust, with `ring`), `crates/soulpanel-service` (the service) and `site/src/wire` (TypeScript, with the browser's WebCrypto). Both are held to the same bytes by `crates/soulpanel-wire/vectors.json`.
 
@@ -57,7 +57,7 @@ Building blocks: ECDH and ECDSA on P-256, SHA-256, HKDF-SHA-256, AES-256-GCM. Po
 - keys = HKDF(salt: secret, input: x of ECDH(eB, eS), info: `soulpanel 1 keys` + T), 64 bytes: the first 32 seal what the browser sends, the others what the game server sends
 - **eB and eS** are made for one connection and thrown away. Whoever records everything and later learns the link and all lasting keys still cannot read it.
 - **sS** is the game server's key for this one session. No other session has it.
-- **cB** is the browser's lasting key. Scripts cannot read its private half. It says "the same browser as before", never who sits there, and is of no use without a link.
+- **cB** is the browser's key for this one session, made when the link is opened for the first time. Scripts cannot read its private half. It says "the same browser as before", never who sits there, and is of no use without a link. The browser keeps it under room and server key of the link together, so no two sessions see the same one, not even of game servers that share sS. It is sent only after the signature has shown that the game server is the one the link names: whoever pretends to be another gets none.
 - **The code** is six random digits, sent only after a correct greeting. Three browsers can wait, each with a different code. The person types the one they see; the others are sent away.
 
 **Hello and answer have fixed lengths and never change within a main version.** Everything that may grow stands in the greeting and in what is sealed. A first message of another length than a hello was sealed for the connection before; the game server passes it over, and the ten seconds to greet go on.
@@ -218,4 +218,4 @@ The service: every limit reached, with a made-up clock; frames that are none; ra
 
 `scripts/safety.py` goes through a session in Chromium, Firefox and WebKit behind both proxies.
 
-Not tested yet: Safari on a device of Apple, HTTP/2 to the service, and a security review by somebody who did not write it, which comes before the first release.
+Not tested yet: Safari on a device of Apple, and HTTP/2 to the service.

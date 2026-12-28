@@ -7,10 +7,11 @@ usage: trial_shops.py [java | wasm]...
 Both run side by side if none is named. Builds the packages first; SKIP_BUILD=1 uses those in dist/.
 By starting the servers you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). JAVA_HOME names a
 JDK of version 25 or newer for the one in Java. KILLS says how often each server is killed, 5 times
-without it.
+without it. LAYER names a folder with the WebAssembly layer to use instead of the one of the server.
 """
 
 import os
+import pathlib
 import random
 import re
 import sys
@@ -19,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import java
-from project import ROOT
+from project import ROOT, WASM_WAITS
 from server import Server, build, report
 
 KILLS = int(os.environ.get("KILLS", "5"))
@@ -47,7 +48,8 @@ def trial(kind, shop):
         files["plugins"] += [java.layer(), shop]
         folder, file = "plugins/Shop-Java", "shop.yml"
     else:
-        files["plugins/wasm"] = [shop]
+        layer = os.environ.get("LAYER")
+        files["plugins/wasm"] = [*(sorted(pathlib.Path(layer).iterdir()) if layer else []), shop]
         folder, file = None, "config.toml"
     server.start(f"shops-{kind}", files)
     if folder is None:
@@ -81,7 +83,7 @@ def trial(kind, shop):
 
 
 def main():
-    kinds = sys.argv[1:] or ["java", "wasm"]
+    kinds = sys.argv[1:] or (["java"] if WASM_WAITS else ["java", "wasm"])
     if not set(kinds) <= {"java", "wasm"}:
         sys.exit(__doc__)
     # Side by side, since the one for the sandbox takes longest.

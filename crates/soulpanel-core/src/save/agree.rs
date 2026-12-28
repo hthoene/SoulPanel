@@ -4,13 +4,13 @@ use std::time::{Duration, Instant};
 
 use soulkit::command::Sender;
 use soulkit::message::{Click, Message, Tone};
-use soulkit_api::Refused;
 
 use super::judge::{Manner, Seen, touched};
 use super::{Cause, Job, Part};
 use crate::ask::Said;
 use crate::data::plain;
 use crate::desk::{Desk, Owner};
+use crate::refusal::Refusal;
 use crate::rights::{For, Grant, Verb};
 use crate::settings::Who;
 
@@ -27,26 +27,22 @@ pub(super) struct Wish<'a> {
 /// Why nobody has agreed.
 pub(super) enum No {
     /// Somebody has said no, or nobody anything.
-    Refused(Refused),
+    Refused(Refusal),
     /// There is nobody in the game who could be asked.
     Nobody,
 }
 
 impl No {
-    pub fn refused(self) -> Refused {
+    pub fn refused(self) -> Refusal {
         match self {
             Self::Refused(refused) => refused,
-            Self::Nobody => {
-                let text = "Somebody else has to agree to this, and nobody who may is in the game. \
-                            Nothing was changed.";
-                Refused::new("not-agreed".into(), text)
-            }
+            Self::Nobody => Refusal::new("not-agreed".into(), Message::new("agree.nobody")),
         }
     }
 }
 
-fn no(text: impl Into<String>) -> No {
-    No::Refused(Refused::new("not-agreed".into(), text.into()))
+fn no(text: Message) -> No {
+    No::Refused(Refusal::new("not-agreed".into(), text))
 }
 
 impl Desk {
@@ -56,7 +52,7 @@ impl Desk {
             let place = part.place(change);
             let has = |path: Option<&str>| {
                 let grant = self.grants(Verb::Approve, &place, path, For::Changing);
-                grant == Ok(Grant::Yes)
+                grant.is_ok_and(|grant| grant == Grant::Yes)
             };
             let mut paths = touched(change).map(|(path, _)| path).peekable();
             if change.make.is_some() || paths.peek().is_none() {
@@ -178,9 +174,14 @@ impl Desk {
         let mut line = self.line("question");
         line["id"] = job.id.into();
         line["result"] = word.into();
-        let shown = name.as_ref().map(|name| format!(", from {name}"));
-        let shown = shown.unwrap_or_default();
-        line["text"] = format!("Asked in the game: {word}{shown}").into();
+        let says = Message::new(match said {
+            Said::Yes => "done.asked-yes",
+            Said::No => "done.asked-no",
+            Said::Nothing => "done.asked-nothing",
+            Said::Over => "done.asked-over",
+        });
+        let says = name.iter().cloned().fold(says, Message::arg);
+        self.shared.say(&mut line, "text", &says);
         self.shared.note_if_possible(line);
         if let Some(name) = &name {
             for other in whom.iter().filter(|whom| Some(**whom) != by) {
@@ -190,30 +191,24 @@ impl Desk {
                     .tell(*other, vec![line.tone(Tone::Quiet)]);
             }
         }
-        let name = name.unwrap_or_default();
+        let name = name.unwrap_or_else(|| Message::text(""));
         match said {
             Said::Yes => {}
             Said::No if is_itself && self.owner.guest.is_none() => {
-                return Err(no("You have said no in the game. Nothing was changed."));
+                return Err(no(Message::new("agree.no")));
             }
-            Said::No => return Err(no(format!("{name} has said no. Nothing was changed."))),
+            Said::No => return Err(no(Message::new("agree.no-by").arg(name))),
             Said::Nothing => {
-                return Err(no(format!(
-                    "Nobody agreed in the game within {minutes} minutes. Nothing was changed."
-                )));
+                return Err(no(Message::new("agree.late").arg(Message::count(minutes))));
             }
             Said::Over if self.is_open().is_err() => {
-                return Err(no("The session is over. Nothing was changed."));
+                return Err(no(Message::new("page.over")));
             }
             Said::Over if is_itself && self.owner.guest.is_none() => {
-                return Err(no(
-                    "You left the game before you said yes. Nothing was changed.",
-                ));
+                return Err(no(Message::new("agree.left")));
             }
             Said::Over => {
-                let text =
-                    "Whoever was asked left the game before they said yes. Nothing was changed.";
-                return Err(no(text));
+                return Err(no(Message::new("agree.other-left")));
             }
         }
         // It may have taken minutes, and rights can be gone since.
@@ -221,21 +216,21 @@ impl Desk {
         if let Some(desk) = desk.and_then(|(_, desk)| desk)
             && !(wish.may)(&desk)
         {
-            let text = format!("{name} may not do this any more. Nothing was changed.");
+            let text = Message::new("agree.lost").arg(name);
             return Err(no(text));
         }
         Ok(())
     }
 
-    fn name_of(&self, who: Sender) -> String {
+    fn name_of(&self, who: Sender) -> Message {
         if who == self.owner.who {
-            return self.owner.name.clone();
+            return Message::text(self.owner.name.clone());
         }
         let Sender::Player(player) = who else {
-            return "the console".to_owned();
+            return Message::new("ask.console");
         };
         let players = self.shared.server.players().into_iter();
         let mut players = players.filter(|(other, _)| *other == player);
-        players.next().map(|(_, name)| name).unwrap_or_default()
+        Message::text(players.next().map(|(_, name)| name).unwrap_or_default())
     }
 }

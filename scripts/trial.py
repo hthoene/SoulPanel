@@ -74,10 +74,11 @@ class Program:
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
-        for line in self.process.stdout:
-            with self.news:
-                self.lines.append(line.rstrip())
-                self.news.notify_all()
+        with self.process.stdout as said:
+            for line in said:
+                with self.news:
+                    self.lines.append(line.rstrip())
+                    self.news.notify_all()
 
     def say(self, line):
         start = len(self.lines)
@@ -111,8 +112,8 @@ def plain(component):
 class Player(Program):
     """Somebody in the game."""
 
-    def __init__(self, server, name):
-        super().__init__(PLAYER, str(server.port), name)
+    def __init__(self, server, name, *language):
+        super().__init__(PLAYER, str(server.port), name, *language)
         self.name, self.typed, self.since = name, 0, time.monotonic()
         if not self.wait_for(lambda line: line == "ready"):
             sys.exit(f"{name} does not get into the game: {self.lines}")
@@ -280,18 +281,27 @@ class Trial:
         self.mia.say(f"soulpanel yes {code}")
         self.browser.shows("Overview")
 
+    def operator(self):
+        """Makes Mia one, and waits until the server lets them type what only operators may."""
+        self.server.expect("an operator", "op Mia", "Mia a server op|Nothing changed")
+        end = time.monotonic() + SECONDS
+        while "session" not in (said := self.mia.types("soulpanel sessions", "session|Unknown")) and time.monotonic() < end:
+            time.sleep(0.2)
+        self.check(f"the right counts within {SECONDS} s", "session" in said and not said.startswith("NOTHING"), said)
+
     def beginning(self):
         server, mia = self.server, self.mia
-        found = [line for line in server.lines if "name the address of its website" in line]
-        self.check("the first start says what to do", len(found) == 1, found)
+        found = [line for line in server.lines if "opens the panel at https://" in line or "for a website of your own" in line]
+        self.check("the first start names the website and how to have another", len(found) == 2, found)
         settings = server.folder / "plugins/soulpanel/config.toml"
         text = settings.read_text()
-        text = text.replace('address = ""', f'address = "http://localhost:{self.port}"', 1)
+        text, count = re.subn(r'(?m)^address = ".*"', f'address = "http://localhost:{self.port}"', text, count=1)
+        self.check("the settings have an address", count == 1, text)
         settings.write_text(text.replace("look-seconds = 10", "look-seconds = 1"))
         server.expect("the address counts", "soulpanel reload", "read again|loaded|Settings")
         server.expect("both plugins are found", "soulpanel status", "Plugins with pages: shop.*zoo")
         self.hears("nothing for others than operators", mia.types("soulpanel", "."), "Unknown|permission|not")
-        server.expect("an operator", "op Mia", "Mia")
+        self.operator()
 
     def door(self):
         browser, mia = self.browser, self.mia
@@ -412,12 +422,16 @@ class Trial:
 
     def ends(self):
         browser, mia, server = self.browser, self.mia, self.server
+        browser.change("shop", "settings", price=91)
         self.hears("the end in the game", mia.types("soulpanel end", "ended"), "ended")
         self.check("the page is over", browser.shows("type this in the game"), browser.text())
-        self.enter()
+        self.enter(again=True)
+        # Beside the page, which is there first.
+        self.check("the next link brings back what was typed", browser.becomes("shop", "settings", "price", value="91"))
+        self.check("and it can be saved", browser.saves("shop"))
         server.say("deop Mia")
         self.check("without the rights it is over at once", browser.shows("type this in the game"), browser.text())
-        server.expect("an operator again", "op Mia", "Mia a server op|Nothing changed")
+        self.operator()
         self.enter("soulpanel shop")
         self.check("a session for one plugin", "zoo" not in browser.text(), browser.text())
         mia.say("soulpanel end")

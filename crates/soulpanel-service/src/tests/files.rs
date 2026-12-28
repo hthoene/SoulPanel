@@ -75,11 +75,24 @@ fn the_page_about_privacy_names_the_operator_as_plain_text() {
         let mut site = Site::default();
         let text = "<p>%operator%</p>".into();
         site.add("1/privacy.html", text).unwrap();
-        site.introduce(operator).unwrap();
+        site.introduce(operator, false).unwrap();
         String::from_utf8(site.get("1/privacy.html").unwrap().plain.to_vec()).unwrap()
     };
     assert_eq!(page("A & <b>\n1 Road"), "<p>A &amp; &lt;b&gt;\n1 Road</p>");
     assert!(page(" ").contains("not written down yet"));
+}
+
+#[test]
+fn the_page_about_privacy_names_the_password_only_if_there_is_one() {
+    let page = |has_password: bool| {
+        let mut site = Site::default();
+        let text = "%if-password%two%else%one%end% of %if-password%A%else%B%end%. %operator%";
+        site.add("1/privacy.html", text.into()).unwrap();
+        site.introduce("%else%", has_password).unwrap();
+        String::from_utf8(site.get("1/privacy.html").unwrap().plain.to_vec()).unwrap()
+    };
+    assert_eq!(page(true), "two of A. %else%");
+    assert_eq!(page(false), "one of B. %else%");
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use soulkit::command::Sender;
-use soulkit::message::Content;
+use soulkit::message::{Content, Message};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
@@ -210,17 +210,34 @@ fn a_right_taken_away_while_one_plugin_saves_counts_for_the_next() {
 #[test]
 fn out_of_the_game_nothing_is_changed_and_the_reason_is_said() {
     let scene = Scene::new("save-away", &[("shop", Way::Fine)]);
+    let words = |language| {
+        let away = Message::new("away.you");
+        Data::from(crate::Server::words(&*scene.town, &away, language))
+    };
     scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
     *scene.town.is_away.lock().unwrap() = true;
     let answer = scene.save(&save("a", vec![set("shop", "price", 20, "1")]));
     assert_eq!(at(&answer, "refused"), &Data::from("offline"));
-    assert!(format!("{answer:?}").contains("not in the game"));
+    assert_eq!(at(&answer, "text"), &words(None));
+    scene.desk.speaks("de");
+    let answer = scene.save(&save("c", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(at(&answer, "text"), &words(Some("de")));
+    scene.desk.speaks("en");
     assert_eq!(applied(&scene, "shop"), 0);
+    // What is denied is said to be denied, and is one no for this plugin.
+    let right = "soulpanel.edit.shop.prices.price";
+    scene.town.denied.lock().unwrap().insert(right.to_owned());
+    let answer = scene.save(&save("d", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["refused"]);
+    assert!(format!("{answer:?}").contains("You may only propose this."));
+    assert_eq!(applied(&scene, "shop"), 0);
+    scene.town.denied.lock().unwrap().clear();
     *scene.town.is_away.lock().unwrap() = false;
-    assert_eq!(
-        results(&scene.save(&save("b", vec![set("shop", "price", 20, "1")]))),
-        ["saved"]
-    );
+    // This session does not get back what it has lost.
+    let answer = scene.save(&save("b", vec![set("shop", "price", 20, "1")]));
+    assert_eq!(results(&answer), ["refused"]);
+    let answer = scene.save(&save("e", vec![set("shop", "motd", "Fair", "1")]));
+    assert_eq!(results(&answer), ["saved"]);
 }
 
 #[test]

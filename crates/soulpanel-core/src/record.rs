@@ -6,18 +6,22 @@ use std::io;
 
 use serde_json::{Value, json};
 use soulkit::command::Sender;
+use soulkit::message::Message;
 use soulkit_api::panel::Mark;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
 use crate::Shared;
-use crate::data::{Answer, Place, count, field, fields, plain, text};
+use crate::data::{Answer, Place, count, field, fields, plain, short, text};
 use crate::desk::{Desk, Owner};
 use crate::guests::Invited;
 use crate::pages::{LOG, UNDO};
+use crate::refusal;
 use crate::rights::For;
 use crate::save::Seen;
 
+/// Where a line keeps its texts for other languages.
+const KEYS: &str = "keys";
 /// Lines of one answer at most.
 const MOST_LINES: usize = 100;
 
@@ -81,15 +85,54 @@ pub fn names(from: &Value) -> impl Iterator<Item = &str> {
     all.filter_map(Value::as_str)
 }
 
-/// Who a line is about, with whoever has invited them.
-pub fn person(line: &Value) -> String {
+/// What a part of a line says, for whoever reads it in their own language. The keys of the texts stand
+/// beside the English ones; a line of an older version has only those.
+pub fn said(line: &Value, name: &str) -> Message {
+    let kept = refusal::read(&line[KEYS][name]);
+    kept.unwrap_or_else(|| Message::text(plain(part(line, name))))
+}
+
+/// The same for the console, with whoever has invited them.
+fn person(line: &Value) -> String {
     match line["by"].as_str() {
         Some(by) => format!("{} (guest of {by})", part(line, "person")),
         None => part(line, "person").to_owned(),
     }
 }
 
+/// Who a line is about, with whoever has invited them.
+pub fn whose(line: &Value) -> Message {
+    let person = plain(part(line, "person"));
+    match line["by"].as_str() {
+        Some(by) => Message::new("guest.of").arg(person).arg(plain(by)),
+        None => Message::text(person),
+    }
+}
+
 impl Shared {
+    /// Lets a line say something: in English for the files and the console, and as a message for
+    /// whoever reads the log in another language.
+    pub(crate) fn say(&self, line: &mut Value, name: &str, message: &Message) {
+        let english = self.server.words(message, None);
+        if english.is_empty() {
+            return;
+        }
+        line[name] = english.into();
+        if let Some(kept) = refusal::kept(message) {
+            line[KEYS][name] = kept;
+        }
+    }
+
+    /// The same with at most so many letters. What is longer is only there in English.
+    pub(crate) fn say_short(&self, line: &mut Value, name: &str, message: &Message, most: usize) {
+        self.say(line, name, message);
+        let all = plain(part(line, name));
+        if all.chars().count() > most {
+            line[name] = short(&all, most).into();
+            line[KEYS][name] = Value::Null;
+        }
+    }
+
     /// Writes a line. Once this returns, it is on the disk.
     pub(crate) fn note(&self, line: Value) -> io::Result<()> {
         let settings = self.settings.get();
@@ -112,13 +155,15 @@ impl Shared {
 
     /// Somebody was invited, or is not any more.
     pub fn note_guest(&self, by: &Owner, guest: &Invited, is_invited: bool) {
+        let name = &*guest.name;
         let (what, says) = if is_invited {
-            ("invited", format!("invited with the role {}", guest.role))
+            let says = Message::new("done.invited").arg(name).arg(&*guest.role);
+            ("invited", says)
         } else {
-            ("uninvited", "not invited any more".to_owned())
+            ("uninvited", Message::new("done.uninvited").arg(name))
         };
         let mut line = line(what, by);
-        line["text"] = format!("{}: {says}", guest.name).into();
+        self.say(&mut line, "text", &says);
         if is_invited {
             line["until"] = guest.until.into();
         }
@@ -183,12 +228,18 @@ impl Desk {
                 ("kind", kind.into()),
                 ("person", part(&line, "person").into()),
             ];
-            let more = ["by", "browser", "text", "result", "why"];
-            let more = more.into_iter().filter(|name| line[name].is_string());
+            let more = ["by", "browser", "result"].into_iter();
+            let more = more.filter(|name| line[name].is_string());
             all.extend(more.map(|name| (name, part(&line, name).into())));
-            if sees_values {
-                all.push(("detail", part(&line, "detail").into()));
-            }
+            let says = ["text", "why"].into_iter();
+            let says = says.filter(|name| line[name].is_string());
+            let says = says.chain(sees_values.then_some("detail"));
+            all.extend(says.map(|name| {
+                let kept = refusal::read(&line[KEYS][name]);
+                let says =
+                    kept.map_or_else(|| part(&line, name).to_owned(), |kept| self.words(&kept));
+                (name, says.into())
+            }));
             if let Some(number) = line["undo"].as_u64().filter(|_| may_undo) {
                 let is_done = undone.get(&number);
                 if let Some(is_done) = is_done {

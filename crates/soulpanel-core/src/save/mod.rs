@@ -16,15 +16,17 @@ use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use soulkit_api::panel::{At, Change};
+use soulkit::message::Message;
+use soulkit_api::panel::Change;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 use soulkit_api::{Reason, Refused, Unknown, Value as _, Version};
 
-use crate::data::{Answer, Place, fields, list, plain, random_name, sent, short, text};
+use crate::data::{Answer, Place, fields, list, plain, random_name, text};
 use crate::desk::Desk;
 use crate::disk::{Care, Open, Proposal};
 use crate::record;
+use crate::refusal::Refusal;
 
 use agree::No;
 pub use judge::Seen;
@@ -142,15 +144,19 @@ enum Cause<'a> {
 }
 
 impl Cause<'_> {
-    /// The same for the log, after what has happened.
-    fn text(self) -> String {
+    /// The same for the log, behind what has happened.
+    fn behind(self, says: Message) -> Message {
         match self {
-            Self::Typed => String::new(),
+            Self::Typed => says,
             Self::Undo(numbers) => {
                 let numbers: Vec<_> = numbers.iter().map(u64::to_string).collect();
-                format!(", takes back {}", numbers.join(", "))
+                let back = Message::new("done.takes-back").arg(says);
+                back.arg(numbers.join(", "))
             }
-            Self::Proposal(one) => format!(", proposal {} of {}", one.number, one.person),
+            Self::Proposal(one) => Message::new("done.of-proposal")
+                .arg(says)
+                .arg(one.number)
+                .arg(&*one.person),
         }
     }
 }
@@ -195,7 +201,7 @@ impl Part {
 }
 
 /// The refusal in the answer of a plugin.
-pub fn refusal(answer: &Data) -> Refused {
+pub fn refusal(answer: &Data) -> Refusal {
     let word = text(answer, "refused").unwrap_or_default();
     let mut refused = Refused::new(word.into(), text(answer, "text").unwrap_or_default());
     if let Data::Fields(all) = answer {
@@ -206,17 +212,12 @@ pub fn refusal(answer: &Data) -> Refused {
             refused = refused.with(name, value.clone());
         }
     }
-    refused
+    refused.into()
 }
 
 /// The result of one plugin as the browser gets it.
-fn result(
-    plugin: &str,
-    result: &'static str,
-    text: impl Into<String>,
-) -> Vec<(&'static str, Data)> {
+fn result(plugin: &str, result: &'static str, text: String) -> Vec<(&'static str, Data)> {
     let mut all = vec![("plugin", plugin.into()), ("result", result.into())];
-    let text = text.into();
     if !text.is_empty() {
         all.push(("text", text.into()));
     }
@@ -232,7 +233,7 @@ fn refused(part: &Part, refused: &Refused) -> Data {
     } else {
         &refused.text
     };
-    let mut all = result(&part.plugin, word, text);
+    let mut all = result(&part.plugin, word, text.to_owned());
     let places = refused.places().into_iter().filter_map(|at| {
         // Its number among those of this plugin becomes the one among all.
         let (number, _) = part.changes.get(usize::try_from(at.change).ok()?)?;
@@ -261,8 +262,8 @@ fn number_of(number: usize) -> Data {
 /// Splits a save by its plugins, in the order they come first.
 fn parts(changes: &[Data]) -> Answer<Vec<Part>> {
     if changes.is_empty() || changes.len() > MOST_CHANGES {
-        let text = format!("A save has 1 to {MOST_CHANGES} changes. Save them in several steps.");
-        return Err(Refused::new(Reason::Limit, text));
+        let text = Message::new("save.many").arg(MOST_CHANGES);
+        return Err(Refusal::new(Reason::Limit, text));
     }
     let read = |change: &Data| {
         let plugin = Place::read(change)?.plugin;
@@ -274,8 +275,8 @@ fn parts(changes: &[Data]) -> Answer<Vec<Part>> {
         let change = Change::read(&Data::Fields(all), Unknown::Refused);
         let change = change.and_then(|change| change.verify().map(|()| change));
         let change = change.map_err(|wrong| {
-            let text = format!("SoulPanel on this server cannot do this change: {wrong}.");
-            Refused::new(Reason::NotUnderstood, text)
+            let text = Message::new("save.unknown-change").arg(wrong.message());
+            Refusal::new(Reason::NotUnderstood, text)
         })?;
         Ok((plugin, change))
     };
@@ -305,10 +306,8 @@ impl Desk {
     /// its own.
     pub fn save(&self, question: &Data, reply: Reply) {
         let Some(id) = text(question, "id").filter(|id| (1..=MOST_ID).contains(&id.len())) else {
-            return reply(sent(Err(Refused::new(
-                Reason::NotUnderstood,
-                "This save has no number.",
-            ))));
+            let text = Message::new("save.no-number");
+            return reply(self.sent(Err(Refusal::new(Reason::NotUnderstood, text))));
         };
         let mut kept = self.saves.kept();
         if kept.all.contains_key(id) {
@@ -324,13 +323,13 @@ impl Desk {
             .count();
         if running >= MOST_RUNNING {
             drop(kept);
-            let text = "Other saves are still running. Wait until they are done.";
-            return reply(sent(Err(Refused::new(Reason::Busy, text))));
+            let text = Message::new("save.busy");
+            return reply(self.sent(Err(Refusal::new(Reason::Busy, text))));
         }
         if !self.state().saves_left.take(Instant::now()) {
             drop(kept);
-            let text = "These were many saves. Wait a few seconds and save again.";
-            return reply(sent(Err(Refused::new(Reason::Limit, text))));
+            let text = Message::new("save.too-often");
+            return reply(self.sent(Err(Refusal::new(Reason::Limit, text))));
         }
         kept.all.insert(id.to_owned(), Known::Runs(vec![reply]));
         drop(kept);
@@ -339,7 +338,7 @@ impl Desk {
             cause: Cause::Typed,
         };
         let changes = || parts(list(question, "changes"));
-        let answer = sent(match text(question, "ask").unwrap_or_default() {
+        let answer = self.sent(match text(question, "ask").unwrap_or_default() {
             "propose" => changes().and_then(|parts| {
                 self.propose(job, &parts, text(question, "why").unwrap_or_default())
             }),
@@ -357,11 +356,15 @@ impl Desk {
         if let Err(reply) = self.saves.answer(id, reply) {
             // It may be from before the server was stopped.
             let settled = self.shared.settled(self.owner.who, id);
+            let settled = settled.map(|all| {
+                let one = |(plugin, word, says): &settle::Settling| {
+                    fields(result(plugin, word, self.words(says)))
+                };
+                data!({ "plugins": all.iter().map(one).collect::<Vec<_>>() })
+            });
             let settled = settled.or_else(|| self.proposed(id));
-            let text = "This save has never arrived, so nothing has happened.";
-            reply(sent(
-                settled.ok_or_else(|| Refused::new(Reason::NotFound, text)),
-            ));
+            let never = || Refusal::new(Reason::NotFound, Message::new("save.never"));
+            reply(self.sent(settled.ok_or_else(never)));
         }
     }
 
@@ -387,13 +390,13 @@ impl Desk {
             .collect();
         // Rights nobody can check are a no to all of it.
         let absent = judged.iter().find_map(|one| match one {
-            Err(refused) if refused.reason == Reason::Offline => Some(refused.clone()),
+            Err(refused) if refused.is(&Reason::Offline) => Some(refused.clone()),
             _ => None,
         });
         if let Some(absent) = absent {
             return Err(absent);
         }
-        let mut refusals: BTreeMap<usize, Refused> = BTreeMap::new();
+        let mut refusals: BTreeMap<usize, Refusal> = BTreeMap::new();
         let mut asks = Vec::new();
         let mut lines = Vec::new();
         // What each plugin wants to be agreed to.
@@ -410,12 +413,9 @@ impl Desk {
             }
         }
         if asks.len() > MOST_ASKED {
-            let text = format!(
-                "{} of these changes give power over the server, and the game asks about {MOST_ASKED} \
-                 at once. Save them in several steps.",
-                asks.len()
-            );
-            return Err(Refused::new(Reason::Limit, text));
+            let text = Message::new("save.many-power").arg(asks.len());
+            let text = text.arg(MOST_ASKED);
+            return Err(Refusal::new(Reason::Limit, text));
         }
         if refusals.is_empty() {
             for (at, checked) in self.check(parts, &seen, until).into_iter().enumerate() {
@@ -433,7 +433,7 @@ impl Desk {
         }
         if !refusals.is_empty() {
             self.keep_refusals(job, parts, &seen, &refusals);
-            return Ok(nothing_done(parts, &refusals));
+            return Ok(self.nothing_done(parts, &refusals));
         }
         if !asks.is_empty() {
             match self.agree(job, parts, &seen, &asks) {
@@ -459,10 +459,10 @@ impl Desk {
     }
 
     /// Keeps what somebody has not agreed to: perhaps it was not them who wanted it.
-    fn keep_no(&self, job: Job<'_>, parts: &[Part], seen: &[Seen], refused: &Refused) {
+    fn keep_no(&self, job: Job<'_>, parts: &[Part], seen: &[Seen], refused: &Refusal) {
         for (part, seen) in parts.iter().zip(seen) {
-            let says = "not changed, nobody agreed in the game";
-            let line = self.line_of(job, "not-agreed", part, seen, says, &refused.text);
+            let says = "done.not-agreed";
+            let line = self.line_of(job, "not-agreed", part, seen, says, refused.text());
             self.shared.note_if_possible(line);
         }
     }
@@ -473,11 +473,11 @@ impl Desk {
         job: Job<'_>,
         parts: &[Part],
         seen: &[Seen],
-        refusals: &BTreeMap<usize, Refused>,
+        refusals: &BTreeMap<usize, Refusal>,
     ) {
         for (at, refused) in refusals {
             if let (Some(part), Some(seen)) = (parts.get(*at), seen.get(*at)) {
-                let line = self.line_of(job, "refused", part, seen, "refused", &refused.text);
+                let line = self.line_of(job, "refused", part, seen, "done.refused", refused.text());
                 self.shared.note_if_possible(line);
             }
         }
@@ -490,8 +490,8 @@ impl Desk {
         what: &str,
         part: &Part,
         seen: &Seen,
-        says: &str,
-        why: &str,
+        says: &'static str,
+        why: &Message,
     ) -> serde_json::Value {
         let has_values = self.shared.settings.get().log.values;
         let title = plain(seen.title().unwrap_or(&part.plugin));
@@ -501,9 +501,11 @@ impl Desk {
         line["plugin"] = part.plugin.clone().into();
         line["places"] = part.places(seen);
         line["result"] = "refused".into();
-        line["text"] = format!("{title}: {says}{}", job.cause.text()).into();
-        line["detail"] = short(&plain(&detail), MOST_DETAIL).into();
-        line["why"] = why.into();
+        let says = job.cause.behind(Message::new(says).arg(title));
+        self.shared.say(&mut line, "text", &says);
+        self.shared
+            .say_short(&mut line, "detail", &detail, MOST_DETAIL);
+        self.shared.say(&mut line, "why", why);
         line
     }
 
@@ -556,33 +558,26 @@ impl Desk {
             self.shared
                 .server
                 .warn(&format!("the log cannot be written: {error}"));
-            let text =
-                "SoulPanel cannot write its log, so nothing was changed. The console says more.";
-            Refused::new(Reason::NotSaved, text)
+            let text = Message::new("save.no-log");
+            Refusal::new(Reason::NotSaved, text)
         })?;
         Ok(orders)
     }
 }
 
-/// The answer if one plugin has said no before anything was sent.
-fn nothing_done(parts: &[Part], refusals: &BTreeMap<usize, Refused>) -> Data {
-    let names: Vec<_> = refusals
-        .keys()
-        .filter_map(|at| Some(&*parts.get(*at)?.plugin))
-        .collect();
-    let text = format!("Not changed, because {} has refused.", names.join(", "));
-    let one = |(at, part): (usize, &Part)| match refusals.get(&at) {
-        Some(no) => refused(part, no),
-        None => fields(result(&part.plugin, "refused", &*text)),
-    };
-    data!({ "plugins": parts.iter().enumerate().map(one).collect::<Vec<_>>() })
-}
-
-/// The place of a refusal in a change of one plugin.
-fn at(change: usize, path: Option<&str>, text: impl Into<String>) -> At {
-    let at = At::new(change).text(text);
-    match path {
-        Some(path) => at.path(path),
-        None => at,
+impl Desk {
+    /// The answer if one plugin has said no before anything was sent.
+    fn nothing_done(&self, parts: &[Part], refusals: &BTreeMap<usize, Refusal>) -> Data {
+        let names = refusals.keys();
+        let names: Vec<_> = names
+            .filter_map(|at| Some(&*parts.get(*at)?.plugin))
+            .collect();
+        let text = Message::new("save.others").arg(Message::count(names.len()));
+        let text = self.words(&text.arg(names.join(", ")));
+        let one = |(at, part): (usize, &Part)| match refusals.get(&at) {
+            Some(no) => refused(part, &self.told(no)),
+            None => fields(result(&part.plugin, "refused", text.clone())),
+        };
+        data!({ "plugins": parts.iter().enumerate().map(one).collect::<Vec<_>>() })
     }
 }

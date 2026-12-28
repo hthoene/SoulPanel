@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { isWide, mistake, show } from '../fields/register.ts';
 import { kindOf } from '../fields/register.ts';
 import { Part, startOf } from '../fields/part.tsx';
@@ -21,8 +21,7 @@ export type Filled = ReturnType<typeof useForm>;
 export function useForm(place: Place, block: string) {
   const panel = usePanel();
   const key = keyOf(place, block);
-  const { values, hidden } = usePart((state) => state.forms[key]) ?? EMPTY;
-  const names = useRef(new Map<string, Names>());
+  const { values, hidden, names = NONE } = usePart((state) => state.forms[key]) ?? EMPTY;
   const [faults, setFaults] = useState(NONE);
   /** Mistakes are said once somebody wants to go on. */
   const [told, setTold] = useState<ReadonlySet<string>>(new Set());
@@ -54,13 +53,8 @@ export function useForm(place: Place, block: string) {
       setFaults,
       told,
       isTouched: Object.keys(typed).length > 0,
-      names: (field: Field): Names => names.current.get(field.path) ?? NONE,
+      names,
       set: (field: Field, value: Value, own?: Names) => {
-        if (own?.size)
-          names.current.set(
-            field.path,
-            new Map([...(names.current.get(field.path) ?? []), ...own]),
-          );
         if (faults.has(field.path)) {
           setFaults(new Map([...faults].filter(([path]) => path !== field.path)));
         }
@@ -68,6 +62,7 @@ export function useForm(place: Place, block: string) {
         panel.fill(key, {
           values: isSecret ? values : { ...values, [field.path]: value },
           hidden: isSecret ? { ...hidden, [field.path]: value } : hidden,
+          names: own?.size ? new Map([...names, ...own]) : names,
         });
       },
       /** The first field that is wrong gets the focus. */
@@ -90,7 +85,7 @@ export function useForm(place: Place, block: string) {
         asked(items).flatMap((field) => {
           const value = valueOf(field);
           if (value === null) return [];
-          return [{ field, words: show(field, value, names.current.get(field.path) ?? NONE) }];
+          return [{ field, words: show(field, value, names) }];
         }),
       clear: () => {
         panel.fill(key, undefined);
@@ -99,7 +94,7 @@ export function useForm(place: Place, block: string) {
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` says all that is needed of `place`
-  }, [values, hidden, faults, told, key, panel]);
+  }, [values, hidden, names, faults, told, key, panel]);
 }
 
 export const focusPart = (path: string): void => {
@@ -157,7 +152,7 @@ export function FormItems({
               field={item}
               place={place}
               value={form.valueOf(item)}
-              names={form.names(item)}
+              names={form.names}
               set={(value, own) => form.set(item, value, own)}
               tell={form.told.has(item.path)}
               fault={form.told.has(item.path) ? form.wrong(item) : form.faults.get(item.path)}

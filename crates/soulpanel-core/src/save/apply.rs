@@ -8,13 +8,14 @@ use soulkit::message::{Message, Tone};
 use soulkit_api::panel::{Apply, Changed, Description, End, Outcome, Progress};
 use soulkit_api::sdk;
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Fault, Reason, Refused, Value as _};
+use soulkit_api::{Fault, Reason, Value as _};
 
 use super::judge::{Manner, Seen, Words, asked_by};
 use super::settle::{Found, wanted};
 use super::{Cause, Job, Part, number_of, refused, result};
 use crate::data::{fields, nothing, plain};
 use crate::desk::{Desk, READING};
+use crate::refusal::Refusal;
 use crate::server::Ask;
 
 /// How long a plugin has to change something. The server ends calls after the same time.
@@ -37,16 +38,19 @@ enum Stand {
     Saved,
     /// In force and not on the disk yet; this one is asked for. Why it takes so long, if its plugin
     /// says so.
-    InForce(String, String),
+    InForce(String, Option<Message>),
     /// In force; nobody tries to write it any more, or nobody can say.
-    NotSaved(String),
+    NotSaved(Option<Message>),
     /// It is at work on it.
     Works(String),
-    Refused(Refused),
+    Refused(Refusal),
     Unknown,
 }
 
-pub const NOT_CERTAIN: &str = "Nobody can say whether this was changed. Look at the values again.";
+/// Nobody can say whether something was changed.
+pub fn not_certain() -> Refusal {
+    Refusal::new("unknown".into(), Message::new("save.not-certain"))
+}
 
 /// The names new objects have got, where they are others than those that were wanted.
 fn names_of_new(part: &Part, done: Option<&[Changed]>) -> Option<Data> {
@@ -127,22 +131,23 @@ impl Desk {
                 self.show_again(part);
             }
             let made = names_of_new(part, all_made[index].as_deref());
-            let good = |word, why: &str| {
+            let good = |word, why: Option<Message>| {
+                let why = why.map(|why| self.words(&why)).unwrap_or_default();
                 let mut all = result(&part.plugin, word, why);
                 all.extend(made.map(|made| ("made", made)));
                 fields(all)
             };
             results.push(match stand {
-                Stand::Saved => good("saved", ""),
-                Stand::NotSaved(why) => good("in-force", &why),
+                Stand::Saved => good("saved", None),
+                Stand::NotSaved(why) => good("in-force", why),
                 Stand::InForce(_, why) => {
-                    let text = "It counts, but is not on the disk yet. The plugin goes on trying.";
-                    let why = if why.is_empty() { text } else { &*why };
-                    good("in-force", why)
+                    let trying = || Message::new("save.trying");
+                    good("in-force", Some(why.unwrap_or_else(trying)))
                 }
-                Stand::Refused(no) => refused(part, &no),
+                Stand::Refused(no) => refused(part, &self.told(&no)),
                 Stand::Works(_) | Stand::Unknown => {
-                    fields(result(&part.plugin, "unknown", NOT_CERTAIN))
+                    let why = self.words(not_certain().text());
+                    fields(result(&part.plugin, "unknown", why))
                 }
             });
         }
@@ -160,8 +165,8 @@ impl Desk {
         if let Some(most) = seen.known().map(|known| takes(&known.said))
             && (apply.size() > most.request_bytes || apply.changes.len() > most.changes)
         {
-            let text = "This is more than the plugin takes at once. Save it in several steps.";
-            return Stand::Refused(Refused::new(Reason::Limit, text));
+            let text = Message::new("save.too-much");
+            return Stand::Refused(Refusal::new(Reason::Limit, text));
         }
         let mut agreed = agreed.map(str::to_owned);
         let mut questions = 0;
@@ -179,15 +184,15 @@ impl Desk {
                     return if saved {
                         Stand::Saved
                     } else {
-                        Stand::InForce(apply.id, String::new())
+                        Stand::InForce(apply.id, None)
                     };
                 }
                 Ok(Outcome::Order(order)) => return Stand::Works(order),
                 Ok(Outcome::Ask(text)) => text,
-                Err(Fault::Refused(no)) => return Stand::Refused(no),
+                Err(Fault::Refused(no)) => return Stand::Refused(no.into()),
                 Err(Fault::Missing(_)) => {
-                    let text = format!("{} was switched off. Nothing was changed.", part.plugin);
-                    return Stand::Refused(Refused::new(Reason::Off, text));
+                    let text = Message::new("save.switched-off").arg(&*part.plugin);
+                    return Stand::Refused(Refusal::new(Reason::Off, text));
                 }
                 Ok(_) | Err(_) => return self.look_up(part, seen, &apply.id),
             };
@@ -216,11 +221,8 @@ impl Desk {
             agreed = Some(text);
             apply.id = format!("{order}-again-{questions}");
         }
-        let text = format!(
-            "{} wants to be asked again and again. Nothing was changed.",
-            part.plugin
-        );
-        Stand::Refused(Refused::new("not-agreed".into(), text))
+        let text = Message::new("save.again-and-again").arg(&*part.plugin);
+        Stand::Refused(Refusal::new("not-agreed".into(), text))
     }
 
     pub(super) fn ask_once(
@@ -252,9 +254,7 @@ impl Desk {
             .shared
             .find_out(&part.plugin, &self.asked(), &wanted, until)
         {
-            Found::All | Found::NotSaved => Stand::NotSaved(
-                "It counts. The plugin has not said whether it is on the disk.".to_owned(),
-            ),
+            Found::All | Found::NotSaved => Stand::NotSaved(Some(Message::new("save.not-said"))),
             // It may still be at work on it.
             Found::Nothing | Found::Unclear | Found::Works => Stand::Unknown,
         }
@@ -280,7 +280,7 @@ impl Desk {
                 let order = order.clone();
                 let progress = self.shared.progress(&part.plugin, &self.asked(), &order);
                 if let Some(progress) = progress {
-                    let text = progress.text.clone().unwrap_or_default();
+                    let text = said(progress.text.clone());
                     let answer = progress.answer.clone().filter(|_| made.is_none());
                     let answer = answer.map(|answer| Outcome::<Vec<Changed>>::read(Ok(answer)));
                     if let Some(Ok(Outcome::Done { done, .. })) = answer {
@@ -312,15 +312,11 @@ impl Desk {
         (part, seen, stand): (&Part, &Seen, &Stand),
     ) -> Value {
         let (word, says) = match stand {
-            Stand::Saved => ("saved", "saved"),
-            Stand::InForce(..) | Stand::NotSaved(_) => {
-                ("in-force", "in force, not on the disk yet")
-            }
-            Stand::Refused(no) if no.reason == Reason::Conflict => {
-                ("conflict", "not changed, somebody else was faster")
-            }
-            Stand::Refused(_) => ("refused", "refused"),
-            Stand::Works(_) | Stand::Unknown => ("unknown", "nobody knows whether it was changed"),
+            Stand::Saved => ("saved", "done.saved"),
+            Stand::InForce(..) | Stand::NotSaved(_) => ("in-force", "done.in-force"),
+            Stand::Refused(no) if no.is(&Reason::Conflict) => ("conflict", "done.conflict"),
+            Stand::Refused(_) => ("refused", "done.refused"),
+            Stand::Works(_) | Stand::Unknown => ("unknown", "done.unknown"),
         };
         let mut line = self.line("done");
         line["id"] = job.id.into();
@@ -328,15 +324,18 @@ impl Desk {
         line["plugin"] = part.plugin.clone().into();
         line["places"] = part.places(seen);
         line["result"] = word.into();
-        line["text"] = format!("{title}: {says}{}", job.cause.text()).into();
-        line["detail"] = all_of(lines, self.shared.settings.get().log.values).into();
+        let shared = &self.shared;
+        let says = job.cause.behind(Message::new(says).arg(title));
+        shared.say(&mut line, "text", &says);
+        let detail = all_of(lines, shared.settings.get().log.values);
+        shared.say(&mut line, "detail", &detail);
         let why = match stand {
-            Stand::Refused(no) => &no.text,
-            Stand::InForce(_, why) | Stand::NotSaved(why) => why,
-            _ => "",
+            Stand::Refused(no) => Some(no.text()),
+            Stand::InForce(_, why) | Stand::NotSaved(why) => why.as_ref(),
+            _ => None,
         };
-        if !why.is_empty() {
-            line["why"] = why.into();
+        if let Some(why) = why {
+            shared.say(&mut line, "why", why);
         }
         match job.cause {
             Cause::Typed => {}
@@ -390,7 +389,7 @@ impl Desk {
             } else {
                 "saves.in-force"
             };
-            let what = Message::text(all_of(lines, true)).tone(Tone::Value);
+            let what = all_of(lines, true).tone(Tone::Value);
             let line = Message::new(key).arg(title.to_owned()).arg(what);
             self.shared.server.tell(self.owner.who, vec![line]);
         }
@@ -413,12 +412,25 @@ impl Desk {
 }
 
 /// All changes in one line.
-fn all_of(lines: &[Words], has_values: bool) -> String {
-    let all: Vec<_> = lines.iter().map(|line| line.text(has_values)).collect();
-    match &all[..] {
-        [one] => one.clone(),
-        all => format!("{} changes: {}", all.len(), all.join("; ")),
+fn all_of(lines: &[Words], has_values: bool) -> Message {
+    if let [one] = lines {
+        return one.text(has_values).clone();
     }
+    let mut all = Vec::new();
+    for line in lines {
+        if !all.is_empty() {
+            all.push("; ".into());
+        }
+        all.push(line.text(has_values).clone());
+    }
+    Message::new("saves.changes")
+        .arg(Message::count(lines.len()))
+        .arg(Message::join(all))
+}
+
+/// What a plugin says of its work, if it is anything.
+fn said(text: Option<String>) -> Option<Message> {
+    text.filter(|text| !text.is_empty()).map(Message::text)
 }
 
 fn takes(said: &Description) -> soulkit_api::panel::Most {
@@ -427,7 +439,7 @@ fn takes(said: &Description) -> soulkit_api::panel::Most {
 
 /// What the answer to `order` means.
 fn stand(order: &str, progress: Progress) -> Stand {
-    let why = progress.text.unwrap_or_default();
+    let why = said(progress.text);
     match progress.end {
         // In force or not: the answer says it, if there is one already.
         None => match progress
@@ -441,7 +453,7 @@ fn stand(order: &str, progress: Progress) -> Stand {
         Some(End::Unsaved) => Stand::NotSaved(why),
         Some(End::Refused) => Stand::Refused(match progress.answer {
             Some(answer) if answer.field("refused").is_some() => super::refusal(&answer),
-            _ => Refused::new("refused".into(), why),
+            _ => Refusal::new("refused".into(), why.unwrap_or_else(|| Message::text(""))),
         }),
         Some(_) => Stand::Unknown,
     }

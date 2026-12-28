@@ -27,6 +27,8 @@ use crate::helpers::Helpers;
 use crate::live::{Live, plugin_of};
 use crate::work::{Event, Line, NotReady, Work, events};
 
+/// The file with the settings, in the folder of the plugin.
+const SETTINGS: &str = "config.toml";
 /// How long somebody waits for the website before they hear that it cannot be reached.
 const REACHING: Duration = Duration::from_secs(10);
 
@@ -76,7 +78,12 @@ fn error(key: &'static str) -> Message {
 impl State {
     /// Reads the settings, or writes them at the first start.
     pub fn settings(folder: &Path) -> (Current<Settings>, Vec<Problem>) {
-        Current::open(folder.join("config.toml"))
+        Current::open(folder.join(SETTINGS))
+    }
+
+    /// Whether the file with the settings is there. Reading them makes it.
+    pub fn has_settings(folder: &Path) -> bool {
+        folder.join(SETTINGS).exists()
     }
 
     /// Nobody has opened anything yet.
@@ -293,7 +300,7 @@ impl State {
         desk.learn();
         let lacks = desk
             .lacks(known)
-            .map_err(|refused| error("invite.refused").arg(refused.text))?;
+            .map_err(|refused| error("invite.refused").arg(refused.text().clone()))?;
         if !lacks.is_empty() {
             const MOST: usize = 5;
             let one = |(node, only): &(String, Vec<String>)| {

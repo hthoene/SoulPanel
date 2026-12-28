@@ -44,12 +44,15 @@ pub struct Standing {
 }
 
 /// What the server knows of a player who need not be in the game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Away {
     /// Whether they are an operator.
     pub is_operator: bool,
     /// Whether they could come back: neither banned nor missing on a whitelist that counts.
     pub may_join: bool,
+    /// Of the nodes that were asked for, those the permission plugin denies all the same. Of all others
+    /// nobody can say anything for certain: "not set" can also mean that it does not know the player.
+    pub denied: Vec<String>,
 }
 
 /// The game server. Nothing here waits for a tick.
@@ -65,7 +68,7 @@ pub trait Server: fmt::Debug + Send + Sync {
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing>;
 
     /// What is known of a player while they are not in the game.
-    fn away(&self, player: u128) -> Away;
+    fn away(&self, player: u128, nodes: &[&str]) -> Away;
 
     /// Everybody who is in the game, with their names.
     fn players(&self) -> Vec<(u128, String)>;
@@ -73,8 +76,14 @@ pub trait Server: fmt::Debug + Send + Sync {
     /// The name of a player, if the server knows it.
     fn player_name(&self, player: u128) -> Option<String>;
 
+    /// The language a player who is in the game has set there.
+    fn locale(&self, player: u128) -> Option<String>;
+
     /// The name of this server, for the title of the page.
     fn name(&self) -> String;
+
+    /// A message for a page in this language, or in English.
+    fn words(&self, message: &Message, language: Option<&str>) -> String;
 
     /// Tells somebody something in the game.
     fn tell(&self, whom: Sender, lines: Vec<Message>);

@@ -39,6 +39,19 @@
   min-inline-size: 0;
 }
 
+/* Its columns stay as wide as they are (src/parts/still-columns.ts). */
+.sp-table-rows [data-still] {
+  table-layout: fixed;
+
+  & > thead > tr > th {
+    box-sizing: border-box;
+  }
+
+  & > tbody > tr > td[data-numeric] {
+    white-space: normal;
+  }
+}
+
 /* The heading of the page already says what the table holds. */
 .sp-table-rows caption,
 .sp-rows caption {

@@ -123,7 +123,7 @@ fn a_file_comes_in_pieces_and_does_something_once_somebody_has_agreed() {
     assert_eq!(at(&again, "refused"), &"not-found".into());
     let files = scene.files();
     assert!(
-        files.contains("list.csv, 65547 bytes") && !files.contains("very-hidden"),
+        files.contains("list.csv, 65,547 bytes") && !files.contains("very-hidden"),
         "{files}"
     );
 }
@@ -300,7 +300,7 @@ fn a_file_with_power_is_asked_about_in_the_game() {
     let no = scene.save(&confirm("a", "f"));
     answering.join().unwrap();
     assert!(at(&no, "refused") != &Data::Null, "{no:?}");
-    let told = scene.told();
+    let told = scene.told_in_english();
     assert!(told.contains("list.csv, 7 bytes: 7 bytes"), "{told}");
     // Nothing was done, so they can think again.
     let answering = super::saves::reply(&scene, crate::ask::Said::Yes, || {});

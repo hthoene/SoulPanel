@@ -2,38 +2,45 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## Unreleased
+## 0.1.0
 
-- **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start.
-- The new setting `messages.default-language` says what players read whose own language has no texts.
-- The protocol between browser and game server, in Rust and TypeScript ([docs/protocol.md](docs/protocol.md)). Later versions can add to it without breaking it.
-- The website: opens with a link and a code, draws the pages of plugins from their descriptions, collects changes and saves them together, shows conflicts and refusals, and loses nothing that was typed ([docs/messages.md](docs/messages.md)). `scripts/site.sh` shows it with a made-up game server.
-- Pages can hold many more kinds of values: ranges, durations, dates, colours, texts with the colours of the game and what they will look like, code, positions, lists, records, tables of values, conditions, and values that come from above. They can show numbers that live, charts, lists of what happened, trees and cards, and have buttons, forms in steps and work that goes on in the background. The demo shows each building block in all its states (`catalog.html`).
-- The website shows proposals and lets somebody decide about each change of them, the whole log with a way to take changes back, and open sessions and guests. Whoever may only propose sees that on the page and says why.
-- Tables can be edited in their rows, also several objects at once, narrowed by numbers and by proposed values, and new objects are made from them.
-- The plugin: `/soulpanel` opens the pages of all plugins that offer some, for operators and one at a time. Rights are checked anew at every change, what gives power over the server is asked about in the game, and saves over several plugins end known even if the server is killed meanwhile ([docs/reference.md](docs/reference.md)). `examples/shop` is a plugin with pages.
-- The service between browser and game server, with the website in it: one program or container, limits, orders for the operator, examples for Caddy and nginx ([docs/hosting.md](docs/hosting.md)).
-- One's own website with Docker in a few minutes: `deploy/compose.yaml` brings Caddy and the certificate along, `deploy/compose.behind-proxy.yaml` is for a web server that runs already, and everything of one's own stands in `.env`. The image is there for x86-64 and ARM, and says by itself whether it works (`--healthy`).
-- The website can be closed: with `SOULPANEL_PASSWORD` browsers have to know a password, with `SOULPANEL_TOKEN` game servers show a token, `site.token` in the settings of the plugin. Wrong attempts are limited for each address.
-- Plugins are asked for their pages in the language of the browser. The website itself comes in English. Whoever knows only English goes on as before (ability `language-1`, [docs/messages.md](docs/messages.md)).
-- What a save has become is said and logged only as far as it is on the disk, also after a crash, a full disk or a file changed by hand. `scripts/safety.py` tries this and the ways around the rights.
-- Rights for others than operators: roles in `roles.toml`, also limited to some objects, and single rights of a permission plugin. `/soulpanel roles` lists them and `/soulpanel test` says who decides about a right. A session never gains a right while it is open and loses one at once.
-- Several sessions at the same time, for one person and for several, which go on after a restart of the game server.
-- Guests: `/soulpanel invite` lets somebody without an account of the game in, with a role, for a time, and never with more than the inviter may at that moment.
-- Proposals: who may only propose a change leaves it to somebody else, who agrees to all of it or to parts and sees what is there now. `/soulpanel proposals` lists them.
-- `confirm.power` lets somebody else, or the console, agree to what gives power over the server. For guests also those with the right to approve are asked.
-- A button that gives power over the server and whose plugin always asks by itself (`asks` in its description) is asked about once, with what was typed and the words of the plugin in one question.
-- `/soulpanel undo` takes a change back by its number in the log, unless somebody was there since. The log also has sessions, questions, invitations, proposals and refusals.
-- Files: a page can take files and give some, such as a list as CSV. They travel in pieces, go on after a lost connection, and change nothing before somebody has seen what the plugin makes of them. Each piece needs the right `import`; the section `files` has the limits. On the website a file can be paused, given up and goes on by itself; what is taken out is saved only once all of it is there and right.
-- All settings of any plugin with pages as one text without secrets, and such a text compared with what another server has, to be saved like any other change. The page “Settings as a file” does both.
-- Whoever decides about a proposal is told the names of the people in it, and rows with people bring their names.
-- A button for several objects chosen in a table: pressed once, with rights and versions checked for each, and an answer for each. Values that follow from others can be shown with what is typed and not saved yet, unless that gives power or is secret. The website asks before such a button is pressed, says of each object what became of it and keeps the others selected; it marks what is not saved yet, and gives each field the room its plugin asks for.
-- What a plugin wants to be agreed to is asked about once in the game and not a second time while it is saved, unless it wants something else by then.
-- The website offers "Stop" only for work its plugin can stop, and otherwise says that it cannot be stopped. A page whose values are closed to somebody says only that, if they may still press buttons there.
-- Buttons: what a plugin offers to be done on a page, with its own right, and asked about in the game if it gives power. Work that takes longer goes on after the browser is closed, says how far it is, and can be stopped if its plugin can do that.
-- The service also limits what a whole /48 of IPv6 gets, by default four times what one address does (`SOULPANEL_NETWORK_TIMES`).
-- Proposals of guests count for whoever has invited them: 20 of one person at most.
-- A session ends when its person is out of the game and could not come back, because of a ban or the whitelist.
-- The website stands up to hostile plugins, players and servers: a value that cannot be drawn stops one block and not the page, whoever decides about a change sees all of the value, addresses are shown as they are, and nothing is called done, saved or ended that the server has not said.
-- The website has a page about privacy: what the service stores and for how long, and who runs it, which `SOULPANEL_OPERATOR` names.
-- Guides for operators ([docs/guide.md](docs/guide.md)), for a service of one's own ([docs/hosting.md](docs/hosting.md)) and for authors of plugins ([docs/for-developers.md](docs/for-developers.md)).
+The first version: the plugins of a server are set up in the browser, for Soulshale 0.1.0-beta.41 or newer. [Installation and first steps](README.md), [guide for operators](docs/guide.md), [reference](docs/reference.md), [a website of your own](docs/hosting.md), [pages for your plugin](docs/for-developers.md).
+
+- **Very untested.** It changes the settings and contents of your plugins: try it on a copy of your server first.
+- **Nothing to set up:** the website is [editor.soulshale.org](https://editor.soulshale.org), run by the people of Soulshale. The game server connects to it only while somebody uses the panel. `site.address` names another one.
+- **The interface for plugins is a draft before 1.0.** It can still change, and plugins with pages may then need an update.
+- **Native only.** Plugins in the sandbox have no way to the outside, so there is no `soulpanel.wasm`.
+
+### Opening it
+
+- `/soulpanel` gives a link, and a code typed in the game lets the browser in. No port is opened and there is no account. `/soulpanel shop` opens one plugin alone.
+- What browser and game server say to each other is encrypted between the two; the website passes it on and cannot read it.
+- Each session has a key of its own in the browser, so game servers cannot tell by it that they have the same browser before them. What you typed and did not save still comes back with your next link.
+- Several sessions at the same time, for one person and for several. They go on after a restart of the game server, a lost connection and an update of the website, with what was typed.
+- A session ends when it is not used, when its person has left the game for long, is banned or no longer on the whitelist, and at once with `/soulpanel end`. `/soulpanel stop` ends everything.
+
+### Changing something
+
+- Changes are collected and saved together, over several plugins at once. The page says of each value whether it is on the disk, refused, or changed by somebody else meanwhile; then you see both and choose. That also holds after a crash or with a full disk.
+- Fields for numbers, durations, dates, colours, texts with the colours of the game, items, positions, lists, conditions and more; tables with search, filters, several objects at once and an order by hand; maps of areas, charts, trees, and buttons with work that goes on after the browser is closed.
+- Files: lists come in and go out, such as CSV, and nothing changes before you have seen what the plugin makes of them.
+- All settings of a plugin as one text without secrets, to compare them with those of another server and take them over.
+- `/soulpanel undo` takes a change back by its number in the log, unless somebody has changed the same since. `/soulpanel log` and the page say who has changed what.
+
+### Who may do what
+
+- Operators may do everything. Others get roles from `roles.toml`, also limited to some objects, or single rights of a permission plugin. `/soulpanel test` says who decides about a right. Rights are checked anew at every change, and one that is lost counts at once.
+- What gives power over the server, such as a command of the console, is asked about in the game, once and with the new value. `confirm.power` lets somebody else agree.
+- Guests: `/soulpanel invite` lets somebody without an account of the game in, with a role, for a time, and never with more than the inviter may.
+- Proposals: who may only propose a change leaves it to somebody else, who agrees to all of it or to parts.
+
+### A website of your own
+
+- One program or container, `ghcr.io/hthoene/soulpanel` for x86-64 and ARM, without a database. `deploy/compose.yaml` brings Caddy and the certificate along, `deploy/compose.behind-proxy.yaml` is for a web server that runs already.
+- It can be closed with a password for browsers and a token for game servers, `site.token` in the settings of the plugin. Wrong attempts are limited.
+- Limits for each address, room and altogether, orders for its operator, and a page about privacy that names what is stored, for how long, and who runs it.
+
+### For other plugins
+
+- Pages are described by the plugin, in Rust or Java, without web code: [how](docs/for-developers.md). `scripts/site.sh` shows every building block with a made-up game server. SoulEdit, SoulGuard, SoulPlots and SoulWorlds have pages.
+- They are asked in the language of the browser, and answer in it if they have it. SoulPanel itself comes in English; a file `<language>.json` in `plugins/soulpanel/lang/` adds another language to what it says in the game.

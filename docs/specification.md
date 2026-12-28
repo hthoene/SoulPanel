@@ -309,7 +309,7 @@ Fixed, no setting:
 - **A session never gains anything.** Its ceiling is what its person had when it was opened. New rights count with the next link. So no change made in the panel can widen the session that made it.
 - **It loses at once.** The server announces changed permissions [R]; SoulPanel works them out again, and pages, fields and buttons disappear. Before each save, each question and each piece of a file they are worked out once more, not taken from memory.
 - What was typed on a page that has gone stays readable until the tab is closed, and cannot be saved.
-- **Out of the game nothing can be changed.** Permission plugins need not answer for players who are offline, and one common one does not [S2W]; the server cannot tell "not set" from "player unknown". So a change of somebody who is not in the game is refused with exactly that reason, and what was typed stays in the browser until they are back. For guests the same holds while their inviter is away. Rights are never remembered for a change; what the server said last only decides what the page still shows, for `sessions.after-leaving-minutes` (30), and can only shrink. `/deop`, a ban, the whitelist and `/soulpanel end` count at once: the server is asked anew before each answer, and every five seconds while somebody is out of the game, as it does not announce a ban or a change of the whitelist. Whoever is banned, or missing on a whitelist that is on without being an operator, has no session any more, and the same goes if the server cannot say. A whitelist counts for whoever is still in the game as the server has it: they stay until they are removed or leave. 0 ends the session with leaving.
+- **Out of the game nothing can be changed.** Permission plugins need not answer for players who are offline, and one common one does not [S2W]. Soulshale lets them say that they cannot tell (`UNKNOWN`), but "not set" (`UNDEFINED`) can still mean that a plugin does not make this difference, so SoulPanel does not ask for it: whatever else is answered, a change of somebody who is not in the game is refused with the reason that changes are only possible in the game, and what was typed stays in the browser until they are back. A denial is certain: it is refused as a missing right, and the page loses it at once. For guests the same holds while their inviter is away. Rights are never remembered for a change; what the server said last only decides what the page still shows, for `sessions.after-leaving-minutes` (30), and can only shrink. `/deop`, a ban, the whitelist and `/soulpanel end` count at once: the server is asked anew before each answer, and every five seconds while somebody is out of the game, as it does not announce a ban or a change of the whitelist. Whoever is banned, or missing on a whitelist that is on without being an operator, has no session any more, and the same goes if the server cannot say. A whitelist counts for whoever is still in the game as the server has it: they stay until they are removed or leave. 0 ends the session with leaving.
 
 ### 6.10 A small server
 
@@ -393,7 +393,7 @@ Anybody may run a game server with the hosted website, also one made to deceive.
 | Looking like the website itself, to get a password | every page says which game server it comes from, that the website only passes it on, and to type no password of an account. **Whoever does so anyway is not stopped** |
 | Giving a file that does harm once opened, with our address as where it came from | a file whose ending a computer runs, or shows as a page, is saved with `.txt` behind it |
 | Leading elsewhere | a link shows the address it leads to; no page, picture or script is loaded from elsewhere |
-| Learning who somebody is | it gets the kind of browser and the language, and a key by which it knows the browser again. It gets no address |
+| Learning who somebody is | it gets the kind of browser and the language, and a key by which it knows the browser again within this session. Each session has a key of its own, so game servers cannot tell by it that they have the same browser before them. It gets no address |
 | Using up the service | the less is left, the less one address gets ([hosting](hosting.md#what-is-limited-and-what-is-not)) |
 
 ## 8. The contract: one owner for every value
@@ -790,7 +790,7 @@ A line for each change, refusal, opened and ended session, question and its answ
 
 ### 15.1 On soulshale.org
 
-A subdomain, a small service of its own, our container, run by the people of Soulshale beside their website; they set the version. It delivers the page and passes on sealed messages. It has no accounts and stores nothing on a disk. If it is ever taken offline, one changes `site.address`; plugins, files and commands do not notice.
+`https://editor.soulshale.org`, the default of `site.address`: a small service of its own, our container, run by the people of Soulshale beside their website; they set the version. It delivers the page and passes on sealed messages. It has no accounts and stores nothing on a disk. If it is ever taken offline, one changes `site.address`; plugins, files and commands do not notice.
 
 ### 15.2 Limits of the service
 
@@ -831,7 +831,7 @@ What the service processes, as a base for the privacy page:
 
 [hosting.md](hosting.md#what-is-stored) has the same with the log and proxies. The page `privacy.html` of the website says it to visitors, with who runs the service (`SOULPANEL_OPERATOR`).
 
-No cookies (but one if the operator has set a password, 7.6), no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: light or dark, descriptions of pages (encrypted, 30 days), what was typed and not saved, and the key by which it is recognised, which stays until a button or the browser removes it. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
+No cookies (but one if the operator has set a password, 7.6), no accounts, no analytics, no fonts or scripts from elsewhere. In the browser: light or dark, descriptions of pages (encrypted, one day), what was typed and not saved (encrypted, 30 days), and for each session the key by which it is recognised, which goes with the end of the session, at the latest 30 days after its last use, the next time a link is opened. At most 32 keys are kept: links nobody has confirmed go first, then the oldest. On the game server: the log (14.2) with names of those who changed something, guests' names, browser and time; the server's owner is responsible for it, the documentation says so.
 
 ## 17. Settings
 
@@ -839,7 +839,7 @@ No cookies (but one if the operator has set a password, 7.6), no accounts, no an
 
 | Setting | Default | |
 |---|---|---|
-| `site.address` • | none; the hosted site once there is one | where page and service are |
+| `site.address` • | `https://editor.soulshale.org`, the hosted site | where page and service are |
 | `site.token` • | none | secret; for a website that is not open to everybody (7.6) |
 | `site.enabled` • | `true` | off: no connection outwards, the plugin rests |
 | `site.certificates` • | none | a file with certificates of one's own |
@@ -889,7 +889,7 @@ Never at the start: values, descriptions, lists of things of the game (blocks, i
 
 ### 18.2 Descriptions are kept in the browser, encrypted
 
-A description changes only with the plugin's version, the language or the person's rights, so it is kept under its hash and not sent again. **Not in clear:** it would tell anybody at that computer which plugins a server runs and how they are set up. It is sealed with a key the game server hands out after the code and the browser never stores. Without an open session the kept data are noise. At most 20 MB, 30 days, and *Forget this browser* removes everything. Values are never kept.
+A description changes only with the plugin's version, the language or the person's rights, so it is kept with its hash and not sent again within the session. **For this session alone:** which descriptions a browser has already would let game servers find out together that it is the same. **Not in clear:** it would tell anybody at that computer which plugins a server runs and how they are set up. It is sealed with a key the game server hands out after the code and the browser never stores. Without an open session the kept data are noise. At most 20 MB, one day, and *Forget this browser* removes everything. Values are never kept.
 
 ### 18.3 Tables
 

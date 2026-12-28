@@ -19,6 +19,7 @@ mod limit;
 mod pages;
 mod raw;
 pub mod record;
+pub mod refusal;
 pub mod rights;
 pub mod roles;
 mod save;
@@ -112,6 +113,7 @@ impl Shared {
         let nobody = || Away {
             is_operator: false,
             may_join: false,
+            denied: Vec::new(),
         };
         known
             .take(&asked, Some(standing), level, For::Changing, None, nobody)

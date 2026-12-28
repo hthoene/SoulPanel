@@ -284,12 +284,13 @@ export class Panel {
   }
 
   async loadLog(): Promise<void> {
-    if (!this.connection.can.has('log-1')) return;
+    let log = this.#state.log ?? [];
     try {
-      this.#set({ log: await this.connection.log() });
+      if (this.connection.can.has('log-1')) log = await this.connection.log();
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
     }
+    this.#set({ log });
   }
 
   /** Whether the plugin has something of its own beside pages, and this person may use it. */

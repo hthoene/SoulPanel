@@ -15,7 +15,7 @@ pub fn time(until: u64) -> Message {
         120..2880 => ("time.hours", minutes / 60),
         _ => ("time.days", minutes / 1440),
     };
-    Message::new(key).arg(number)
+    Message::new(key).arg(Message::count(number))
 }
 
 /// The link of a guest, for whoever has to send it to them.

@@ -10,10 +10,10 @@ use soulkit::message::{Message, Tone};
 use soulkit_api::panel::{Block, Change, Mark, Set, Stamped};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
-use soulkit_api::{Reason, Refused, Value as _, Version};
+use soulkit_api::{Reason, Value as _, Version};
 
 use super::judge::{Manner, Seen};
-use super::{CHECKING, Cause, Job, Part, joined, nothing_done, number_of};
+use super::{CHECKING, Cause, Job, Part, joined, number_of};
 use crate::Shared;
 use crate::data::{
     Answer, Place, count, exact, field, fields, from_json, hidden, list, plain, short, text,
@@ -22,6 +22,7 @@ use crate::desk::{Desk, Owner};
 use crate::disk::{Item, NotKept, Proposal};
 use crate::pages::{MOST_NAMES, of_place};
 use crate::record;
+use crate::refusal::Refusal;
 use crate::rights::{For, Grant, Verb};
 
 /// Those of one person and their guests at the same time.
@@ -214,10 +215,10 @@ impl Shared {
                 continue;
             }
             let owner = proposer(one);
-            for mut line in lines(&record::line("expired", &owner), one, &every) {
+            for mut line in lines(self, &record::line("expired", &owner), one, &every) {
                 let title = line["text"].as_str().unwrap_or_default().to_owned();
-                line["text"] =
-                    format!("{title}: nobody has decided about proposal {}", one.number).into();
+                let says = Message::new("done.expired").arg(title).arg(one.number);
+                self.say(&mut line, "text", &says);
                 self.note_if_possible(line);
             }
         }
@@ -242,7 +243,7 @@ impl Shared {
         let heads = Desk::aside(self, owner).heads();
         let count = heads.iter().filter(|head| !head.is_own).count();
         if count > 0 {
-            let line = Message::new("proposals.wait").arg(count);
+            let line = Message::new("proposals.wait").arg(Message::count(count));
             self.server.tell(Sender::Player(player), vec![line]);
         }
     }
@@ -261,8 +262,17 @@ fn proposer(one: &Proposal) -> Owner {
     }
 }
 
+/// What a part of a proposal is called: the title of its value, or what becomes of the object.
+fn title_of(item: &Item) -> Message {
+    match &*item.verb {
+        "make" => Message::new("saves.new"),
+        "remove" => Message::new("saves.removed"),
+        _ => Message::text(item.title.clone()),
+    }
+}
+
 /// A line for each plugin of these parts of a proposal; its text is the name of the plugin so far.
-fn lines(line: &Value, one: &Proposal, items: &[usize]) -> Vec<Value> {
+fn lines(shared: &Shared, line: &Value, one: &Proposal, items: &[usize]) -> Vec<Value> {
     let items = items.iter().filter_map(|index| one.items.get(*index));
     let mut plugins = Vec::<(String, Vec<&Item>)>::new();
     for item in items {
@@ -292,8 +302,8 @@ fn lines(line: &Value, one: &Proposal, items: &[usize]) -> Vec<Value> {
             place
         };
         line["places"] = items.iter().map(place).collect();
-        let titles: Vec<_> = items.iter().map(|item| item.title.clone()).collect();
-        line["detail"] = titles.join(", ").into();
+        let titles = Message::listed(items.iter().map(|item| title_of(item)));
+        shared.say(&mut line, "detail", &titles);
         let first = items.first().map(|item| &*item.place).unwrap_or_default();
         line["text"] = first.split(" · ").next().unwrap_or(&plugin).into();
         line["plugin"] = plugin.into();
@@ -312,7 +322,7 @@ impl Desk {
         let mut refusals = BTreeMap::new();
         for (at, (part, seen)) in parts.iter().zip(&seen).enumerate() {
             match self.judge(part, seen, Manner::Proposes) {
-                Err(refused) if refused.reason == Reason::Offline => return Err(refused),
+                Err(refused) if refused.is(&Reason::Offline) => return Err(refused),
                 Err(refused) => {
                     refusals.insert(at, refused);
                 }
@@ -326,7 +336,7 @@ impl Desk {
         }
         if !refusals.is_empty() {
             self.keep_refusals(job, parts, &seen, &refusals);
-            return Ok(nothing_done(parts, &refusals));
+            return Ok(self.nothing_done(parts, &refusals));
         }
         self.leave_for(job, parts, &seen, why)
     }
@@ -350,17 +360,14 @@ impl Desk {
         // Of guests, too: else whoever may invite some could fill all places.
         let own = all.iter().filter(|one| one.who == self.owner.player());
         let most = usize::try_from(settings.most).unwrap_or(usize::MAX);
-        let who = match self.owner.inviter() {
-            _ if all.len() >= most => Some("here".to_owned()),
+        let many = match self.owner.inviter() {
+            _ if all.len() >= most => Some(Message::new("propose.many")),
             _ if own.count() < MOST_OWN => None,
-            Some(inviter) => Some(format!("of {} and their guests", plain(inviter))),
-            None => Some("of you and your guests".to_owned()),
+            Some(inviter) => Some(Message::new("propose.many-inviter").arg(plain(inviter))),
+            None => Some(Message::new("propose.many-own")),
         };
-        if let Some(who) = who {
-            let text = format!(
-                "Too many proposals {who} wait for a decision. Nothing was kept. Try it again once some are decided."
-            );
-            return Err(Refused::new(Reason::Limit, text));
+        if let Some(text) = many {
+            return Err(Refusal::new(Reason::Limit, text));
         }
         let mut proposal = Proposal {
             number: 0,
@@ -375,20 +382,22 @@ impl Desk {
         let kept = self.shared.disk.proposals.add(proposal.clone());
         proposal.number = kept.map_err(|why| match why {
             NotKept::Large => {
-                let text = "This is too much for one proposal. Propose it in several steps.";
-                Refused::new(Reason::Limit, text)
+                let text = Message::new("propose.large");
+                Refusal::new(Reason::Limit, text)
             }
             NotKept::File(error) => {
                 let line = format!("a proposal cannot be written: {error}");
                 self.shared.server.warn(&line);
-                let text = "The proposal cannot be written. The console says more.";
-                Refused::new(Reason::NotSaved, text)
+                let text = Message::new("propose.not-written");
+                Refusal::new(Reason::NotSaved, text)
             }
         })?;
         let every: Vec<_> = (0..proposal.items.len()).collect();
-        for mut line in lines(&self.line("proposed"), &proposal, &every) {
+        for mut line in lines(&self.shared, &self.line("proposed"), &proposal, &every) {
             let title = line["text"].as_str().unwrap_or_default().to_owned();
-            line["text"] = format!("{title}: proposal {}", proposal.number).into();
+            let says = Message::new("done.proposed").arg(title);
+            let says = says.arg(proposal.number);
+            self.shared.say(&mut line, "text", &says);
             line["why"] = proposal.why.clone().into();
             self.shared.note_if_possible(line);
         }
@@ -587,7 +596,7 @@ impl Desk {
                 for (path, value) in made {
                     let field = view.as_ref().and_then(|view| view.fields.get(path));
                     if field.is_none() && !is_own {
-                        lacks = Some("It has values you may not see.".to_owned());
+                        lacks = Some(Message::new("propose.unseen"));
                         continue;
                     }
                     let title = field.and_then(crate::pages::Field::title);
@@ -645,7 +654,7 @@ impl Desk {
         let may = lacks.map_or_else(|| self.lacks_to_agree(one, item, part, change, seen), Err);
         match may {
             Ok(()) => all.push(("can", true.into())),
-            Err(why) => all.push(("missing", why.into())),
+            Err(why) => all.push(("missing", self.words(&why).into())),
         }
         Some(fields(all))
     }
@@ -658,24 +667,25 @@ impl Desk {
         part: &Part,
         change: &Change,
         seen: &Seen,
-    ) -> Result<(), String> {
+    ) -> Result<(), Message> {
         self.may_agree(one)?;
-        if !self.may_decide(item, For::Changing).map_err(|no| no.text)? {
-            return Err(hidden().text);
+        if !self
+            .may_decide(item, For::Changing)
+            .map_err(|no| no.text().clone())?
+        {
+            return Err(hidden().text().clone());
         }
         let only = Part {
             plugin: part.plugin.clone(),
             changes: vec![(0, change.clone())],
         };
         let judged = self.judge(&only, seen, Manner::Saves);
-        judged.map(drop).map_err(|no| no.text)
+        judged.map(drop).map_err(|no| no.text().clone())
     }
 
-    fn may_agree(&self, one: &Proposal) -> Result<(), String> {
+    fn may_agree(&self, one: &Proposal) -> Result<(), Message> {
         if one.is_of(&self.owner) && !self.shared.settings.get().proposals.own {
-            return Err(
-                "Somebody else has to agree to what you have proposed yourself.".to_owned(),
-            );
+            return Err(Message::new("propose.own"));
         }
         Ok(())
     }
@@ -695,18 +705,18 @@ impl Desk {
         });
         let no = no.collect::<Answer<BTreeSet<_>>>()?;
         if yes.is_empty() && no.is_empty() || no.iter().any(|index| yes.contains_key(index)) {
-            let text = "Each part gets a yes or a no.";
-            return Err(Refused::new(Reason::NotUnderstood, text));
+            let text = Message::new("propose.each");
+            return Err(Refusal::new(Reason::NotUnderstood, text));
         }
         if !yes.is_empty() {
             let text = self.may_agree(&one);
-            text.map_err(|text| Refused::new(Reason::NotAllowed, text))?;
+            text.map_err(|text| Refusal::new(Reason::NotAllowed, text))?;
         }
         for index in yes.keys().chain(&no) {
             let item = one.items.get(*index).filter(|item| !item.is_over);
             let item = item.ok_or_else(|| {
-                let text = "Somebody has decided about this meanwhile. Look at the proposal again.";
-                Refused::new(Reason::Conflict, text)
+                let text = Message::new("propose.decided");
+                Refusal::new(Reason::Conflict, text)
             })?;
             let is_withdrawn = is_own && no.contains(index);
             if !is_withdrawn && !self.may_decide(item, For::Changing)? {
@@ -756,12 +766,17 @@ impl Desk {
     /// Writes a no into the log, and says in the game what has become of it. A yes is in the log as
     /// the change it was.
     fn tell_decision(&self, one: &Proposal, yes: &[usize], no: &[usize], why: &str, is_own: bool) {
-        let says = if is_own { "withdrawn" } else { "refused" };
-        for mut line in lines(&self.line("decided"), one, no) {
+        let (word, says) = if is_own {
+            ("withdrawn", "done.withdrawn")
+        } else {
+            ("refused", "done.declined")
+        };
+        for mut line in lines(&self.shared, &self.line("decided"), one, no) {
             let title = line["text"].as_str().unwrap_or_default().to_owned();
-            line["text"] = format!("{title}: proposal {} {says}", one.number).into();
+            let says = Message::new(says).arg(title).arg(one.number);
+            self.shared.say(&mut line, "text", &says);
             line["for"] = one.person.clone().into();
-            line["result"] = says.into();
+            line["result"] = word.into();
             if !why.is_empty() {
                 line["why"] = why.into();
             }
@@ -772,11 +787,13 @@ impl Desk {
         }
         let titles = |indexes: &[usize]| {
             let titles = indexes.iter().filter_map(|index| one.items.get(*index));
-            let titles: BTreeSet<_> = titles
-                .map(|item| format!("{} · {}", item.place, item.title))
+            let titles: BTreeMap<_, _> = titles
+                .map(|item| ((&item.place, &item.title), title_of(item)))
                 .collect();
-            let titles = titles.into_iter().collect::<Vec<_>>().join(", ");
-            Message::text(titles).tone(Tone::Value)
+            let titles = titles
+                .into_iter()
+                .map(|((place, _), title)| Message::join([format!("{place} · ").into(), title]));
+            Message::listed(titles).tone(Tone::Value)
         };
         let mut told = Vec::new();
         for (key, indexes) in [("proposals.yes", yes), ("proposals.no", no)] {
@@ -826,8 +843,8 @@ fn items(parts: &[Part], seen: &[Seen]) -> Answer<Vec<Item>> {
                     .any(|block| block.is_none_or(is_private));
                 let value = value
                     .map(|value| {
-                        let text = "This value cannot be kept in a proposal.";
-                        exact(&value).ok_or_else(|| Refused::new(Reason::Invalid, text))
+                        let text = Message::new("propose.not-kept");
+                        exact(&value).ok_or_else(|| Refusal::new(Reason::Invalid, text))
                     })
                     .transpose()?;
                 items.push(Item {
@@ -851,8 +868,8 @@ fn items(parts: &[Part], seen: &[Seen]) -> Answer<Vec<Item>> {
 }
 
 /// A place outside of what a session reaches is none for it.
-fn gone(refused: Refused) -> Answer<Grant> {
-    if refused.reason == Reason::NotFound {
+fn gone(refused: Refusal) -> Answer<Grant> {
+    if refused.is(&Reason::NotFound) {
         Ok(Grant::No)
     } else {
         Err(refused)

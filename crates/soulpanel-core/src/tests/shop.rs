@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Instant;
 
 use soulkit::command::Sender;
@@ -22,6 +22,19 @@ use crate::{Ask, Away, Offers, Server, Standing};
 
 /// Never to be found anywhere outside the shop.
 pub const SECRET: &str = "sesame-sesame";
+
+/// The texts as the server has them: English, then a few that somebody has added in German.
+static LANGUAGES: LazyLock<[BTreeMap<String, String>; 2]> = LazyLock::new(|| {
+    [
+        include_str!("../../../../lang/en_us.json"),
+        r#"{
+            "soulpanel.away.you": "Du bist nicht im Spiel.",
+            "soulpanel.done.saved": "%s: gespeichert",
+            "soulpanel.page.hidden": "Das gibt es nicht."
+        }"#,
+    ]
+    .map(|texts| serde_json::from_str(texts).unwrap())
+});
 
 /// How a plugin behaves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -654,10 +667,13 @@ impl Server for Town {
         })
     }
 
-    fn away(&self, _: u128) -> Away {
+    fn away(&self, _: u128, nodes: &[&str]) -> Away {
+        let denied = self.denied.lock().unwrap();
+        let denied = nodes.iter().filter(|node| denied.contains(**node));
         Away {
             is_operator: *self.is_operator.lock().unwrap(),
             may_join: !*self.is_unwanted.lock().unwrap(),
+            denied: denied.map(|node| (*node).to_owned()).collect(),
         }
     }
 
@@ -676,6 +692,25 @@ impl Server for Town {
 
     fn name(&self) -> String {
         "Town".into()
+    }
+
+    fn locale(&self, _: u128) -> Option<String> {
+        None
+    }
+
+    fn words(&self, message: &Message, language: Option<&str>) -> String {
+        let [english, german] = &*LANGUAGES;
+        let texts = if language == Some("de") {
+            german
+        } else {
+            english
+        };
+        let own = |key: &str| {
+            let key = format!("soulpanel.{key}");
+            texts.get(&key).or_else(|| english.get(&key)).cloned()
+        };
+        let library = |key: &str| soulkit::texts::own(key).map(str::to_owned);
+        message.render(&|key| own(key).or_else(|| library(key)))
     }
 
     fn tell(&self, _: Sender, lines: Vec<Message>) {

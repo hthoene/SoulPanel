@@ -42,14 +42,25 @@ export type Form = {
   readonly values: Fields;
   /** Those of secrets, which this browser does not keep. */
   readonly hidden: Fields;
+  /** Of ids that were chosen. */
+  readonly names?: Names;
 };
 
-export const readForms = (kept: Fields): Forms =>
-  Object.fromEntries(
+const readNames = (raw: Fields, name: string): Names | undefined => {
+  const names = Object.entries(map(raw, name) ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
+  return names.length > 0 ? new Map(names) : undefined;
+};
+
+export const readForms = (kept: Fields): Forms => {
+  const names = readNames(kept, 'form-names');
+  return Object.fromEntries(
     Object.entries(map(kept, 'forms') ?? {}).flatMap(([key, form]) =>
-      isFields(form) ? [[key, { values: form, hidden: {} }]] : [],
+      isFields(form) ? [[key, { values: form, hidden: {}, ...given({ names }) }]] : [],
     ),
   );
+};
 
 /** For the browser's sealed store. Secrets are left out. */
 export function writeDrafts(drafts: Drafts, forms: Forms = {}): Fields | null {
@@ -59,6 +70,9 @@ export function writeDrafts(drafts: Drafts, forms: Forms = {}): Fields | null {
   return {
     ...(hasForms && {
       forms: Object.fromEntries(Object.entries(forms).map(([key, { values }]) => [key, values])),
+      'form-names': Object.fromEntries(
+        Object.values(forms).flatMap(({ names }) => [...(names ?? [])]),
+      ),
     }),
     drafts: list.map(({ place, home, where, field, was, version, value, names, move }) => ({
       place: placeFields(place),
@@ -81,9 +95,6 @@ export function readDrafts(kept: Fields): Drafts {
       const item = field && readItem(field);
       if (!place || !home || !item || !isField(item)) return [];
       const stands = readPlace(place);
-      const names = Object.entries(map(one, 'names') ?? {}).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      );
       const draft: Draft = {
         place: stands,
         home: readPlace(home),
@@ -92,8 +103,7 @@ export function readDrafts(kept: Fields): Drafts {
         was: at(one, 'was') ?? null,
         version: text(one, 'version') ?? NOT_THERE,
         value: at(one, 'value') ?? null,
-        ...(names.length > 0 && { names: new Map(names) }),
-        ...given({ move: readMove(map(one, 'move')) }),
+        ...given({ names: readNames(one, 'names'), move: readMove(map(one, 'move')) }),
       };
       return [[keyOf(stands, item.path), draft]];
     }),

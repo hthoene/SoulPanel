@@ -1,5 +1,6 @@
 //! What people with roles, and guests, get to see and may change.
 
+use soulkit::message::Message;
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 
@@ -285,13 +286,21 @@ fn a_guest_has_what_the_role_and_the_inviter_have_now() {
     let wanted = save("a", vec![set("shop", "price", 20, "1")]);
     desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
     assert_eq!(results(&take.recv().unwrap()), ["refused"]);
+    // Not even while the inviter is away, and what nobody denies is refused for that.
     *scene.town.is_away.lock().unwrap() = true;
     let (send, take) = std::sync::mpsc::channel();
     let wanted = save("b", vec![set("shop", "price", 20, "1")]);
     desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
+    assert_eq!(results(&take.recv().unwrap()), ["refused"]);
+    scene.town.denied.lock().unwrap().clear();
+    let desk = scene.desk_of(guest("shop"));
+    let (send, take) = std::sync::mpsc::channel();
+    desk.save(&wanted, Box::new(move |answer| send.send(answer).unwrap()));
     let answer = take.recv().unwrap();
     assert_eq!(at(&answer, "refused"), &Data::from("offline"));
-    assert!(format!("{answer:?}").contains("Mia, who has invited you, is not in the game"));
+    let inviter =
+        crate::Server::words(&*scene.town, &Message::new("away.inviter").arg("Mia"), None);
+    assert_eq!(at(&answer, "text"), &Data::from(inviter));
     *scene.town.is_away.lock().unwrap() = false;
     scene
         .town

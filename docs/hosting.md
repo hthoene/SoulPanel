@@ -1,8 +1,6 @@
 # Running the service
 
-The service delivers SoulPanel's website and passes sealed messages between browsers and game servers. It is one program without a database, a volume or accounts, and it cannot read what it passes on ([protocol](protocol.md), section 5). Most people use the hosted one; this page is for everybody who wants their own.
-
-**State: there is no release yet,** and so no image to download. Until then [build it yourself](#until-there-is-a-release); everything else is as it stands here.
+The service delivers SoulPanel's website and passes sealed messages between browsers and game servers. It is one program without a database, a volume or accounts, and it cannot read what it passes on ([protocol](protocol.md), section 5). Most people use the hosted one, <https://editor.soulshale.org>, which is the default of the plugin; this page is for everybody who wants their own.
 
 ## The shortest way
 
@@ -45,9 +43,9 @@ All settings with their defaults are in [`deploy/.env.example`](../deploy/.env.e
 
 **IPv6:** visitors who come by it count as one address together, because Docker hands them on that way. With `IPV6=true` in `.env` they are told apart; it needs Docker 27 or newer and `docker compose down` once before the next start.
 
-### Until there is a release
+### Build it yourself
 
-On a computer with Rust, Node.js 24 and Python 3 with pip, in a copy of this repository:
+Nobody has to: the image is at `ghcr.io/hthoene/soulpanel`. If you have changed something, on a computer with Rust, Node.js 24 and Python 3 with pip, in a copy of this repository:
 
 ```sh
 scripts/image.sh                         # with docker, podman or buildah; for x86-64 and ARM
@@ -126,7 +124,9 @@ A web server on the same machine needs no name there, since it is in the service
 
 Your other sites and global options stay as they are. Without this line all visitors have the addresses of Cloudflare, share their limits and are blocked together. Do not hand on the `X-Forwarded-For` that comes from Cloudflare instead (`trusted_proxies` of Caddy, `$proxy_add_x_forwarded_for` of nginx): its beginning is written by the visitor, and a program that runs at Cloudflare itself could pretend to be anybody with it.
 
-**Look whether it is right:** open a session, `docker compose kill -s USR1 soulpanel`, and `docker compose logs --tail 20 soulpanel` lists it with the address of the game server, which has to be the real one. Only Cloudflare should reach the ports 80 and 443 of the machine.
+**Look whether it is right:** open a session, `docker compose kill -s USR1 soulpanel`, and `docker compose logs --tail 20 soulpanel` lists it with the address of the game server, which has to be the real one.
+
+**The ports 80 and 443 may stay open for others than Cloudflare,** such as for your other sites. Whoever calls your web server past Cloudflare counts with the address they call from, whatever they write into their headers, so they can neither pretend to be somebody else nor get anybody locked out. A firewall that lets in only Cloudflare is a second line of defence: a flood of requests then cannot go past Cloudflare's protection. It is for the whole machine, so it needs all its sites to be behind Cloudflare.
 
 Cloudflare can change pages on their way. The service forbids it with `Cache-Control: no-transform`, which its e-mail obfuscation keeps to, and its policy lets no foreign script run. Set it up so that it does not try, for this one name:
 
@@ -158,6 +158,7 @@ SOULPANEL_TOKEN=<the output of: openssl rand -hex 24>
 - **After a new password** the cookies of the old one are worth nothing, and after a change of the tokens as well: everybody types the password again. Whoever has the page open loads it again. After a new token sessions of servers with the old one end.
 - **Many people behind one address,** such as game servers of a hosting company, share its wrong attempts: one of them can keep the others from connecting anew for a while. Those who are connected stay. `SOULPANEL_MORE_FOR` gives such an address ten times as many.
 - **In files** instead, such as with Docker's secrets: `SOULPANEL_PASSWORD_FILE` and `SOULPANEL_TOKEN_FILE`. The service runs as user 65532, who has to be able to read them.
+- **To open it for everybody** take both lines out and start it again. Whoever has the page open goes on, and a token game servers still send is ignored.
 - `/healthz` and `/version.json` stay open. Give out password and token only over HTTPS addresses: over `http://` both could be read on the way.
 
 With the password there is **one cookie,** which the page about privacy names; see [there](#the-page-about-privacy).
@@ -174,7 +175,7 @@ Then look whether the rest is true for you:
 
 - **Addresses in the log** are off by default. If you switch them on, delete the log [after 14 days](#what-is-stored).
 - **Something in front of the service,** such as a proxy with a log, a protection against attacks or a content delivery network, sees addresses as well. The files in `deploy/` keep no such log. Whatever else you use belongs on the page.
-- **Cookies:** the page names two, that of [the password](#only-for-some-people) and one a company such as Cloudflare may set to tell people from programs. Whatever else in front of the service sets some belongs on the page.
+- **Cookies:** the page names one a company such as Cloudflare may set to tell people from programs, and with [a password](#only-for-some-people) that of the password as well. Whatever else in front of the service sets some belongs on the page.
 - **Another text:** take the website out of the program (`site/dist` after `npm run build` in `site/`), put it into a folder `1` below the one `SOULPANEL_SITE` names, and change `1/privacy.html` there. After an update it has to be done again.
 
 This is no legal advice.

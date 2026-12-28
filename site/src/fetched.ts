@@ -1,9 +1,25 @@
+const RENEWED = 'soulpanel-renewed';
+
+/** Loads the page anew if the service has another website by now, whose files have other names. The
+ * session goes on, with what was typed. Only once for each website; where the browser keeps nothing,
+ * and so would forget the session, this fails. */
+async function renew(): Promise<void> {
+  const own = document.querySelector('script[type=module]')?.getAttribute('src');
+  if (!own || sessionStorage.getItem(RENEWED) === own) return;
+  const answer = await fetch(location.pathname, { cache: 'no-store' });
+  const page = answer.ok ? await answer.text() : '';
+  if (!page.includes('id="root"') || page.includes(`"${own}"`)) return;
+  sessionStorage.setItem(RENEWED, own);
+  location.reload();
+}
+
 /** Tries until it is there: the network may be gone for a moment. */
 export async function fetched<T>(load: () => Promise<T>): Promise<T> {
   for (;;) {
     try {
       return await load();
     } catch {
+      await renew().catch(() => undefined);
       await new Promise((done) => setTimeout(done, 2000));
     }
   }

@@ -36,6 +36,26 @@ const OwnScreen = lazy(async () => {
 /** With more plugins than this only the one at hand is unfolded, and a filter helps. */
 const FEW = 6;
 
+/** So long the line about the game server waits for the rest of a page. */
+const WHOSE_MS = 2000;
+
+/** Whose page this is, against deceit. */
+function Whose({ server }: { readonly server: string }) {
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), WHOSE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p className="sp-whose" data-late={isLate ? '' : undefined}>
+      {t(
+        'Never type the password of an account here. This website only passes on what the game server “{server}” sends.',
+        { server },
+      )}
+    </p>
+  );
+}
+
 export function Frame() {
   const panel = usePanel();
   const start = usePart((state) => state.start);
@@ -153,14 +173,7 @@ export function Frame() {
             <StartScreen />
           )}
         </Boundary>
-        {start && (
-          <p className="sp-whose">
-            {t(
-              'Everything on these pages comes from the game server “{server}”. This website only passes it on. Never type the password of an account here.',
-              { server: start.server },
-            )}
-          </p>
-        )}
+        {start && <Whose key={`whose ${key}`} server={start.server} />}
       </AppShell>
       <Search dialog={search} />
       <Toast

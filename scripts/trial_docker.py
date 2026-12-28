@@ -11,12 +11,12 @@ Chrome, PLAYWRIGHT (the folder of the package playwright-core), and the ports 80
 .github/workflows/docker.yml runs it.
 """
 
+import asyncio
 import json
 import os
 import pathlib
 import re
 import shutil
-import socket
 import ssl
 import subprocess
 import sys
@@ -91,6 +91,19 @@ def logs():
     return compose("logs", "soulpanel")
 
 
+def make_way(name):
+    """Some of GitHub's machines have a program of their own at port 443 of 127.0.0.2, so nobody else
+    gets that port for all addresses. There Caddy takes it for localhost alone."""
+    ports = json.loads(compose("config", "--format", "json"))["services"]["caddy"]["ports"]
+    wide = [f"{one['published']}/{one['protocol']}" for one in ports if "host_ip" not in one]
+    check(f"{name}: Caddy is there for everybody", wide == ["80/tcp", "443/tcp", "443/udp"], ports)
+    if held := run("ss", "-Hltn", "( sport = :80 or sport = :443 )").strip():
+        report("   ", f"taken already, so only for localhost: {held}")
+        near = [f'"{host}:{port}"' for host in ("127.0.0.1", "[::1]") for port in ("80:80", "443:443", "443:443/udp")]
+        text = f"services: {{ caddy: {{ ports: !override [{', '.join(near)}] }} }}\n"
+        (FOLDER / "compose.override.yaml").write_text(text)
+
+
 def inspect(service):
     name = compose("ps", "-aq", service).strip()
     return json.loads(run("docker", "inspect", name))[0]
@@ -99,33 +112,30 @@ def inspect(service):
 def plain_way(port):
     """A port that leads through the encryption of the proxy, for the game server of the example,
     which has none."""
-    listener = socket.create_server(("127.0.0.1", 0))
 
-    def hand_on(source, target):
+    async def hand_on(source, target):
         try:
-            while data := source.recv(65536):
-                target.sendall(data)
+            while data := await source.read(65536):
+                target.write(data)
+                await target.drain()
         except OSError:
             pass
-        for one in (source, target):
-            try:
-                one.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        target.close()
 
-    def take():
-        while True:
-            near, _ = listener.accept()
-            try:
-                far = UNCHECKED.wrap_socket(socket.create_connection(("127.0.0.1", port)), server_hostname="localhost")
-            except OSError:
-                near.close()
-                continue
-            for pair in ((near, far), (far, near)):
-                threading.Thread(target=hand_on, args=pair, daemon=True).start()
+    async def take(near, back):
+        try:
+            far, on = await asyncio.open_connection("127.0.0.1", port, ssl=UNCHECKED, server_hostname="localhost")
+        except OSError:
+            back.close()
+            return
+        await asyncio.gather(hand_on(near, on), hand_on(far, back))
 
-    threading.Thread(target=take, daemon=True).start()
-    return listener.getsockname()[1]
+    # One thread for both directions: a connection of `ssl` that one thread reads while another writes
+    # sometimes sends nothing any more.
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    listener = asyncio.run_coroutine_threadsafe(asyncio.start_server(take, "127.0.0.1", 0), loop).result()
+    return listener.sockets[0].getsockname()[1]
 
 
 def game(port, token=None):
@@ -230,6 +240,7 @@ def alone():
     said = compose("up", "-d", may_fail=True)
     check(f"{name}: a missing domain says what to do", "Write DOMAIN=panel.example.org" in said, said)
     (FOLDER / ".env").write_text(f'DOMAIN=localhost\nIMAGE={IMAGE}:0\nIPV6=true\nSOULPANEL_OPERATOR="{OPERATOR}"\n')
+    make_way(name)
     begin = time.monotonic()
     compose("up", "-d", "--pull", "always")
     wait_for("the website", lambda: get("https://localhost/healthz")[2] == "ok\n")
@@ -249,6 +260,24 @@ def alone():
     check(f"{name}: certificates stay", authority == again)
     check(f"{name}: next to nothing in the log", "error" not in logs() and "warning" not in logs(), logs())
     compose("down", "-v")
+
+
+def past_cloudflare(name):
+    """Somebody calls Caddy themselves, from an address that is not Cloudflare's, and names another."""
+    own = run("hostname", "-I").split()[0]
+    headers = ["-H", "CF-Connecting-IP: {0}", "-H", "X-Forwarded-For: {0}, {0}"]
+
+    def found(forged):
+        named = [one.format(forged) for one in headers]
+        to = ["--resolve", f"localhost:8443:{own}", "https://localhost:8443/healthz"]
+        return run("curl", "-sk", "-o", "/dev/null", "-w", "%{http_code}", *named, *to)
+
+    check(f"{name}: past Cloudflare nobody is somebody who is blocked", (said := found("203.0.113.7")) == "200", said)
+    (FOLDER / "orders/orders.txt").write_text(f"block {own}\n")
+    compose("kill", "-s", "HUP", "soulpanel")
+    wait_for("the orders", lambda: "1 in force" in logs())
+    for forged in ("203.0.113.8", "127.0.0.1", "unknown", ""):
+        check(f"{name}: past Cloudflare nobody is '{forged}'", (said := found(forged)) == "403", said)
 
 
 def behind():
@@ -307,6 +336,7 @@ SOULPANEL_LOG_ADDRESSES=true
             for forged in ("203.0.113.7", "203.0.113.8"):
                 found = get("https://localhost:8443/healthz", CF_Connecting_IP=said, X_Forwarded_For=forged)[0]
                 check(f"{name}: the visitor is {said}, not {forged}", found == status, found)
+        past_cloudflare(name)
 
         update(name)
         check(f"{name}: the password is needed still", get("https://localhost:8443/1/")[0] == 401)

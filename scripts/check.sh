@@ -47,7 +47,9 @@ through() {
 steady() {
     local chromium
     chromium=${CHROMIUM:-$(command -v chromium || command -v google-chrome)} || return 1
-    node site/tests/speed/steady.ts "$chromium"
+    node site/tests/speed/steady.ts "$chromium" || return 1
+    # The others, where Playwright is there.
+    [ -z "${PLAYWRIGHT:-}" ] || { node site/tests/speed/steady.ts firefox && node site/tests/speed/steady.ts webkit; }
 }
 
 # Each trial starts as soon as what it needs is built, beside the checks that still run.

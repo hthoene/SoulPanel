@@ -5,8 +5,8 @@ use soulkit::command::kind::{PAGE, Word};
 use soulkit::command::page::page;
 use soulkit::command::{Sender, Optional, Outcome, Setting};
 use soulkit::message::{Click, Message, Tone};
-use soulpanel_core::record::person;
-use soulpanel_core::{UNDO, now, plain};
+use soulpanel_core::record::{said, whose};
+use soulpanel_core::{UNDO, now};
 
 use super::SOULPANEL;
 use crate::{Command, SoulPanel};
@@ -43,19 +43,17 @@ pub const COMMAND: Command = Command::new(&["log"], "soulpanel.log", |given, cal
         let undos = state.shared.disk.undos.done();
         let title = Message::new("log.title");
         let shown = page(title, &lines, input.page, again.trim_end(), |line| {
-            let part = |name: &str| plain(line[name].as_str().unwrap_or_default());
             let minutes = now.saturating_sub(line["at"].as_u64().unwrap_or(now)) / 60;
-            let mut detail = part("detail");
-            let why = part("why");
-            if !why.is_empty() {
-                detail = if detail.is_empty() { why } else { format!("{detail} · {why}") };
-            }
-            let shown = Message::new("log.line").arg(minutes).arg(plain(&person(line))).arg(part("text"));
+            let has = |name: &&str| line[*name].as_str().is_some_and(|text| !text.is_empty());
+            let more = ["detail", "why"].into_iter().filter(has);
+            let is_all = more.clone().next().is_none();
+            let detail = Message::dotted(more.map(|name| said(line, name)));
+            let shown = Message::new("log.line").arg(minutes).arg(whose(line)).arg(said(line, "text"));
             // The console cannot hover.
-            let shown = if is_console || detail.is_empty() {
+            let shown = if is_console || is_all {
                 shown.arg(detail)
             } else {
-                shown.arg("…").hover(Message::text(detail))
+                shown.arg("…").hover(detail)
             };
             let number = line["undo"].as_u64().filter(|number| may_undo && undos.get(number) == Some(&false));
             match number {

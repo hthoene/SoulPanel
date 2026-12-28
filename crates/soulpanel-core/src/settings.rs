@@ -6,10 +6,12 @@ use soulkit::{color_settings, message_settings, settings};
 settings! {
     /// Where the website is. The game server connects to it by itself, so no port has to be open.
     pub struct Site {
-        /// The address of the website and the service behind it, such as "https://panel.example.org".
-        /// It passes on what browser and game server say to each other and cannot read it. How to
-        /// run one: docs/hosting.md of SoulPanel.
-        address: String = String::new() => Text; mark(locked),
+        /// The address of the website and the service behind it. It passes on what browser and game
+        /// server say to each other and cannot read it. editor.soulshale.org is run by the people of
+        /// Soulshale.
+        /// For your own, such as "https://panel.example.org", see
+        /// https://github.com/hthoene/SoulPanel/blob/main/docs/hosting.md
+        address: String = "https://editor.soulshale.org".into() => Text; mark(locked),
         /// What the website wants to see from game servers if it is not open to everybody. Whoever
         /// runs it gives it to you. It stands only here and is shown nowhere.
         token: String = String::new() => Text; secret mark(locked),

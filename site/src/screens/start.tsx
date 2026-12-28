@@ -26,7 +26,7 @@ const skeletons = [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />);
 export function StartScreen() {
   const panel = usePanel();
   const start = usePart((state) => state.start);
-  const log = usePart((state) => state.log) ?? [];
+  const log = usePart((state) => state.log);
   const { waiting = [], plugins = [] } = start ?? {};
   const hasWork = usePart((state) => state.work.length > 0);
   const toDecide = usePart((state) => state.toDecide);
@@ -90,7 +90,7 @@ export function StartScreen() {
       {/* The list of work comes in a file of its own, and the plugins stand below it. */}
       <Suspense fallback={<div className="sp-plugins">{skeletons}</div>}>
         {isComplete && hasWork && <WorkList />}
-        <div className="sp-start">
+        <div className="sp-start" data-waits={log ? undefined : ''}>
           <section aria-label={t('Plugins')} className="sp-plugins">
             {isComplete && !plugins.length && (
               <EmptyState
@@ -127,7 +127,7 @@ export function StartScreen() {
               ),
             )}
           </section>
-          {log.length > 0 && (
+          {log !== undefined && log.length > 0 && (
             <section className="sp-log">
               <h2>{t('Last changes')}</h2>
               <ActivityTimeline

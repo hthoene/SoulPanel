@@ -5,10 +5,11 @@ import { isFields } from './read/parts.ts';
 
 const DATABASE = 'soulpanel-kept';
 const STORE = 'sealed';
-const DAYS_30 = 30 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+const DAYS = 30;
 const MOST_BYTES = 20 * 1024 * 1024;
 
-/** What lies in the database: noise under a name that is noise, too. */
+/** What lies in the database: noise under a name that is noise, too. It goes 30 days after `at`. */
 type Sealed = { readonly at: number; readonly iv: Bytes; readonly bytes: Bytes };
 
 function result<T>(request: IDBRequest<T>): Promise<T> {
@@ -86,8 +87,8 @@ export class KeptStore {
     }
   }
 
-  /** Says whether it is kept now. */
-  write(name: string, content: Fields | null): Promise<boolean> {
+  /** Says whether it is kept now. What is kept for fewer days is also the first to go for want of room. */
+  write(name: string, content: Fields | null, days = DAYS): Promise<boolean> {
     const next = this.#writing.then(async () => {
       try {
         const id = await this.#id(name);
@@ -103,7 +104,7 @@ export class KeptStore {
             encode(content),
           ),
         );
-        const sealed: Sealed = { at: Date.now(), iv, bytes };
+        const sealed: Sealed = { at: Date.now() - (DAYS - days) * DAY, iv, bytes };
         await result(this.#records('readwrite').put(sealed, id));
         return true;
       } catch {
@@ -142,7 +143,7 @@ export class KeptStore {
       let size = 0;
       for (const one of list) {
         size += one.size;
-        const isOld = one.at < Date.now() - DAYS_30;
+        const isOld = one.at < Date.now() - DAYS * DAY;
         if (one.id !== undefined && (isOld || size > MOST_BYTES)) records.delete(one.id);
       }
     } catch {

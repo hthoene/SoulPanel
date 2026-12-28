@@ -108,7 +108,7 @@ Both sides make a key for the connection. The server signs with the key the link
 - **Signatures instead of a lasting key for ECDH** (Noise `NKpsk2`, the first plan): `ring` makes ECDH keys for one use only, so a key that serves several browsers and survives a restart would have needed a second library for cryptography. What is protected is the same.
 - **The browser greets first, then the server sends the code.** Only the greeting tells whether the browser is known; and nobody without the secret can take a waiting place.
 - One key for each direction, a running number as nonce that is counted and not sent; new keys with every connection. A message that does not open ends the connection.
-- **The browser's lasting key** is made so that scripts cannot read it out (`extractable: false`) and lies in IndexedDB. It says "the same browser as before", never more: a link is needed as well. Where a browser keeps nothing, a code is needed after each reload.
+- **The browser's key** is another one in each session, so game servers cannot tell together that it is the same browser. It is made so that scripts cannot read it out (`extractable: false`) and lies in IndexedDB. It says "the same browser as before", never more: a link is needed as well. Where a browser keeps nothing, a code is needed after each reload.
 - P-256 and not X25519, because every browser has had it for many years; X25519 came to the last of them in 2025.
 - **It is a protocol of our own, though made of known parts.** It is written down with test vectors before the service is built, read by Soulshale, and part of the security review (PA13).
 
@@ -246,7 +246,7 @@ A session says once, in `start`, what it can (`_can`) and takes (`_limits`), sin
 News from the server: `changed` (fields with new values, only for open pages), `rows`, `gone`, `work` (steps of a save), `pages` (a plugin has come, gone, changed), `rights`, `asked` (a question waits in the game), `end`.
 
 - **The page description is reduced on the server,** before its hash is made: what somebody may not see is not in it.
-- **The hash** is made of the reduced description and the language. The key for the browser's store comes from SoulPanel's own secret, the browser's key and the person; it is sent after the code (specification 18.2).
+- **The hash** is made of the reduced description and the language. The key for the browser's store comes from SoulPanel's own secret and the person; it is sent after the code (specification 18.2).
 - A save goes out **once** with a number the browser makes up; after reconnecting it asks for that number. `not-found` means that it never arrived.
 
 ### 5.3 What follows from speed
@@ -434,12 +434,12 @@ Open saves stand in `open.jsonl` before anything else is written, and until thei
 - **Ceiling:** at the opening everything there is, is asked for once. From then on an answer can only become less, and once any right has changed, what was never asked for counts as not allowed on purpose. Roles count as they were at the opening **and** as they are now.
 - Guests: their role, joined with a table of the inviter. If the inviter is not in the game: nothing can be changed (specification 6.9).
 - Operators: level from `Player::state` in the world of the player [R], taken at the command and renewed with the event for a changed level.
-- **Somebody who is not in the game changes nothing.** What the server said last, joined with `OfflinePlayer::is_op` [R], only decides what the page shows. A save needs an answer of now, and nobody gives one: "not set" and "player unknown" are the same answer (SL2), so both are a no with this reason.
+- **Somebody who is not in the game changes nothing.** What the server said last, joined with `OfflinePlayer::is_op` [R], only decides what the page shows. A denial of now takes it away there, too, and a save of it is refused as a missing right. Every other save is refused because they are not in the game, whatever the permission plugin answers (specification 6.9).
 - Reasons ("who says no") are kept beside the answer, for `/soulpanel test` and the hint in the page.
 
 ### 7.4 Files
 
-`config.toml`, `roles.toml`, `guests.toml`, `proposals/`, `log/`, `undo.jsonl`, `sessions.json`, `open.jsonl`, `secret.key` (makes the keys for the browser's store). All in SoulPanel's own folder. **There is no function in the code that takes a path from a plugin or a browser**, and a lint forbids `std::fs` outside one module.
+`config.toml`, `roles.toml`, `guests.toml`, `proposals/`, `log/`, `undo.jsonl`, `sessions.json`, `open.jsonl`, `secret.key` (makes the keys for the browser's store). All in SoulPanel's own folder. **What SoulPanel says itself** is a key of the language files with its arguments (`Refusal`, `Message`) until it is sent; only `Desk::words` knows the language of the page. A line of the log holds the English text and, under `keys`, the same as keys, so it is read in any language. **There is no function in the code that takes a path from a plugin or a browser**, and a lint forbids `std::fs` outside one module.
 
 **Files on their way (PA16) are not among them.** `soulpanel-core/src/files.rs` holds for each session one that comes in and one that goes out: number, place, size, how far it is, and the mark of its preview. A piece is checked (rights, place in the file, size, amount of the day), handed to the plugin and forgotten, and the next one is taken only then, so there are never more than 64 kB of a file here. The plugin knows a file by a number SoulPanel makes up, since that of a browser could be the one of somebody else. With the end of a session its files are given up; whatever the plugin does not hear it forgets by itself after an hour. `sheet.rs` makes one text of all settings from what the pages say, and compares such a text with what is there.
 
@@ -480,7 +480,7 @@ pub trait Objects: Send + Sync + 'static {
 - **The operator** has a file, read at the start and after a signal: block an address, end a room, switch a main version off. No port, no password. (That for browsers, `guard.rs`, gives nobody power over the service.)
 - **Trust:** the visitor's address comes from a header only if a listed proxy sends it; pages of other origins may not connect.
 
-Image `ghcr.io/hthoene/soulpanel`, tagged with the version, which is never replaced, and the main version, which `docker compose up -d --pull always` follows. `scripts/image.sh` builds and pushes it; the workflow *Docker* tries both Compose files with it before; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
+Image `ghcr.io/hthoene/soulpanel`, tagged with the version, which is never replaced, and the main version, which `docker compose up -d --pull always` follows. `scripts/image.sh` builds and pushes it; the workflow *Docker* tries both Compose files with it before, and for the tag of a release publishes exactly what it has tried; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
 
 ### 9.2 Website
 
@@ -489,7 +489,7 @@ TypeScript with React and `@slop2gether/react`, built with esbuild; no router or
 **Built (PA6):** all of this with settings, objects, tables, an order by hand, a map, summary, conflicts, refusals and the search. The game server is made up (`src/demo/`), but speaks the real protocol, in the browser for trying out and in Node for tests.
 
 - **Unsaved changes** are kept sealed in IndexedDB after each change and come back after reloading, or with the next link of the same person in the same browser. **Secrets are not kept,** not even sealed: the browser asks before the page is closed instead.
-- **The door comes first** (`src/main.ts`): the connection begins before React is there, and what lies behind the code (`src/inside.tsx` and its styles) is fetched while the person types it. Of a long page the first rows are drawn at once and the others in the pictures after it (`src/parts/draw-later.ts`), so that nothing has a guessed height once somebody can press it; `tests/speed/steady.ts` checks that pages hold still.
+- **The door comes first** (`src/main.ts`): the connection begins before React is there, and what lies behind the code (`src/inside.tsx` and its styles) is fetched while the person types it. Of a long page the first rows are drawn at once and the others in the pictures after it (`src/parts/draw-later.ts`), so that nothing has a guessed height once somebody can press it; The columns of a table keep the widths its first rows gave them (`src/parts/still-columns.ts`). A font that is not there when the first page is drawn is left out until the page is opened again (`src/font.ts`). `tests/speed/steady.ts` checks that pages hold still, also with a late font.
 - **`check` is not used yet:** the owner checks when saving, and rules that can be told (range, length, words) are checked while typing.
 
 **Missing in the theme, built by us and offered to it:** row with origin of a value (`inherit`), preview for texts of the game, choice of block or item with properties, item grid, map of areas, dragging in trees, number with special value, position. Position and duration are put together from parts that exist.
@@ -618,10 +618,8 @@ None stops the work.
 | | Missing | Needed for | Weight |
 |---|---|---|---|
 | **SL1** | settings and schedule of the server as data | a page for the server. Best as `soulshale:panel` in the same form | middle |
-| **SL2** | whether a permission provider answers for a player who is offline, or cannot tell. Today both are "not set" (`UNDEFINED`) [R] | rights of somebody who has just left the game; Soul2Web has the same problem | medium: until then nobody can change anything after leaving the game. The last answers only decide what is shown |
+| **SL2** | whether a permission provider answers for a player who is offline, or cannot tell. **There since the version after Beta 40** (`permission_flag::KNOWN`, `UNKNOWN`) | not used: `UNDEFINED` can still mean that the provider does not make the difference, so nobody changes anything after leaving the game (specification 6.9) | none |
 | **SL3** | a call that is given up after a time of our choice; today 30 s | slow plugins (specification 18.4) | low; helpers wait instead |
-
-**SL2, proposal:** `permission_states` with a flag `known`, which adds the answer `UNKNOWN` if the provider does not know the player; providers that do not say anything count as today.
 
 ## 14. What is shared with SoulMCP
 

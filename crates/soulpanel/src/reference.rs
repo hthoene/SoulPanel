@@ -1,6 +1,6 @@
 //! `docs/reference.md`: written from the descriptions of everything, and compared with them.
 
-use soulkit::testing::{English, Reference};
+use soulkit::testing::{English, Reference, check_languages};
 use soulpanel_core::settings::Settings;
 
 use crate::commands::{ALL, COMMANDS};
@@ -65,4 +65,9 @@ fn the_reference_is_up_to_date() {
     page.section("Settings", SETTINGS);
     page.settings::<Settings>();
     page.check(format!("{root}/docs/reference.md"));
+}
+
+#[test]
+fn languages_fit() {
+    check_languages(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"));
 }

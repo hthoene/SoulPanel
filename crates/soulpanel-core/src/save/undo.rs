@@ -5,15 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
-use soulkit_api::panel::{At, Block, Change, Changed, Stamped};
+use soulkit::message::Message;
+use soulkit_api::panel::{Block, Change, Changed, Stamped};
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::{Reason, Refused, Version};
+use soulkit_api::{Reason, Version};
 
 use super::judge::{Manner, Seen, Words};
-use super::{CHECKING, Cause, Job, Part, joined, nothing_done};
+use super::{CHECKING, Cause, Job, Part, joined};
 use crate::data::{Answer, exact, from_json, list, text};
 use crate::desk::Desk;
 use crate::pages::UNDO;
+use crate::refusal::{Refusal, Spot};
 use crate::rights::For;
 
 /// Changes that can be taken back in one step.
@@ -122,7 +124,7 @@ fn inverse(part: &Part, change: &Change, seen: &Seen, made: Option<&Changed>) ->
 }
 
 /// A change made of what was kept, and what of it is another one by now.
-fn back(line: &Value, plugin: &str, seen: &Seen) -> (Change, Vec<At>) {
+fn back(line: &Value, plugin: &str, seen: &Seen) -> (Change, Vec<Spot>) {
     let page = line["page"].as_str().unwrap_or_default();
     let mut change = Change::on(page, line["object"].as_str());
     let place = crate::data::Place {
@@ -133,7 +135,7 @@ fn back(line: &Value, plugin: &str, seen: &Seen) -> (Change, Vec<At>) {
     let values = seen.places.get(&place);
     let values = values.and_then(|values| values.as_ref().ok());
     let mut other = Vec::new();
-    let text = "Somebody has changed this since.";
+    let text = || Message::new("undo.changed");
     if let Some(removed) = line["removed"].as_object() {
         let removed = removed.iter();
         change = change.make(
@@ -145,7 +147,9 @@ fn back(line: &Value, plugin: &str, seen: &Seen) -> (Change, Vec<At>) {
         let version = values.and_then(|values| values.version.clone());
         let version = version.unwrap_or_else(Version::none);
         if version.as_str() != made {
-            other.push(At::new(0).text(text).now(None, version.clone()));
+            let mut spot = Spot::new(0, None, text());
+            spot.at = spot.at.now(None, version.clone());
+            other.push(spot);
         }
         change = change.remove(version);
     } else {
@@ -154,8 +158,9 @@ fn back(line: &Value, plugin: &str, seen: &Seen) -> (Change, Vec<At>) {
             let is = now.filter(|now| now.from.is_none()).and_then(held);
             let version = now.map_or_else(Version::none, |now| now.version.clone());
             if is.and_then(exact).as_ref() != back.get("is") {
-                let at = At::new(0).path(path).text(text);
-                other.push(at.now(is.cloned(), version.clone()));
+                let mut spot = Spot::new(0, Some(path), text());
+                spot.at = spot.at.now(is.cloned(), version.clone());
+                other.push(spot);
             }
             change = match back.get("was") {
                 Some(was) => change.set(path, from_json(was), version),
@@ -212,7 +217,9 @@ impl Desk {
         let changes = changes.collect::<Option<Vec<_>>>()?;
         let mut line = crate::record::line("", &self.owner);
         line["plugin"] = part.plugin.clone().into();
-        line["about"] = lines.iter().map(|line| line.text(true)).collect();
+        let about = lines.iter();
+        let about = about.map(|line| self.shared.server.words(line.text(true), None));
+        line["about"] = about.collect();
         line["changes"] = changes.into();
         let kept = self.shared.disk.undos.keep(line, crate::now(), days);
         kept.unwrap_or_else(|error| {
@@ -226,8 +233,8 @@ impl Desk {
     /// Takes changes back.
     pub(super) fn undo(&self, id: &str, question: &Data) -> Answer {
         if !self.holds(UNDO, For::Changing)? {
-            let text = format!("You may not take changes back: {UNDO} is missing.");
-            return Err(Refused::new(Reason::NotAllowed, text));
+            let text = Message::new("undo.not-allowed").arg(UNDO);
+            return Err(Refusal::new(Reason::NotAllowed, text));
         }
         let number = |one: &Data| match one {
             Data::Int(number) => u64::try_from(*number).ok(),
@@ -238,8 +245,8 @@ impl Desk {
             .filter_map(number)
             .collect();
         if numbers.is_empty() || numbers.len() > MOST {
-            let text = format!("1 to {MOST} changes can be taken back at once.");
-            return Err(Refused::new(Reason::Limit, text));
+            let text = Message::new("undo.many").arg(MOST);
+            return Err(Refusal::new(Reason::Limit, text));
         }
         let numbers: Vec<_> = numbers.into_iter().collect();
         let mut all = Vec::<(u64, String, Vec<Value>)>::new();
@@ -248,17 +255,16 @@ impl Desk {
             let kept = self.shared.disk.undos.get(*number).map_err(|error| {
                 let line = format!("undo.jsonl cannot be read: {error}");
                 self.shared.server.warn(&line);
-                Refused::new("failed".into(), "The console says more.")
+                Refusal::new("failed".into(), Message::new("page.console"))
             })?;
             let gone = || {
-                let text =
-                    format!("Nothing is kept under {number} by which it could be taken back.");
-                Refused::new(Reason::NotFound, text)
+                let text = Message::new("undo.nothing").arg(*number);
+                Refusal::new(Reason::NotFound, text)
             };
             let (line, is_done) = kept.ok_or_else(gone)?;
             if is_done {
-                let text = format!("{number} was taken back already.");
-                return Err(Refused::new(Reason::NotFound, text));
+                let text = Message::new("undo.already").arg(*number);
+                return Err(Refusal::new(Reason::NotFound, text));
             }
             let plugin = line["plugin"].as_str().unwrap_or_default().to_owned();
             let changes = line["changes"].as_array().cloned().unwrap_or_default();
@@ -269,9 +275,8 @@ impl Desk {
                         && (path.is_none() || other_path.is_none() || *other_path == path)
                 };
                 if known.iter().any(is_same) {
-                    let text =
-                        "Two of these are about the same value. Take back the newer one first.";
-                    return Err(Refused::new(Reason::Invalid, text));
+                    let text = Message::new("undo.twice");
+                    return Err(Refusal::new(Reason::Invalid, text));
                 }
                 known.insert((place, path));
             }
@@ -307,7 +312,7 @@ impl Desk {
             let places = places.flat_map(|(at, (number, _))| {
                 let places = others.get(*number).cloned().unwrap_or_default().into_iter();
                 places.map(move |mut place| {
-                    place.change = u32::try_from(at).unwrap_or(u32::MAX);
+                    place.at.change = u32::try_from(at).unwrap_or(u32::MAX);
                     place
                 })
             });
@@ -317,12 +322,12 @@ impl Desk {
             }
             // Whoever may not change it does not hear what it is.
             let judged = self.judge(part, seen_of(&part.plugin), Manner::Saves);
-            let text = "Somebody has changed this since, so it is not taken back.";
-            let other = Refused::new(Reason::Conflict, text).at_places(places);
+            let text = Message::new("undo.conflict");
+            let other = Refusal::new(Reason::Conflict, text).at_places(places);
             refusals.insert(index, judged.err().unwrap_or(other));
         }
         if !refusals.is_empty() {
-            return Ok(nothing_done(&parts, &refusals));
+            return Ok(self.nothing_done(&parts, &refusals));
         }
         let job = Job {
             id,

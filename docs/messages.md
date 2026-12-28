@@ -10,7 +10,7 @@ Bodies are CBOR maps with texts as names. In the tables `?` marks what may be mi
 
 ## 1. Questions
 
-The body of a question names it in `ask`. The answer is a map, too. `{refused: <word>, text?}` instead of an answer says that it is not possible; the text is shown as it is. Words the site has sentences for: `not-found`, `no-answer`, `off`, `busy`, `stopping`, `limit`.
+The body of a question names it in `ask`. The answer is a map, too. `{refused: <word>, text?}` instead of an answer says that it is not possible; the text is shown as it is, and what SoulPanel says itself is in the language of the page. Words the site has sentences for: `not-found`, `no-answer`, `off`, `busy`, `stopping`, `limit`.
 
 A **place** is `plugin`, `page` and, for one object of a page, `object?`. It stands directly in the message.
 
@@ -37,7 +37,7 @@ Times (`at`) are seconds since 1970.
 |---|---|
 | `server`, `person`, `role` | names, to be shown. `role` is by what the person is here: `Operator`, `Console`, or the names of their roles |
 | `may?` | what the person may do beside pages: `sessions`, `guests`, `proposals`, `log`, `undo`. Whether the plugin can do it, too, its abilities say |
-| `keep` | 32 bytes: the key for what this browser keeps (specification 18.2). The same for the same person and browser |
+| `keep` | 32 bytes: the key for what this browser keeps (specification 18.2). The same for the same person, also in later sessions, so that unsaved changes come back with the next link |
 | `plugins` | `[{id, title, version, help?, state?, pages: [{id, title, count?}]}]`, reduced to what the person may see. `state` says in words why a plugin cannot be used. `settings?`: what they may do with all settings of the plugin as a text, `export` and `import` (`settings-1`) |
 | `waiting` | `[{place, path, text}]`: values that are saved and count after a restart |
 | `files?` | `{most, piece}`: bytes of one file and of a piece at most. Missing: files are switched off here, or the plugin is older than `file-1` |

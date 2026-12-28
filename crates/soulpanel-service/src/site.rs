@@ -22,6 +22,9 @@ const PRIVACY: &str = "privacy.html";
 const PASSWORD: &str = "password.html";
 /// The place in it for whoever runs the service.
 const OPERATOR: &str = "%operator%";
+/// What the pages about privacy say only if there is a password, and what they say without one:
+/// `%if-password%…%else%…%end%`.
+const IF_PASSWORD: [&str; 3] = ["%if-password%", "%else%", "%end%"];
 /// What is said there as long as nobody has filled it in.
 const UNKNOWN: &str = "Whoever runs this service has not written down yet who they are.";
 /// Files below this size are not worth packing.
@@ -64,6 +67,24 @@ fn kind(name: &str) -> &'static str {
         "txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
+}
+
+/// The page with one of the two texts wherever it has a choice.
+fn chosen(page: &str, has_password: bool) -> String {
+    let [begin, other, end] = IF_PASSWORD;
+    let mut parts = page.split(begin);
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let whole = part.split_once(end).and_then(|(choice, after)| {
+            let (with, without) = choice.split_once(other)?;
+            Some((if has_password { with } else { without }, after))
+        });
+        // Half a mark is a mistake of whoever has changed the page: nothing gets lost.
+        let (kept, after) = whole.unwrap_or((part, ""));
+        text += kept;
+        text += after;
+    }
+    text
 }
 
 impl Site {
@@ -129,8 +150,8 @@ impl Site {
         Ok(())
     }
 
-    /// Writes into the pages about privacy who runs the service.
-    pub fn introduce(&mut self, operator: &str) -> io::Result<()> {
+    /// Writes into the pages about privacy who runs the service, and whether it has a password.
+    pub fn introduce(&mut self, operator: &str, has_password: bool) -> io::Result<()> {
         let operator = operator
             .trim()
             .replace('&', "&amp;")
@@ -151,7 +172,9 @@ impl Site {
             } else {
                 &operator
             };
-            let page = String::from_utf8_lossy(&plain).replace(OPERATOR, who);
+            // The operator comes last, so that nothing in it counts as one of our marks.
+            let page = chosen(&String::from_utf8_lossy(&plain), has_password);
+            let page = page.replace(OPERATOR, who);
             self.add(&name, page.into())?;
         }
         Ok(())

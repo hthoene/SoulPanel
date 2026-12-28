@@ -7,17 +7,18 @@ use std::time::Instant;
 
 use serde_json::{Map, Value, json};
 use soulkit::command::Sender;
+use soulkit::message::Message;
 use soulkit_api::panel::{
     Asked, Asks, Block, End, Order, Outcome, Person, Progress, Read, Stamped, State, Values,
 };
 use soulkit_api::sdk::calls::Data;
-use soulkit_api::sdk::{self, Uuid, data};
+use soulkit_api::sdk::{self, Uuid};
 use soulkit_api::{Unknown, Value as _};
 
+use super::Part;
 use super::judge::Seen;
-use super::{Part, result};
 use crate::Shared;
-use crate::data::{fields, json as as_json, text};
+use crate::data::{json as as_json, text};
 use crate::desk::{Guest, Owner, READING};
 use crate::disk::{Care, Open};
 use crate::server::Ask;
@@ -36,8 +37,11 @@ pub struct Settled {
     turn: Mutex<()>,
 }
 
-/// By the number for the plugin: the word for the result and the whole of it.
-type Results = BTreeMap<String, (&'static str, Data)>;
+/// By the number for the plugin.
+type Results = BTreeMap<String, Settling>;
+
+/// The plugin, the word for the result, and what is said of it to whoever asks.
+pub(super) type Settling = (String, &'static str, Message);
 
 /// Whose save it is, and its number.
 type Whose = (Option<u128>, String);
@@ -111,7 +115,7 @@ pub fn wanted(part: &Part, seen: &Seen) -> Value {
 }
 
 /// The same in one line, by the names of the values, with what they are or without.
-pub fn in_words(wanted: &Value, has_values: bool) -> String {
+pub fn in_words(wanted: &Value, has_values: bool) -> Message {
     let one = |change: &Value| {
         let mut place = change["page"].as_str().unwrap_or_default().to_owned();
         if let Some(object) = change["object"].as_str() {
@@ -119,34 +123,43 @@ pub fn in_words(wanted: &Value, has_values: bool) -> String {
         }
         let parts = change.as_object().into_iter().flatten();
         let parts = parts.filter(|(kind, _)| !["page", "object", "title"].contains(&kind.as_str()));
-        let parts = parts.map(|(kind, what)| match (kind.as_str(), what) {
-            ("set" | "make", Value::Object(values)) => {
-                let values = values.iter().map(|(path, value)| {
-                    if has_values {
-                        format!("{path} = {value}")
-                    } else {
-                        path.clone()
-                    }
-                });
-                let values = values.collect::<Vec<_>>().join(", ");
-                if kind == "make" {
-                    format!("new, {values}")
-                } else {
-                    values
+        let parts = parts.map(|(kind, what)| {
+            let all = match what {
+                Value::Object(values) => {
+                    let one = |(path, value): (&String, &Value)| match kind.as_str() {
+                        _ if !has_values => path.clone(),
+                        "set" | "make" => format!("{path} = {value}"),
+                        _ => format!("{path}: {value}"),
+                    };
+                    values.iter().map(one).collect::<Vec<_>>().join(", ")
                 }
+                Value::Array(paths) => {
+                    let paths = paths.iter().filter_map(Value::as_str);
+                    paths.collect::<Vec<_>>().join(", ")
+                }
+                Value::String(button) => button.clone(),
+                _ => what.to_string(),
+            };
+            match kind.as_str() {
+                "make" => Message::new("saves.make").arg(all),
+                "remove" => Message::new("saves.removed"),
+                "unset" => Message::new("saves.unset").arg(all),
+                "add" => Message::new("saves.add").arg(all),
+                "take" => Message::new("saves.take").arg(all),
+                "secrets" => Message::new("saves.secrets").arg(all),
+                _ => Message::text(all),
             }
-            ("remove", _) => "removed".to_owned(),
-            ("do", Value::String(button)) => button.clone(),
-            (_, Value::Object(lists)) if !has_values => {
-                let paths: Vec<_> = lists.keys().map(String::as_str).collect();
-                format!("{kind} {}", paths.join(", "))
-            }
-            _ => format!("{kind} {what}"),
         });
-        format!("{place}: {}", parts.collect::<Vec<_>>().join(", "))
+        Message::join([format!("{place}: ").into(), Message::listed(parts)])
     };
-    let all = wanted.as_array().into_iter().flatten();
-    all.map(one).collect::<Vec<_>>().join("; ")
+    let mut all = Vec::new();
+    for change in wanted.as_array().into_iter().flatten() {
+        if !all.is_empty() {
+            all.push("; ".into());
+        }
+        all.push(one(change));
+    }
+    Message::join(all)
 }
 
 /// Whether one value is as it was wanted, and whether it is on the disk.
@@ -337,39 +350,23 @@ impl Shared {
     /// at again.
     fn close(&self, open: &Open, found: Found) {
         let is_left = open.care == Care::Left;
+        let is_button = open.wanted[0]["do"].is_string();
         let (word, says) = match found {
             // The log says so already.
             Found::NotSaved | Found::Works if is_left => return,
-            Found::All if open.wanted[0]["do"].is_string() => ("saved", "It is done."),
-            Found::Nothing if open.wanted[0]["do"].is_string() => ("refused", "It was not done."),
-            Found::Unclear if open.wanted[0]["do"].is_string() => (
-                "unknown",
-                "It has failed or was stopped, or nobody knows. A part may have been done: look at it.",
-            ),
-            Found::All if is_left => ("saved", "It is on the disk by now."),
-            Found::Nothing if is_left => (
-                "refused",
-                "It never came to the disk, and what is there counts again.",
-            ),
-            Found::Unclear if is_left => (
-                "unknown",
-                "Nobody can say whether this was saved. Look at it.",
-            ),
-            Found::All => ("saved", "The server stopped meanwhile. It was saved."),
-            Found::NotSaved => (
-                "in-force",
-                "SoulPanel was stopped meanwhile. It counts, but is not on the disk yet.",
-            ),
-            Found::Nothing => (
-                "refused",
-                "The server stopped before this was on the disk. It was not changed.",
-            ),
-            Found::Works => ("unknown", "The plugin is still at work on it."),
-            Found::Unclear => (
-                "unknown",
-                "The server stopped meanwhile, and nobody can say whether this was saved. Look at it.",
-            ),
+            Found::All if is_button => ("saved", "settled.pressed"),
+            Found::Nothing if is_button => ("refused", "settled.not-pressed"),
+            Found::Unclear if is_button => ("unknown", "settled.pressed-unknown"),
+            Found::All if is_left => ("saved", "settled.late"),
+            Found::Nothing if is_left => ("refused", "settled.never"),
+            Found::Unclear if is_left => ("unknown", "settled.late-unknown"),
+            Found::All => ("saved", "settled.saved"),
+            Found::NotSaved => ("in-force", "settled.in-force"),
+            Found::Nothing => ("refused", "settled.not-saved"),
+            Found::Works => ("unknown", "settled.works"),
+            Found::Unclear => ("unknown", "settled.unknown"),
         };
+        let says = Message::new(says);
         let whose = (open.who, open.id.clone());
         let mut settled = self
             .settled
@@ -379,13 +376,13 @@ impl Shared {
         if settled.len() >= MOST_KEPT && !settled.contains_key(&whose) {
             settled.pop_first();
         }
-        let answer = (word, fields(result(&open.plugin, word, says)));
+        let answer = (open.plugin.clone(), word, says.clone());
         let before = settled
             .entry(whose)
             .or_default()
             .insert(open.order.clone(), answer);
         drop(settled);
-        if before.is_some_and(|(before, _)| before == word) {
+        if before.is_some_and(|(_, before, _)| before == word) {
             return;
         }
         let owner = Owner {
@@ -402,9 +399,10 @@ impl Shared {
         line["plugin"] = open.plugin.clone().into();
         line["places"] = open.places.clone();
         line["result"] = word.into();
-        line["text"] = format!("{}: {says}", open.plugin).into();
+        let says = Message::join([format!("{}: ", open.plugin).into(), says]);
+        self.say(&mut line, "text", &says);
         let has_values = self.settings.get().log.values;
-        line["detail"] = in_words(&open.wanted, has_values).into();
+        self.say(&mut line, "detail", &in_words(&open.wanted, has_values));
         let written = self.note(line);
         let closed = written.and_then(|()| {
             if matches!(found, Found::NotSaved | Found::Works) {
@@ -420,8 +418,9 @@ impl Shared {
         }
     }
 
-    /// The answer for a save from before the last start, if it was open then.
-    pub(super) fn settled(&self, who: Sender, id: &str) -> Option<Data> {
+    /// What became of a save from before the last start, if it was open then, for each plugin. It is put
+    /// into words when somebody asks.
+    pub(super) fn settled(&self, who: Sender, id: &str) -> Option<Vec<Settling>> {
         let who = if let Sender::Player(player) = who {
             Some(player)
         } else {
@@ -439,7 +438,7 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner);
         let known = settled.get(&key).cloned().unwrap_or_default();
         drop(settled);
-        let mut results: Vec<_> = known.values().map(|(_, answer)| answer.clone()).collect();
+        let mut results: Vec<_> = known.values().cloned().collect();
         // Those whose plugin is not there yet.
         for open in self
             .disk
@@ -449,9 +448,9 @@ impl Shared {
             .iter()
             .filter(|open| is_it(open) && !known.contains_key(&open.order))
         {
-            let says = "The server stopped meanwhile, and this plugin does not run now.";
-            results.push(fields(result(&open.plugin, "unknown", says)));
+            let says = Message::new("settled.not-there");
+            results.push((open.plugin.clone(), "unknown", says));
         }
-        (!results.is_empty()).then(|| data!({ "plugins": results }))
+        (!results.is_empty()).then_some(results)
     }
 }
