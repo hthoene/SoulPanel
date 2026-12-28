@@ -426,7 +426,8 @@ class Trial:
         self.hears("the end in the game", mia.types("soulpanel end", "ended"), "ended")
         self.check("the page is over", browser.shows("type this in the game"), browser.text())
         self.enter(again=True)
-        self.check("the next link brings back what was typed", browser.value("shop", "settings", "price") == "91")
+        # Beside the page, which is there first.
+        self.check("the next link brings back what was typed", browser.becomes("shop", "settings", "price", value="91"))
         self.check("and it can be saved", browser.saves("shop"))
         server.say("deop Mia")
         self.check("without the rights it is over at once", browser.shows("type this in the game"), browser.text())
