@@ -4,7 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## 0.1.0
 
-The first version: the plugins of a server are set up in the browser, for a Soulshale newer than 0.1.0-beta.40. [Installation and first steps](README.md), [guide for operators](docs/guide.md), [reference](docs/reference.md), [a website of your own](docs/hosting.md), [pages for your plugin](docs/for-developers.md).
+The first version: the plugins of a server are set up in the browser, for Soulshale 0.1.0-beta.41 or newer. [Installation and first steps](README.md), [guide for operators](docs/guide.md), [reference](docs/reference.md), [a website of your own](docs/hosting.md), [pages for your plugin](docs/for-developers.md).
 
 - **Very untested.** It changes the settings and contents of your plugins: try it on a copy of your server first.
 - **Nothing to set up:** the website is [editor.soulshale.org](https://editor.soulshale.org), run by the people of Soulshale. The game server connects to it only while somebody uses the panel. `site.address` names another one.

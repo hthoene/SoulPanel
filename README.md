@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulPanel/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulPanel?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-newer%20than%200.1.0--beta.40-e2ac3f" alt="Needs a Soulshale newer than 0.1.0-beta.40"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.41%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.41 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -66,7 +66,7 @@ You want to raise the price of wheat in your shop. Instead of looking for the fi
 
 ## Install
 
-1. Make a backup, and check that the server is a [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.40. An older one says that it lacks a plugin interface and goes on without SoulPanel.
+1. Make a backup, and check that the server is [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.41 or newer. An older one says that it lacks a plugin interface and goes on without SoulPanel.
 2. Download `soulpanel.soul` from the [releases](https://github.com/hthoene/SoulPanel/releases), copy it into `plugins/` and restart the server.
 
 It is built for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64); so far it has only been tried on Linux with x86_64. Nothing has to be set up, and no port has to be opened.
