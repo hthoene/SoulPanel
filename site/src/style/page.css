@@ -41,6 +41,13 @@
 .sp-contents {
   --s2g-table-of-contents-width: 11rem;
   --s2g-table-of-contents-gap: var(--s2g-space-8);
+
+  /* Beside the links, Firefox keeps the content of a block as wide as without them if the page is
+     scrolled as soon as it opens. That of a grid it measures again. */
+  & > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sp-columns {

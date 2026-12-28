@@ -6,7 +6,15 @@ import { SearchField } from '@slop2gether/react/search-field';
 import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { SkipLink } from '@slop2gether/react/skip-link';
 import { Toast } from '@slop2gether/react/toast';
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Shape } from '../blocks/shape.tsx';
 import { dress, fetched } from '../fetched.ts';
 import { Logo, SearchIcon } from '../parts/icons.tsx';
@@ -86,7 +94,8 @@ export function Frame() {
   }, [canFind]);
 
   const key = place ? keyOf(place) : (own ?? '');
-  useEffect(() => {
+  // Before the page goes to the field its address names.
+  useLayoutEffect(() => {
     const main = document.getElementById('main');
     main?.scrollTo({ top: 0, behavior: 'instant' });
     // A screen reader hears the new page; whoever is in it already stays where they are.

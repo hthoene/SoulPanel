@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readForms, writeDrafts } from '../src/drafts.ts';
+import { readHits, readStart } from '../src/read/answers.ts';
 import { maps } from '../src/read/parts.ts';
 import { takeOver } from '../src/settings-file.ts';
 import { ENGLISH, speak } from '../src/text.ts';
@@ -14,6 +15,15 @@ const spawn = { plugin: 'soulguard', page: 'regions', object: 'world/spawn' };
 const items = { plugin: 'shop', page: 'items' };
 
 const CHANGED = 'Somebody else has changed the same value.';
+
+test('what_is_found_and_what_waits_for_a_restart_say_where_they_are', () => {
+  // As in docs/messages.md, word for word.
+  const place = { plugin: 'shop', page: 'settings' };
+  const [hit] = readHits({ hits: [{ place, title: 'Price', group: 'Shop', path: 'price' }] });
+  assert.deepEqual(hit?.place, place);
+  const [waits] = readStart({ waiting: [{ place, path: 'port', text: 'Port' }] }).waiting;
+  assert.deepEqual(waits?.place, place);
+});
 
 test('a_change_is_saved_and_shown_as_the_server_has_it', async () => {
   const { panel, type, state } = await talking();

@@ -621,7 +621,7 @@ export class MadeUpServer {
         const place = { plugin, page: 'settings' };
         const kept = this.#data.values[keyOf(place)]?.[path];
         if (kept?.live === undefined) return [];
-        return [{ ...place, path, text: `${title}: ${words(kept.live)} → ${words(kept.value)}` }];
+        return [{ place, path, text: `${title}: ${words(kept.live)} → ${words(kept.value)}` }];
       }),
     );
   }
@@ -893,13 +893,23 @@ export class MadeUpServer {
     for (const plugin of pages) {
       for (const page of maps(plugin, 'pages')) {
         const [id, title, group] = [text(plugin, 'id'), text(page, 'title'), text(plugin, 'title')];
-        look(given({ plugin: id, page: text(page, 'id'), title, group }), title, group);
+        look(
+          { place: given({ plugin: id, page: text(page, 'id') }), ...given({ title, group }) },
+          title,
+          group,
+        );
       }
     }
     for (const { plugin, id: page, page: description } of [...settings, ...others]) {
       const group = TITLES[plugin] ?? crowd.find(({ id }) => id === plugin)?.title ?? plugin;
       for (const { path, title, help } of fieldsOf(description)) {
-        look(given({ plugin, page, path, title, help, group }), title, help, path, group);
+        look(
+          { place: { plugin, page }, ...given({ path, title, help, group }) },
+          title,
+          help,
+          path,
+          group,
+        );
       }
     }
     return { hits };
