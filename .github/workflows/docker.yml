@@ -1,120 +1,32 @@
-# Builds the image of the service for all architectures and tries the Compose files of deploy/ with it
-# under Docker. Started by hand, before each release, and once more for the tag of the release with
-# `publish`, which hands exactly the file that was tried to the public registry:
-#   gh workflow run docker.yml --ref v0.1.0 -f publish=true
+# Tries the public image as somebody new does: an empty folder, the released compose.yaml, no login.
 name: Docker
 
-on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: The version the image gets, such as 0.1.0-trial.1. Empty for that of the repository
-        default: ""
-      publish:
-        description: Publish it as ghcr.io/hthoene/soulpanel once every trial is green. Only for the tag of a release
-        type: boolean
-        default: false
+on: workflow_dispatch
 
-permissions:
-  contents: read
-
-concurrency:
-  group: docker-${{ github.ref }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
-  image:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      VERSION: ${{ inputs.version }}
-      RUSTC_WRAPPER: ""
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cache/soulshale-plugin-tools/release
-            target
-          key: docker-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/image.sh') }}
-      - name: Image
-        run: scripts/image.sh archive
-      - name: Game server for the trial
-        run: |
-          cargo build --locked -p soulpanel-service --example game
-          cp target/debug/examples/game target/image/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: image
-          path: |
-            target/image/soulpanel.tar
-            target/image/site.sha256
-            target/image/game
-          if-no-files-found: error
-
-  trial:
-    needs: image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  public:
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        part: [alone, behind, arm]
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@v8
-        with:
-          name: image
-          path: target/image
-      # It drives the Chrome of this machine.
-      - run: npm install --prefix "$RUNNER_TEMP/playwright" --no-save playwright-core@1.56.0
-      - run: chmod +x target/image/game && python3 scripts/trial_docker.py ${{ matrix.part }}
-        env:
-          PLAYWRIGHT: ${{ runner.temp }}/playwright/node_modules/playwright-core
-
-  publish:
-    if: inputs.publish && github.repository == 'hthoene/SoulPanel'
-    needs: trial
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v7
-      - name: Whether this is a release everybody can see
-        env:
-          PRIVATE: ${{ github.event.repository.private }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          number=$(PYTHONPATH=scripts python3 -c 'from project import VERSION; print(VERSION)')
-          [ "$PRIVATE" = false ] || { echo "::error::The repository is private"; exit 1; }
-          [ "$GITHUB_REF" = "refs/tags/v$number" ] || { echo "::error::$GITHUB_REF is not the tag v$number"; exit 1; }
-          [ -z "$VERSION" ] || { echo "::error::A release has the version of the repository"; exit 1; }
-      - uses: actions/download-artifact@v8
-        with:
-          name: image
-          path: target/image
-      - name: Push
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail
-          printf %s "$TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-          scripts/image.sh push | tee -a "$GITHUB_STEP_SUMMARY"
-          scripts/image.sh follow
-          skopeo logout ghcr.io
-      - name: Whether everybody can have it
-        run: |
-          skopeo inspect --no-creds --raw docker://ghcr.io/hthoene/soulpanel:0 >/dev/null ||
-            { echo "::error::It is there, but private. Make it public below 'Danger Zone': https://github.com/users/hthoene/packages/container/soulpanel/settings"; exit 1; }
+      - run: |
+          docker logout ghcr.io; test ! -s ~/.docker/config.json || jq '.auths|keys?' ~/.docker/config.json
+          mkdir empty && cd empty
+          curl -fsSLO https://raw.githubusercontent.com/hthoene/SoulPanel/v0.1.0/deploy/compose.yaml
+          printf '%s\n' 'DOMAIN=localhost' 'SOULPANEL_OPERATOR="Trial, trial@example.org"' > .env
+          docker compose up -d
+          for i in $(seq 40); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' soulpanel-soulpanel-1)" = healthy ] &&
+              curl -fsk https://localhost/1/ -o page.html && break
+            sleep 1
+          done
+          docker compose ps -a; docker compose logs soulpanel; docker compose images
+          docker image inspect ghcr.io/hthoene/soulpanel:0 --format '{{.Architecture}} {{.RepoDigests}} {{json .Config.Labels}}'
+          grep -i '<title>' page.html
+          curl -fsk https://localhost/1/privacy.html | grep -c 'trial@example.org'
+          docker compose down -v
