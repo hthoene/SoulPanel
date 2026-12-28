@@ -14,6 +14,11 @@ body > .sp-hidden {
   inset-block-start: 0;
 }
 
+/* Holds the hidden labels of its fields: outside of it they would make the window scroll too. */
+.s2g-app-shell-main {
+  position: relative;
+}
+
 .sp-dot {
   flex: none;
   inline-size: 0.5rem;

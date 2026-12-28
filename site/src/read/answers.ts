@@ -46,6 +46,9 @@ export function readPlace(from: Fields): Place {
   };
 }
 
+/** The place of one of several, where it stands as `place`. */
+const placeOf = (one: Fields): Place => readPlace(map(one, 'place') ?? {});
+
 export function readStart(from: Fields): Start {
   const files = map(from, 'files');
   return {
@@ -66,7 +69,7 @@ export function readStart(from: Fields): Start {
       settings: new Set(texts(plugin, 'settings')),
     })),
     waiting: maps(from, 'waiting').map((one) => ({
-      place: readPlace(one),
+      place: placeOf(one),
       path: text(one, 'path') ?? '',
       text: text(one, 'text') ?? text(one, 'path') ?? '',
     })),
@@ -215,7 +218,7 @@ export const readNames = (from: Fields): readonly Option[] =>
 
 export const readHits = (from: Fields): readonly Hit[] =>
   maps(from, 'hits').map((one) => ({
-    place: readPlace(one),
+    place: placeOf(one),
     title: text(one, 'title') ?? '',
     group: text(one, 'group') ?? '',
     ...given({ path: text(one, 'path'), help: text(one, 'help') }),
