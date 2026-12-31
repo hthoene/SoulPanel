@@ -145,6 +145,7 @@ scripts/trial.py              # a session with a real server, a player and a bro
 scripts/trial_people.py       # several people with different roles at the same time, and through the website
 scripts/trial_order.py        # objects moved by hand and sorted, areas of regions, compared with the disk
 scripts/trial_shops.py        # plugins with pages as WASM and in Java (JAVA_HOME: a JDK 25)
+scripts/trial_versions.py     # website, service, plugin and pages of which some are as old as a published version
 scripts/safety.py             # strangers with the link, forbidden requests, a full disk, a killed server, proxies
 ```
 
