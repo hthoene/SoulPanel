@@ -25,6 +25,14 @@ export type Stage = {
   readonly type: (value: Value, path?: string) => void;
 };
 
+/** A changed secret that waits for a restart. */
+const SECRETS: readonly (readonly [string, string, Fields])[] = [
+  ['waiting-new', 'The first one waits for a restart', { set: false, 'set-stored': true }],
+  ['waiting-other', 'Another one waits for a restart', { set: true, 'set-stored': true }],
+  ['waiting-gone', 'Is taken away with the restart', { set: true, 'set-stored': false }],
+  ['waiting-unclear', 'Its owner only says that a change waits', { set: false }],
+];
+
 /** Everything that can be so with a field, as far as the example says enough for it. */
 export function statesOf(example: Example): readonly State[] {
   const { block, value = null, typed, theirs, wrong, names, around = {} } = example;
@@ -92,6 +100,11 @@ export function statesOf(example: Example): readonly State[] {
         title: 'Waits for a restart',
         scene: scene({ ...now, stored: typed }, { counts: 'restart' }),
       },
+    ...(isSecret ? SECRETS : []).map(([id, title, stamped]) => ({
+      id,
+      title,
+      scene: scene({ ...stamped, counts: 'restart', version: '2' }, { counts: 'restart' }),
+    })),
     !isSecret && {
       id: 'above',
       title: 'Comes from above',
@@ -106,6 +119,11 @@ export function statesOf(example: Example): readonly State[] {
       scene: scene(now, { missing: 'soulpanel.edit.shop' }, []),
     },
     { id: 'locked', title: 'Only changed elsewhere', scene: scene(now, { mark: 'locked' }) },
+    {
+      id: 'locked-why',
+      title: 'Its owner says where',
+      scene: scene(now, { mark: 'locked', help: 'Set by the start script of the server.' }),
+    },
   ];
   return states.filter((state) => state !== false);
 }

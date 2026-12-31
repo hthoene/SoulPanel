@@ -8,10 +8,10 @@ use std::time::Instant;
 use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel::{
-    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, Each, End, Export, Given,
-    Import, Incoming, List, Mark, Order, Outcome, PageAsk, PageInfo, PageText, Press, Pressed,
-    Preview, Progress, Read, Row, Rows, Sequence, Shape, Stamped, Taken, Values, Where, Whole,
-    refused,
+    Apply, Asked, At, Block, Change, Changed, Check, Column, Counts, Description, Each, End,
+    Export, Given, Import, Incoming, List, Mark, Order, Outcome, PageAsk, PageInfo, PageText,
+    Press, Pressed, Preview, Progress, Read, Row, Rows, Sequence, Shape, Stamped, Taken, Values,
+    Where, Whole, refused,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error, ErrorCode, data};
@@ -211,7 +211,10 @@ impl Shop {
 
     fn stamped(path: &str, (value, count): &(Data, u64)) -> Stamped {
         if path == "password" {
-            Stamped::secret(true, version(*count))
+            let mut stamped = Stamped::secret(true, version(*count));
+            // Another one than at the start.
+            stamped.counts = (*count > 1).then_some(Counts::Restart);
+            stamped
         } else {
             Stamped::new(value.clone(), version(*count))
         }

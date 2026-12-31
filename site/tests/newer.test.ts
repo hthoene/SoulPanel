@@ -8,6 +8,7 @@ import { kindOf } from '../src/fields/register.ts';
 import { fieldsOf } from '../src/panel.ts';
 import { closedOn } from '../src/screens/closed.ts';
 import type { Block, Field, Item } from '../src/protocol.ts';
+import { readStamped } from '../src/read/answers.ts';
 import { readItem, readPage, TooMuch } from '../src/read/page.ts';
 import { withTexts } from '../src/values.ts';
 import { decode, encode } from '../src/wire/cbor.ts';
@@ -35,6 +36,20 @@ test('shapes_and_blocks_with_fields_say_enough_to_be_drawn', () => {
   const text = { kind: 'text' };
   assert.equal(field({ kind: 'vault', secret: true, shape: text }).kind, 'secret');
   assert.equal(field({ kind: 'long-text', secret: 'yes', shape: text }).kind, 'secret');
+});
+
+test('a_secret_says_what_waits_also_where_its_owner_only_says_when_it_counts', () => {
+  const read = (from: Fields) => {
+    const { value, until, isUnclear = false } = readStamped({ version: '1', ...from });
+    return [value, until, isUnclear];
+  };
+  const counts = 'restart';
+  assert.deepEqual(read({ set: true }), [true, undefined, false]);
+  assert.deepEqual(read({ set: false }), [null, undefined, false]);
+  assert.deepEqual(read({ set: false, 'set-stored': true, counts }), [true, null, false]);
+  assert.deepEqual(read({ set: true, 'set-stored': true, counts }), [true, true, false]);
+  assert.deepEqual(read({ set: true, 'set-stored': false, counts }), [null, true, false]);
+  assert.deepEqual(read({ set: false, counts }), [true, undefined, true]);
 });
 
 test('without_a_simpler_kind_it_is_shown_and_never_changed', () => {

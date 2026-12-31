@@ -279,6 +279,7 @@ export const shopSettings: Settings = {
         title: 'Key of the payment service',
         help: 'It is never shown. Type a new one to replace it.',
         mark: 'power',
+        counts: 'restart',
       },
     ]),
   ],

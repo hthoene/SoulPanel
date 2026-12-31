@@ -840,7 +840,11 @@ impl Desk {
             }
             let key = (place.clone(), path.clone());
             let mut state = self.state();
-            if value.contains_key("stored") {
+            // Of a secret nobody is told what is stored, only when a change counts.
+            let is_later = |counts: &Data| *counts != Data::from("now");
+            let waits = value.contains_key("stored")
+                || field.is_secret() && value.get("counts").is_some_and(is_later);
+            if waits {
                 let title = field.title().unwrap_or_else(|| path.clone());
                 state.waiting.insert(key, title);
             } else {

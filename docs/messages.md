@@ -39,7 +39,7 @@ Times (`at`) are seconds since 1970.
 | `may?` | what the person may do beside pages: `sessions`, `guests`, `proposals`, `log`, `undo`. Whether the plugin can do it, too, its abilities say |
 | `keep` | 32 bytes: the key for what this browser keeps (specification 18.2). The same for the same person, also in later sessions, so that unsaved changes come back with the next link |
 | `plugins` | `[{id, title, version, help?, state?, pages: [{id, title, count?}]}]`, reduced to what the person may see. `state` says in words why a plugin cannot be used. `settings?`: what they may do with all settings of the plugin as a text, `export` and `import` (`settings-1`) |
-| `waiting` | `[{place, path, text}]`: values that are saved and count after a restart |
+| `waiting` | `[{place, path, text}]`: values that are saved and count after a restart, secrets as well |
 | `files?` | `{most, piece}`: bytes of one file and of a piece at most. Missing: files are switched off here, or the plugin is older than `file-1` |
 
 ## 3. A page
@@ -187,8 +187,9 @@ A page has at most 400 parts in 8 levels.
 | `value` | what is in force |
 | `version` | understood only by its owner. **What is not there has the version `none`,** and may be missing in the answer |
 | `stored?` | what the file has, if that is something else: it waits for a restart |
-| `set?` | instead of `value` for a secret: whether there is one |
-| `counts?` | when `stored` counts, if that is not what the field says: a file edited by hand waits for a `reload` |
+| `set?` | instead of `value` for a secret: whether there is one in force |
+| `set-stored?` | of a secret: whether the file has one, as long as that is not the one in force. Without it, `counts` at a secret says only that a change waits |
+| `counts?` | when `stored`, or the secret in the file, counts, if that is not what the field says: a file edited by hand waits for a `reload` |
 | `names?` | `{id: name}` for ids in the value |
 | `by?` | `{name, how, at?}`: who changed it last |
 | `from?` | `above`: `value` is that of what stands above |
