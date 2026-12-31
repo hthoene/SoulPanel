@@ -621,7 +621,8 @@ export class MadeUpServer {
         const place = { plugin, page: 'settings' };
         const kept = this.#data.values[keyOf(place)]?.[path];
         if (kept?.live === undefined) return [];
-        return [{ place, path, text: `${title}: ${words(kept.live)} → ${words(kept.value)}` }];
+        const change = `${title}: ${words(kept.live)} → ${words(kept.value)}`;
+        return [{ place, path, text: path === 'payments.token' ? title : change }];
       }),
     );
   }
@@ -629,7 +630,11 @@ export class MadeUpServer {
   #stamped(path: string, { value, live, by }: Kept): Fields {
     const version = versionOf(value);
     const from = given({ by });
-    if (path === 'payments.token') return { set: value !== null, version, ...from };
+    if (path === 'payments.token') {
+      if (live === undefined) return { set: value !== null, version, ...from };
+      const later = { 'set-stored': value !== null, counts: 'restart' };
+      return { set: live !== null, ...later, version, ...from };
+    }
     const names = [...items(value), value].flatMap((one) =>
       typeof one === 'string' && NAMES.has(one) ? [[one, NAMES.get(one) ?? '']] : [],
     );
@@ -653,7 +658,9 @@ export class MadeUpServer {
     const own = Object.fromEntries(
       Object.entries(this.#data.values[keyOf(place)] ?? {})
         // What nobody has set needs no words.
-        .filter(([path, { value }]) => (paths ? paths.includes(path) : value !== null))
+        .filter(([path, { value, live }]) =>
+          paths ? paths.includes(path) : value !== null || live !== undefined,
+        )
         .map(([path, kept]) => [path, this.#stamped(path, kept)]),
     );
     return { ...own, ...follows };
@@ -1218,7 +1225,11 @@ export class MadeUpServer {
       for (const [path, { value }] of Object.entries(newValues(change))) {
         const before = values[path];
         const isLater = this.#field(place, path)?.counts === 'restart';
-        const live = isLater ? (before?.live ?? before?.value) : undefined;
+        const live = isLater
+          ? before?.live === undefined
+            ? before?.value
+            : before.live
+          : undefined;
         const waits = live !== undefined && !same(live, value);
         back.push({ place, path, was: before?.value ?? null, value });
         this.#write(place, path, { value, by, ...(waits && { live }) });

@@ -4,6 +4,7 @@ import { Textarea } from '@slop2gether/react/textarea';
 import { textOf } from '../values.ts';
 import { attributes, type ControlProps } from './kind.ts';
 import { t } from '../text.ts';
+import { controlOf } from './use-field.ts';
 
 export function typing(props: ControlProps) {
   const { field, value, set } = props;
@@ -29,19 +30,32 @@ export const LongTextControl = (props: ControlProps) => (
 /** Never shows what is set. */
 export function SecretControl(props: ControlProps) {
   const { field, now, value, set } = props;
-  const isSet = now?.isSet === true;
+  const isSet = (now?.value ?? null) !== null;
   return (
     <div className="sp-number">
       <Line
         {...attributes(props)}
         type="password"
         autoComplete="new-password"
-        placeholder={isSet && value !== null ? t('Is set. Type a new one') : t('Not set')}
+        placeholder={
+          !isSet || value === null
+            ? t('Not set')
+            : now?.isUnclear
+              ? t('Type a new one')
+              : t('Is set. Type a new one')
+        }
         value={typeof value === 'string' ? value : ''}
         onChange={(event) => set(event.currentTarget.value || (isSet ? true : null))}
       />
       {isSet && field.optional && value !== null && (
-        <Button aria-label={t('Remove {title}', { title: field.title })} onClick={() => set(null)}>
+        <Button
+          aria-label={t('Remove {title}', { title: field.title })}
+          onClick={() => {
+            set(null);
+            // The button is gone then.
+            controlOf(props.id)?.focus();
+          }}
+        >
           {t('Remove')}
         </Button>
       )}

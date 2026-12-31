@@ -72,7 +72,9 @@ fn inverse(part: &Part, change: &Change, seen: &Seen, made: Option<&Changed>) ->
                 Some(whole) => whole.get(path),
                 None => seen().filter(|now| now.from.is_none()).and_then(held),
             };
-            let is_set = seen().is_some_and(|now| now.set == Some(true) || now.long.is_some());
+            let is_secret =
+                |now: &Stamped| now.set == Some(true) || now.set.is_some() && now.counts.is_some();
+            let is_set = seen().is_some_and(|now| is_secret(now) || now.long.is_some());
             if is_set && was.is_none() {
                 return None;
             }

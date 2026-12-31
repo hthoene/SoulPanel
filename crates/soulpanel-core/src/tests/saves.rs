@@ -435,9 +435,13 @@ fn a_secret_is_nowhere_but_in_its_plugin() {
     let answer = scene.save(&save("a", vec![set("shop", "password", new, "1")]));
     answering.join().unwrap();
     assert_eq!(results(&answer), ["saved"]);
+    // Only that it waits for the restart is told, beside the others that do.
+    scene.ask(&data!({ "ask": "page", "plugin": "shop", "page": "prices" }));
+    let start = scene.ask(&data!({ "ask": "start" }));
+    assert_eq!(at(&start, "waiting/0/path"), &"password".into());
     let told = scene.town.told.lock().unwrap();
     let all = format!(
-        "{} {answer:?} {told:?} {:?}",
+        "{} {answer:?} {start:?} {told:?} {:?}",
         scene.files(),
         scene.news.lock().unwrap()
     );

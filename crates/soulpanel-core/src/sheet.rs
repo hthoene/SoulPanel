@@ -555,7 +555,8 @@ fn own_value(there: &Stamped) -> Option<&Data> {
 fn kept_value(field: &Field, values: &Values, path: &str) -> Result<Option<Value>, Message> {
     let there = values.values.get(path);
     if field.is_secret() {
-        let is_set = there.is_some_and(|there| there.set != Some(false));
+        // One that waits for a restart is there as well, or still is.
+        let is_set = there.is_some_and(|there| there.set != Some(false) || there.counts.is_some());
         let why = Message::new("sheet.secret-left");
         return if is_set { Err(why) } else { Ok(None) };
     }

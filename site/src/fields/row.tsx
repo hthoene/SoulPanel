@@ -4,7 +4,7 @@ import { memo, type ReactNode, useMemo } from 'react';
 import { drawLater } from '../parts/draw-later.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { type Entry, usePanel, usePart } from '../panel.ts';
-import type { Field, Names } from '../protocol.ts';
+import type { Field, Names, Stamped } from '../protocol.ts';
 import { keyOf, same } from '../values.ts';
 import { Follows } from './follows.tsx';
 import { isWide, kindOf, show, showOwn } from './register.ts';
@@ -29,6 +29,37 @@ export const COUNTS = {
   restart: later('Counts after a restart'),
   unknown: later('It is not known when a change counts'),
 } as const satisfies Readonly<Record<Field['counts'], string>>;
+
+/** What there is until a change counts, or only that one waits where nobody knows more. */
+function waiting(counts: Field['counts'], value?: string): string {
+  if (value === undefined) {
+    return counts === 'reload'
+      ? t('A change waits until the plugin is reloaded')
+      : counts === 'restart'
+        ? t('A change waits for the restart')
+        : t('A change waits. It is not known when it counts');
+  }
+  return t(
+    counts === 'reload'
+      ? 'Waits until the plugin is reloaded. Until then: {value}'
+      : counts === 'now'
+        ? 'Changed in the file, not read yet. In force: {value}'
+        : 'Waits for a restart. Until then: {value}',
+    { value },
+  );
+}
+
+/** What is in force of a secret while another one, or none, waits. */
+const secretUntil = ({ until, value }: Stamped): string =>
+  until === null ? t('not set') : value === null ? t('still set') : t('the one before');
+
+/** Whether there is a secret, for whoever cannot change it. */
+const secretWords = (now: Stamped | undefined): string =>
+  now?.isUnclear
+    ? t('Changed')
+    : now?.value != null || (now?.isSet && now.until === undefined)
+      ? t('Is set')
+      : t('Not set');
 
 /** A setting with its explanation, its control and everything that can be said about its value. */
 export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }: Props) {
@@ -65,30 +96,29 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
     ),
     now?.until !== undefined && !entry && (
       <span key="until" data-strong="">
-        {t(
-          counts === 'reload'
-            ? 'Waits until the plugin is reloaded. Until then: {value}'
-            : counts === 'now'
-              ? 'Changed in the file, not read yet. In force: {value}'
-              : 'Waits for a restart. Until then: {value}',
-          { value: show(field, now.until, names) },
-        )}
+        {waiting(counts, kind?.secret ? secretUntil(now) : show(field, now.until, names))}
       </span>
     ),
-    COUNTS[field.counts] && now?.until === undefined && (
-      <span key="counts">{t(COUNTS[field.counts])}</span>
+    now?.isUnclear && !entry && (
+      <span key="until" data-strong="">
+        {waiting(counts)}
+      </span>
     ),
+    COUNTS[field.counts] &&
+      (entry !== undefined || (now?.until === undefined && !now?.isUnclear)) && (
+        <span key="counts">{t(COUNTS[field.counts])}</span>
+      ),
     now?.state && (
       <span key="state" data-strong="">
         {now.state}
       </span>
     ),
-    field.mark === 'locked' && (
-      <span key="locked">
-        {needsOf(field.raw).length > 0
-          ? t('Is worked out of other values')
-          : t('Can only be changed in its file or in the game')}
-      </span>
+    field.mark === 'locked' && needsOf(field.raw).length > 0 && (
+      <span key="locked">{t('Is worked out of other values')}</span>
+    ),
+    // Its owner knows better why, and where it can be changed.
+    field.mark === 'locked' && needsOf(field.raw).length === 0 && field.help === undefined && (
+      <span key="locked">{t('Can only be changed in its file or in the game')}</span>
     ),
     // Whoever may not change it anyway gains nothing by a newer site.
     !kind && !isBarred && (
@@ -157,11 +187,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       >
         {locked ? (
           <Locked>
-            {kind?.secret
-              ? now?.isSet
-                ? t('Is set')
-                : t('Not set')
-              : (wouldBe ?? showOwn(field, value, now, names))}
+            {kind?.secret ? secretWords(now) : (wouldBe ?? showOwn(field, value, now, names))}
           </Locked>
         ) : isInherited ? (
           <Inherited
@@ -314,8 +340,10 @@ export function Conflict({
         <div>
           <dt>{t('Now on the server')}</dt>
           <dd>
-            {theirs?.isSet !== undefined && kindOf(draft.field)?.secret
-              ? t('Another one')
+            {kindOf(draft.field)?.secret && theirs && theirs.value !== null
+              ? theirs.isUnclear
+                ? t('Changed')
+                : t('Another one')
               : (theirWords ?? showOwn(draft.field, theirs?.value, theirs, theirs?.names))}
           </dd>
           <Button onClick={() => decide(take)}>{t('Take theirs')}</Button>

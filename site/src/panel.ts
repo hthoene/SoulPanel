@@ -902,7 +902,7 @@ export class Panel {
       draft,
       where: this.#whereOf(draft),
       title: field.title,
-      was: kind?.secret ? (now?.isSet ? t('set') : t('not set')) : showOwn(field, was, now, names),
+      was: kind?.secret ? secretWas(now) : showOwn(field, was, now, names),
       now: showOwn(field, value, now, names),
       undo: () => (draft.move ? this.#undoMove(key) : this.undo(key)),
       ...this.#issue(draft, now),
@@ -1370,12 +1370,20 @@ export function fieldsOf(
   return all;
 }
 
+const secretWas = (now: Stamped | undefined): string =>
+  now?.isUnclear ? t('not known') : (now?.value ?? null) === null ? t('not set') : t('set');
+
 function whyLocked({ can }: PageAnswer, field: Field): string | undefined {
   if (field.missing)
     return t('You may not change this any more. Missing right: {missing}', {
       missing: field.missing,
     });
-  if (field.mark === 'locked') return t('This can only be changed in its file or in the game.');
+  if (field.mark === 'locked') {
+    // Its owner may have said another way.
+    return field.help === undefined
+      ? t('This can only be changed in its file or in the game.')
+      : t('This cannot be changed here.');
+  }
   if (field.kind === 'unknown') return t('This needs a newer SoulPanel site.');
   const verb = field.path === NEW ? 'make' : field.path === REMOVED ? 'remove' : 'change';
   return can.has(verb) ? undefined : t('You may not change this any more.');
