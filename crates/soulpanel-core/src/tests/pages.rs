@@ -5,7 +5,7 @@ use soulkit_api::sdk::data;
 
 use super::shop::{SECRET, Way};
 use super::{Scene, at, owner};
-use crate::{Desk, Guest, Owner, Scope};
+use crate::{Desk, Guest, Offers, Owner, Scope};
 
 fn prices() -> Data {
     data!({ "ask": "page", "plugin": "shop", "page": "prices" })
@@ -55,6 +55,60 @@ fn the_start_names_what_there_is_and_who_does_not_answer() {
     let lena = keep_of(guest("Lena"));
     assert_ne!(lena, Data::Bytes(keep));
     assert_ne!(lena, keep_of(guest("Tom")));
+}
+
+#[test]
+fn plugins_on_the_last_draft_and_on_every_1_x_have_their_pages() {
+    let all = [
+        ("draft", (0, 2)),
+        ("one", (1, 0)),
+        ("seven", (1, 7)),
+        ("two", (2, 0)),
+    ];
+    let scene = Scene::new("versions", &all.map(|(name, _)| (name, Way::Fine)));
+    for (name, api) in all {
+        scene.town.shops().get_mut(name).unwrap().api = api;
+    }
+    let start = scene.ask(&data!({ "ask": "start" }));
+    let page = |plugin: &str| {
+        let page = scene.ask(&data!({ "ask": "page", "plugin": plugin, "page": "prices" }));
+        at(&page, "values/price/value").clone()
+    };
+    for (place, plugin) in ["draft", "one", "seven"].iter().enumerate() {
+        assert_eq!(
+            at(&start, &format!("plugins/{place}/id")),
+            &Data::from(*plugin)
+        );
+        assert_eq!(at(&start, &format!("plugins/{place}/state")), &Data::Null);
+        assert_eq!(page(plugin), Data::from(10), "{plugin}");
+    }
+    assert_eq!(at(&start, "plugins/3/pages/0"), &Data::Null);
+    assert_eq!(
+        at(&start, "plugins/3/state"),
+        &Data::from("Its pages are newer than SoulPanel on this server. Update both.")
+    );
+    assert_eq!(page("two"), Data::Null);
+}
+
+#[test]
+fn of_several_versions_the_newest_one_we_can_read_counts() {
+    let offers = |plugin: &str, api| Offers {
+        plugin: plugin.to_owned(),
+        api,
+        ..Offers::default()
+    };
+    let all = [
+        ("b", (2, 0)),
+        ("a", (0, 2)),
+        ("a", (1, 0)),
+        ("a", (2, 0)),
+        ("b", (0, 3)),
+    ];
+    let all = all.map(|(plugin, api)| offers(plugin, api));
+    assert_eq!(
+        Offers::chosen(all.into()),
+        [offers("a", (1, 0)), offers("b", (2, 0))]
+    );
 }
 
 #[test]

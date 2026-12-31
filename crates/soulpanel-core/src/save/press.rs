@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use soulkit::message::{Message, Tone};
 use soulkit_api::panel::{
-    Block, CHOSEN, Change, Chosen, Each, End, Mark, Order, Outcome, Press, Pressed, Progress,
+    self, Block, CHOSEN, Change, Chosen, Each, End, Mark, Order, Outcome, Press, Pressed, Progress,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::data;
 use soulkit_api::{Fault, Reason, Unknown, Value as _};
 
 use super::agree::Wish;
-use super::apply::{APPLYING, MOST_QUESTIONS, not_certain};
+use super::apply::{MOST_QUESTIONS, not_certain};
 use super::judge::{Seen, asked_by};
 use super::{CHECKING, Job, Part, chosen};
 use crate::data::{
@@ -492,7 +492,7 @@ impl Desk {
         let mut questions = 0;
         loop {
             let request = self.asked().sign(press.clone());
-            let answer = self.ask_once(&place.plugin, "do", request, APPLYING);
+            let answer = self.ask_once(&place.plugin, "do", request, panel::patience("do"));
             let outcome = Outcome::<Pressed>::read(answer);
             if said.is_open
                 && !press.asked
@@ -724,7 +724,7 @@ impl Desk {
         self.sees(&work.place, For::Changing)?;
         let mut order = Order::new(&*work.order);
         order.cancel = true;
-        let until = Instant::now() + crate::desk::READING;
+        let until = crate::desk::answer_by("read");
         self.read(self.ask_of(&work.place, "order", order), until)?;
         Ok(fields([]))
     }

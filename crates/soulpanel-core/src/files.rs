@@ -16,7 +16,7 @@ use soulkit_api::{Reason, Unknown, Value as _, Wrong};
 use crate::data::{
     Answer, Place, count, field, fields, hidden, map, plain, random_name, short, text,
 };
-use crate::desk::{Desk, READING};
+use crate::desk::Desk;
 use crate::pages::View;
 use crate::raw::{Button, blocks_for};
 use crate::refusal::Refusal;
@@ -229,7 +229,7 @@ impl Desk {
             Way::In => self.ask_of(&moving.place, "import", Import::cancel(&*moving.file)),
             Way::Out => self.ask_of(&moving.place, "export", Export::cancel(&*moving.file)),
         };
-        self.call(vec![ask], Instant::now() + READING);
+        self.call(vec![ask], crate::desk::answer_by("read"));
     }
 
     /// Whether they still may, asked again for each piece.

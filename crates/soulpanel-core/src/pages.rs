@@ -172,9 +172,8 @@ impl Desk {
         let is_asked = |offers: &Offers| {
             self.is_offered(&offers.plugin) && only.is_none_or(|only| only == offers.plugin)
         };
-        let (fitting, others): (Vec<_>, Vec<_>) = offers
-            .filter(is_asked)
-            .partition(|offers| offers.api == panel::VERSION);
+        let (fitting, others): (Vec<_>, Vec<_>) =
+            offers.filter(is_asked).partition(Offers::is_readable);
         let asked = self.asked();
         let ask = |offers: &Offers| Ask {
             plugin: offers.plugin.clone(),
@@ -841,7 +840,11 @@ impl Desk {
             }
             let key = (place.clone(), path.clone());
             let mut state = self.state();
-            if value.contains_key("stored") {
+            // Of a secret nobody is told what is stored, only when a change counts.
+            let is_later = |counts: &Data| *counts != Data::from("now");
+            let waits = value.contains_key("stored")
+                || field.is_secret() && value.get("counts").is_some_and(is_later);
+            if waits {
                 let title = field.title().unwrap_or_else(|| path.clone());
                 state.waiting.insert(key, title);
             } else {

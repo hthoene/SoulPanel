@@ -2,6 +2,15 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.2.0
+
+- **Needs Soulshale 0.1.0-beta.42 or newer.**
+- **Plugins keep their pages when the interface for them becomes 1.0:** SoulPanel reads version 0.2 and every 1.x. Until now a plugin on any other version than 0.2 had no pages. One on a version SoulPanel cannot read is named with that reason, as before.
+- **A password or key that counts only after a restart is shown as it is:** the field says whether one is set, that the change waits for the restart and what is in force until then. Until now it said "Not set" after a new one was saved, and went on offering "Remove" after one was removed. It also stands in the list of what waits for a restart.
+- **Fixed:** the overview lists a setting that waits for a restart also right after somebody has changed it in the file, and no longer only after the next save or reload of the page.
+- A setting that is locked shows the reason its plugin gives, no longer followed by a sentence of SoulPanel that could contradict it.
+- For authors: [Messages](docs/messages.md) marks which kinds of blocks are in the agreement and which are the website's own.
+
 ## 0.1.0 (2026-12-28)
 
 The first version: the plugins of a server are set up in the browser, for Soulshale 0.1.0-beta.41 or newer. [Installation and first steps](README.md), [guide for operators](docs/guide.md), [reference](docs/reference.md), [a website of your own](docs/hosting.md), [pages for your plugin](docs/for-developers.md).

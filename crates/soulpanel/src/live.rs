@@ -10,7 +10,7 @@ use soulkit::command::Sender;
 use soulkit::language;
 use soulkit::message::Message;
 use soulkit_api::panel;
-use soulkit_api::sdk::calls::{Data, PluginApi, apis};
+use soulkit_api::sdk::calls::{ApiInfo, Data, PluginApi, apis};
 use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{
     self, Error, ErrorCode, OfflinePlayer, Owner, Player, Uuid, info, server, warn,
@@ -23,8 +23,8 @@ use soulpanel_core::{Ask, Away, Offers, Server, Standing};
 pub struct Live {
     texts: Arc<Texts>,
     calls: Arc<Calls>,
-    /// The interfaces of plugins, by name and version. The SDK wants names that live for ever, and
-    /// there are only as many as plugins with pages were ever loaded.
+    /// The interfaces of plugins, by name and the version that is looked for. The SDK wants names that
+    /// live for ever, and there are only as many as plugins with pages were ever loaded.
     known: Mutex<BTreeMap<(String, Version), &'static PluginApi>>,
 }
 
@@ -105,19 +105,21 @@ impl Live {
         open.waiting.clear();
     }
 
-    fn api(&self, plugin: &str) -> sdk::Result<&'static PluginApi> {
+    /// The pages of this plugin, among those that are offered now.
+    fn api(&self, plugin: &str, offered: &[ApiInfo]) -> sdk::Result<&'static PluginApi> {
         let name = format!("{plugin}:{}", panel::NAME);
-        let version = panel::VERSION;
+        let own = offered
+            .iter()
+            .filter(|api| api.plugin == plugin && api.name == name);
+        // So nobody can fill the memory with names of plugins there are not, either.
+        let Some(found) = panel::readable(own.map(|api| api.version)) else {
+            let why = "the plugin offers no pages this version can read";
+            return Err(Error::new(ErrorCode::NotFound, why));
+        };
+        let version = found.look_for;
         let mut known = locked(&self.known);
         if let Some(api) = known.get(&(name.clone(), version)) {
             return Ok(api);
-        }
-        // So that nobody can fill the memory with names of plugins there are not.
-        if !self.offers().iter().any(|offers| offers.plugin == plugin) {
-            return Err(Error::new(
-                ErrorCode::NotFound,
-                "the plugin offers no pages",
-            ));
         }
         let leaked: &'static str = Box::leak(name.clone().into_boxed_str());
         let api: &'static PluginApi = Box::leak(Box::new(PluginApi::new(leaked, version)));
@@ -129,10 +131,11 @@ impl Live {
     fn send(
         &self,
         ask: Ask,
+        offered: &[ApiInfo],
         place: usize,
         way: &Way<(usize, sdk::Result<Data>)>,
     ) -> sdk::Result<u64> {
-        let api = self.api(&ask.plugin)?;
+        let api = self.api(&ask.plugin, offered)?;
         let number = {
             let mut open = locked(&self.calls.0);
             if open.is_closed {
@@ -184,7 +187,7 @@ impl Server for Live {
     fn offers(&self) -> Vec<Offers> {
         let versions: BTreeMap<_, _> = sdk::plugins().unwrap_or_default().into_iter().collect();
         let interfaces = apis().unwrap_or_default().into_iter();
-        let one = |api: soulkit_api::sdk::calls::ApiInfo| {
+        let one = |api: ApiInfo| {
             // Only a plugin itself speaks for its pages.
             let plugin = plugin_of(&api.name).filter(|plugin| *plugin == api.plugin)?;
             Some(Offers {
@@ -198,22 +201,17 @@ impl Server for Live {
                     .collect(),
             })
         };
-        let mut offers: Vec<_> = interfaces.filter_map(one).collect();
-        // The newest version of each that we can read, or the newest at all.
-        offers.sort_by(|a, b| {
-            let rank = |one: &Offers| (one.api.0 == panel::VERSION.0, one.api);
-            a.plugin.cmp(&b.plugin).then_with(|| rank(b).cmp(&rank(a)))
-        });
-        offers.dedup_by(|next, first| next.plugin == first.plugin);
-        offers
+        Offers::chosen(interfaces.filter_map(one).collect())
     }
 
     fn call(&self, asks: Vec<Ask>, until: Instant) -> Vec<sdk::Result<Data>> {
         let (way, answers) = channel();
+        // Looked up each time: a plugin can come back with another version.
+        let offered = apis().unwrap_or_default();
         let mut numbers = BTreeSet::new();
         let mut all: Vec<Option<sdk::Result<Data>>> = Vec::new();
         for (place, ask) in asks.into_iter().enumerate() {
-            all.push(match self.send(ask, place, &way) {
+            all.push(match self.send(ask, &offered, place, &way) {
                 Ok(number) => {
                     numbers.insert(number);
                     None

@@ -8,10 +8,10 @@ use std::time::Instant;
 use soulkit::command::Sender;
 use soulkit::message::Message;
 use soulkit_api::panel::{
-    Apply, Asked, At, Block, Change, Changed, Check, Column, Description, Each, End, Export, Given,
-    Import, Incoming, List, Mark, Order, Outcome, PageAsk, PageInfo, PageText, Press, Pressed,
-    Preview, Progress, Read, Row, Rows, Sequence, Shape, Stamped, Taken, Values, Where, Whole,
-    refused,
+    Apply, Asked, At, Block, Change, Changed, Check, Column, Counts, Description, Each, End,
+    Export, Given, Import, Incoming, List, Mark, Order, Outcome, PageAsk, PageInfo, PageText,
+    Press, Pressed, Preview, Progress, Read, Row, Rows, Sequence, Shape, Stamped, Taken, Values,
+    Where, Whole, refused,
 };
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Error, ErrorCode, data};
@@ -64,6 +64,8 @@ type Held = BTreeMap<String, (Data, u64)>;
 #[derive(Debug, Default)]
 pub struct Shop {
     pub way: Way,
+    /// The version of the interface it offers.
+    pub api: (u32, u32),
     /// By page and object; the object of a page without some is empty.
     pub places: BTreeMap<(String, String), Held>,
     count: u64,
@@ -110,6 +112,7 @@ impl Shop {
     pub fn new(way: Way) -> Self {
         let mut shop = Self {
             way,
+            api: soulkit_api::panel::VERSION,
             loose: LION.to_owned(),
             ..Self::default()
         };
@@ -208,7 +211,10 @@ impl Shop {
 
     fn stamped(path: &str, (value, count): &(Data, u64)) -> Stamped {
         if path == "password" {
-            Stamped::secret(true, version(*count))
+            let mut stamped = Stamped::secret(true, version(*count));
+            // Another one than at the start.
+            stamped.counts = (*count > 1).then_some(Counts::Restart);
+            stamped
         } else {
             Stamped::new(value.clone(), version(*count))
         }
@@ -620,7 +626,7 @@ impl Server for Town {
         let offers = shops.iter().map(|(name, shop)| Offers {
             plugin: name.clone(),
             version: "1.0.0".into(),
-            api: soulkit_api::panel::VERSION,
+            api: shop.api,
             functions: shop.functions(),
         });
         offers.collect()

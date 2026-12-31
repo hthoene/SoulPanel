@@ -374,7 +374,9 @@ export class MadeUpServer {
   /** Somebody else changes something while the page is open. */
   changeFromOutside(place: Place, values: Readonly<Record<string, Value>>, name: string): void {
     const by = { name, how: 'by command', at: now() };
-    for (const [path, value] of Object.entries(values)) this.#write(place, path, { value, by });
+    for (const [path, value] of Object.entries(values)) {
+      this.#write(place, path, { value, by, ...this.#liveBeside(place, path, value) });
+    }
     const where = place.object?.split('/').at(-1) ?? 'Settings';
     const plugin = TITLES[place.plugin] ?? place.plugin;
     const text = `${plugin}: ${where} changed by command`;
@@ -386,6 +388,14 @@ export class MadeUpServer {
     });
     this.#keep();
     this.#tellChanged(place, Object.keys(values));
+  }
+
+  /** What stays in force beside a new value until the restart, if it is another one. */
+  #liveBeside(place: Place, path: string, value: Value): { live?: Value } {
+    if (this.#field(place, path)?.counts !== 'restart') return {};
+    const before = this.#data.values[keyOf(place)]?.[path];
+    const live = before?.live === undefined ? before?.value : before.live;
+    return live !== undefined && !same(live, value) ? { live } : {};
   }
 
   /** Somebody deletes an object while its page is open. */
@@ -621,7 +631,8 @@ export class MadeUpServer {
         const place = { plugin, page: 'settings' };
         const kept = this.#data.values[keyOf(place)]?.[path];
         if (kept?.live === undefined) return [];
-        return [{ place, path, text: `${title}: ${words(kept.live)} → ${words(kept.value)}` }];
+        const change = `${title}: ${words(kept.live)} → ${words(kept.value)}`;
+        return [{ place, path, text: path === 'payments.token' ? title : change }];
       }),
     );
   }
@@ -629,7 +640,11 @@ export class MadeUpServer {
   #stamped(path: string, { value, live, by }: Kept): Fields {
     const version = versionOf(value);
     const from = given({ by });
-    if (path === 'payments.token') return { set: value !== null, version, ...from };
+    if (path === 'payments.token') {
+      if (live === undefined) return { set: value !== null, version, ...from };
+      const later = { 'set-stored': value !== null, counts: 'restart' };
+      return { set: live !== null, ...later, version, ...from };
+    }
     const names = [...items(value), value].flatMap((one) =>
       typeof one === 'string' && NAMES.has(one) ? [[one, NAMES.get(one) ?? '']] : [],
     );
@@ -653,7 +668,9 @@ export class MadeUpServer {
     const own = Object.fromEntries(
       Object.entries(this.#data.values[keyOf(place)] ?? {})
         // What nobody has set needs no words.
-        .filter(([path, { value }]) => (paths ? paths.includes(path) : value !== null))
+        .filter(([path, { value, live }]) =>
+          paths ? paths.includes(path) : value !== null || live !== undefined,
+        )
         .map(([path, kept]) => [path, this.#stamped(path, kept)]),
     );
     return { ...own, ...follows };
@@ -1217,11 +1234,8 @@ export class MadeUpServer {
       const values = this.#data.values[keyOf(place)] ?? {};
       for (const [path, { value }] of Object.entries(newValues(change))) {
         const before = values[path];
-        const isLater = this.#field(place, path)?.counts === 'restart';
-        const live = isLater ? (before?.live ?? before?.value) : undefined;
-        const waits = live !== undefined && !same(live, value);
         back.push({ place, path, was: before?.value ?? null, value });
-        this.#write(place, path, { value, by, ...(waits && { live }) });
+        this.#write(place, path, { value, by, ...this.#liveBeside(place, path, value) });
         note(place, path);
         count++;
       }

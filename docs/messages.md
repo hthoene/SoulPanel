@@ -39,7 +39,7 @@ Times (`at`) are seconds since 1970.
 | `may?` | what the person may do beside pages: `sessions`, `guests`, `proposals`, `log`, `undo`. Whether the plugin can do it, too, its abilities say |
 | `keep` | 32 bytes: the key for what this browser keeps (specification 18.2). The same for the same person, also in later sessions, so that unsaved changes come back with the next link |
 | `plugins` | `[{id, title, version, help?, state?, pages: [{id, title, count?}]}]`, reduced to what the person may see. `state` says in words why a plugin cannot be used. `settings?`: what they may do with all settings of the plugin as a text, `export` and `import` (`settings-1`) |
-| `waiting` | `[{place, path, text}]`: values that are saved and count after a restart |
+| `waiting` | `[{place, path, text}]`: values that are saved and count after a restart, secrets as well |
 | `files?` | `{most, piece}`: bytes of one file and of a piece at most. Missing: files are switched off here, or the plugin is older than `file-1` |
 
 ## 3. A page
@@ -56,6 +56,8 @@ Times (`at`) are seconds since 1970.
 | `version?` | of the whole object; its removal names it |
 
 **A description** is `{blocks, object?: [blocks], removal?, making?: {title?, help?, options?}, gone?: {path: why}}`. `making` says what the name of a new object is called and may be; `options` is the path whose proposals are such names. `object` is what one object of the page is made of: all share one description, so it is sent once. `removal` says what deleting one means. The site asks for the name of a new object, for each value that is not `optional` and has no default, and for an `area`; it is made at once, and its page follows.
+
+**Kinds with a † are the website's own.** They are not in [the agreement for plugins](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md), so another reader need not know them, and they can change with SoulPanel. A plugin that uses one names an `else`, or gives it a `path` and a `shape`. The same holds for what is said here of the other kinds and of fields and is not in the agreement, such as `aside`, `content`, `live`, `confirm`, `placeholders` or `address` of a link. All kinds without a † are in the agreement.
 
 **In `blocks`** stand fields and other blocks. What has a `path` is a field.
 
@@ -112,12 +114,12 @@ A **choice** is `{value, title?, help?}`. Up to four with a `help` stand below e
 | `code` | text | several lines for a program, with `language?`: `json`, `yaml`, `html`, `markdown`. A reason such as `line 3: …` stands at its line |
 | `three-way` | word | `allow`, `deny`, or not set |
 | `slider` | whole, decimal | needs `from` and `to`; `marks?: [number]` |
-| `range` | record with `from` and `to`, both numbers | `least?` between both |
-| `duration` | whole, decimal | `per?`: what the number counts: `seconds` (if missing), `milliseconds`, `ticks`, `minutes` |
-| `date`, `time`, `date-time` | text, checked | `2027-06-01`, `18:30`, `2027-06-01T18:30`; `from?`, `to?`, and `zone?` in words |
-| `block` | text, checked, id | a block with its properties, or a pattern that is typed |
-| `item`, `entity`, `biome`, `sound`, `enchantment`, `group`, `permission` | text, checked, id | a name that is searched for |
-| `rules` | record with `match` (`all`, `any`) and `rules`: a list of `{field, is, value}` | `subjects: [{value, title?, type?: number, comparisons: [choice], words?: [choice]}]` |
+| `range` † | record with `from` and `to`, both numbers | `least?` between both |
+| `duration` † | whole, decimal | `per?`: what the number counts: `seconds` (if missing), `milliseconds`, `ticks`, `minutes` |
+| `date`, `time`, `date-time` † | text, checked | `2027-06-01`, `18:30`, `2027-06-01T18:30`; `from?`, `to?`, and `zone?` in words |
+| `block` † | text, checked, id | a block with its properties, or a pattern that is typed |
+| `item`, `entity`, `biome`, `sound`, `enchantment`, `group`, `permission` † | text, checked, id | a name that is searched for |
+| `rules` † | record with `match` (`all`, `any`) and `rules`: a list of `{field, is, value}` | `subjects: [{value, title?, type?: number, comparisons: [choice], words?: [choice]}]` |
 
 **A value from above:** what is not set can count as in something above it, such as a group. Its value then has `from: above`, or `above` beside its own value, and is changed by `set` and given back by `unset`. `above-title` of the field says what is above.
 
@@ -128,12 +130,12 @@ A **choice** is `{value, title?, help?}`. Up to four with a `help` stand below e
 | `section` | `blocks` |
 | `flags` | `blocks`, `noun`: many fields, of which only those that are set are shown |
 | `table` | `noun: {one, many}`, `columns: [{path, title, shape, unit?, sort?, search?, narrow?}]`, `sort?: [{path, down?}]`: how it is sorted at first, `order?: {path, within?}`, `filters?: [path]`, `empty?`, `chosen?: [button]`: for several objects (`do-2`, section 8). The name of each object stands in front, below `noun.one`, and is no column. What a filter offers is said by the field with its path in `object`, or by its column: `word` and `yes-no` are chosen, numbers are asked for as `{from?, to?}`, and what has `options` is searched for, of a list one entry. `narrow`: the column stays on a narrow screen. `edit`: the value can be changed in its row, also of several objects at once, if its field in `object` can be changed and the cell comes with its version. For `order` see below |
-| `ordered-table` | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
-| `tabs` | `blocks`, each of them behind a tab with its `title`. A tab with unsaved changes has a mark |
-| `columns` | `blocks`, up to three beside each other where there is room; `weights?: [number]` |
-| `cards`, `master-detail` | as a `table`, without `order`: for few objects that say more, and with the list beside the object that is open |
-| `tree` | `noun`, `parent`: the path of the value that names the object above, a field of `object`. Its cell comes with the rows |
-| `map` | `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
+| `ordered-table` † | `noun`, `group-noun`, `order` (a field of kind `order` with `groups: [choice]`), `blocks` (numbers to be edited in the row), `add?` (the path whose options can be added), `empty?`. Up to 500 rows; ability `ordered-table-1` |
+| `tabs` † | `blocks`, each of them behind a tab with its `title`. A tab with unsaved changes has a mark |
+| `columns` † | `blocks`, up to three beside each other where there is room; `weights?: [number]` |
+| `cards`, `master-detail` † | as a `table`, without `order`: for few objects that say more, and with the list beside the object that is open |
+| `tree` † | `noun`, `parent`: the path of the value that names the object above, a field of `object`. Its cell comes with the rows |
+| `map` † | `content`: the path of a value `{shapes: [{id, title, from: [x, z], to: [x, z]}], facts: [{title, text}]}`. Ability `map-1` |
 
 **An order people give:** with `order` the objects can be moved by hand, by mouse, finger and keys. `path` is their number, the lowest first; with `within` each value there is a group with an order of its own. The list without `sort` comes in that order, and every row brings the cells of both paths **with their versions**, whether they are columns or not. Without them, or if the person may not change one of them, nothing can be moved. The site fetches all objects for it, up to 500. A move is an ordinary `set` (or `unset`) of these values: what was moved gets a number between its neighbours, and only if none is left some of those around it get new ones. A move that needs more than 100 of them is refused. With `options` the field of `within` names its groups, also empty ones.
 
@@ -145,16 +147,16 @@ A `section` can lie in another. With `folded: true` it is closed until somebody 
 |---|---|
 | `text`, `notice` | `text` (or the value itself): paragraphs, `#` headings, lists, `**bold**`, `` `code` `` and `[links](https://…)`; HTML stays text. `tone` of a notice: `info`, `good`, `warning`, `bad` |
 | `facts` | `facts: [{title, value, unit?, help?}]` |
-| `badge` | `value` or `text`, `tone?` |
-| `metric` | `value`, `unit?`, `compare?: {text, direction?: up, down, unchanged}`, `course?: [number]` |
-| `meter` | `value`, `from`, `to`, `unit?`, `good?: {from, to, title?}` |
-| `chart` | `look`: lines if missing, `bars` or `heatmap`; `labels: [text]` or `times: [seconds]`; `series: [{title, values: [number or none]}]`, up to 5 with 500 points; `unit?`, `row-title?` |
-| `log` | `entries: [{at, text, detail?, id?}]`, newest first |
-| `picture` | `value`: the bytes of a PNG or JPEG up to 1 MB; `text?`, `alt?` |
-| `preview` | what would happen: `facts?`, `was?` and `now?` as texts of several lines, `text?` |
+| `badge` † | `value` or `text`, `tone?` |
+| `metric` † | `value`, `unit?`, `compare?: {text, direction?: up, down, unchanged}`, `course?: [number]` |
+| `meter` † | `value`, `from`, `to`, `unit?`, `good?: {from, to, title?}` |
+| `chart` † | `look`: lines if missing, `bars` or `heatmap`; `labels: [text]` or `times: [seconds]`; `series: [{title, values: [number or none]}]`, up to 5 with 500 points; `unit?`, `row-title?` |
+| `log` † | `entries: [{at, text, detail?, id?}]`, newest first |
+| `picture` † | `value`: the bytes of a PNG or JPEG up to 1 MB; `text?`, `alt?` |
+| `preview` † | what would happen: `facts?`, `was?` and `now?` as texts of several lines, `text?` |
 | `link` | `to: {plugin?, page, object?, block?}`, or `address`, which is shown in full before it is opened |
-| `progress` | `share` from 0 to 1 and `text?`; without `content` the work that goes on for this page |
-| `part-of-page` | `of: {plugin?, page, object?, block}`: a block of another page, with the rights there |
+| `progress` † | `share` from 0 to 1 and `text?`; without `content` the work that goes on for this page |
+| `part-of-page` † | `of: {plugin?, page, object?, block}`: a block of another page, with the rights there |
 
 `live: <seconds>` asks for the content again that often, at least every two seconds apart, and only while it can be seen. `ask: true` asks when it comes into view and whenever one of the values named in `with: [path]` was typed differently; these are sent along unsaved. Both need the ability `read-1`; without it stays what came with the page.
 
@@ -163,7 +165,7 @@ A `section` can lie in another. With `folded: true` it is closed until somebody 
 | Kind | Holds |
 |---|---|
 | `button` | `title` says what happens. `mark` (`careful`: a yes first; `power`: a yes in the game; missing: `power`), `confirm?: true`, `type-to-confirm?`: a word to be typed, `missing?`, `blocks?`: fields that are asked for first. Their values belong to the button, not to the page |
-| `steps` | the same with each of its `blocks` as a step of its own. Every finished step is sent with `step` and only checked; nothing happens before the last |
+| `steps` † | the same with each of its `blocks` as a step of its own. Every finished step is sent with `step` and only checked; nothing happens before the last |
 | `import` | takes a file: `title`, `help?`, `mark`, `missing?`, `kinds: [ending]` in small letters without a dot, `most`: bytes, `several?`: more than one can be chosen, and each goes its own way. Ability `file-1` |
 | `export` | gives a file: `title`, `help?`, `mark`, `missing?`. Ability `file-1` |
 
@@ -185,8 +187,9 @@ A page has at most 400 parts in 8 levels.
 | `value` | what is in force |
 | `version` | understood only by its owner. **What is not there has the version `none`,** and may be missing in the answer |
 | `stored?` | what the file has, if that is something else: it waits for a restart |
-| `set?` | instead of `value` for a secret: whether there is one |
-| `counts?` | when `stored` counts, if that is not what the field says: a file edited by hand waits for a `reload` |
+| `set?` | instead of `value` for a secret: whether there is one in force |
+| `set-stored?` | of a secret: whether the file has one, as long as that is not the one in force. Without it, `counts` at a secret says only that a change waits |
+| `counts?` | when `stored`, or the secret in the file, counts, if that is not what the field says: a file edited by hand waits for a `reload` |
 | `names?` | `{id: name}` for ids in the value |
 | `by?` | `{name, how, at?}`: who changed it last |
 | `from?` | `above`: `value` is that of what stands above |

@@ -235,12 +235,15 @@ class Browser(Program):
         return self.shows(f"Saved {', '.join(places)}", "document.querySelector('.sp-bar-place')")
 
 
-def service(port, **settings):
-    site = pathlib.Path(OWN.name, "site")
-    shutil.rmtree(site, ignore_errors=True)
-    shutil.copytree(SITE / "dist", site / "1")
-    env = environment(**settings) | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}", "SOULPANEL_SITE": str(site)}
-    started = Program(SERVICE, env=env)
+def service(port, program=None, **settings):
+    """Ours with our website, or another `program` with the one that is in it."""
+    env = environment(**settings) | {"SOULPANEL_LISTEN": f"127.0.0.1:{port}"}
+    if not program:
+        site = pathlib.Path(OWN.name, "site")
+        shutil.rmtree(site, ignore_errors=True)
+        shutil.copytree(SITE / "dist", site / "1")
+        env["SOULPANEL_SITE"] = str(site)
+    started = Program(program or SERVICE, env=env)
     if not started.wait_for(lambda line: "SoulPanel service" in line):
         sys.exit(f"no service: {started.lines}")
     return started
@@ -253,10 +256,10 @@ def free_port():
 
 
 class Trial:
-    def __init__(self, package, shop, folder, *more, **env):
-        """`more` are other plugins, `env` is for the server."""
+    def __init__(self, package, shop, folder, *more, program=None, **env):
+        """`more` are other plugins, `program` another service, `env` is for the server."""
         self.port = free_port()
-        self.service = service(self.port)
+        self.service = service(self.port, program)
         self.server = Server()
         self.server.env = env
         self.server.start(folder, {"plugins": [package, shop, copy_of(shop, "zoo"), *more]})

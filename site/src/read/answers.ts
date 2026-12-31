@@ -14,6 +14,7 @@ import type {
   SaveStep,
   Stamped,
   Start,
+  Value,
   Values,
   Verb,
   Work,
@@ -93,21 +94,38 @@ export const readLog = (from: Fields): readonly LogEntry[] =>
     ...given({ person: text(one, 'person'), detail: text(one, 'detail') }),
   }));
 
+/** Whether there is a secret, will be one, and what of it is not known. */
+function readSecret(from: Fields): Pick<Stamped, 'until' | 'isSet' | 'isUnclear'> & {
+  readonly stored?: Value;
+} {
+  const isSet = flag(from, 'set');
+  const counts = at(from, 'counts');
+  if (at(from, 'set-stored') === undefined) {
+    // An owner that knows no better word says only when a change counts.
+    const waits = counts !== undefined && readCounts(counts) !== 'now';
+    return waits ? { isSet, isUnclear: true, stored: true } : { isSet };
+  }
+  const willBe = flag(from, 'set-stored');
+  if (!isSet && !willBe) return { isSet };
+  return { isSet, stored: willBe || null, until: isSet || null };
+}
+
 export function readStamped(from: Fields): Stamped {
-  const isSet = at(from, 'set') === undefined ? undefined : flag(from, 'set');
+  const secret = at(from, 'set') === undefined ? undefined : readSecret(from);
   const isAbove = text(from, 'from') === 'above';
   // What comes from above is not its own: setting the same here is a change.
-  const live = isAbove ? null : (at(from, 'value') ?? (isSet ? true : null));
+  const live = isAbove ? null : (at(from, 'value') ?? (secret?.isSet ? true : null));
   const stored = at(from, 'stored');
   const by = map(from, 'by');
   const names = map(from, 'names');
   const counts = at(from, 'counts');
   return {
-    value: stored ?? live,
+    value: secret?.stored !== undefined && !isAbove ? secret.stored : (stored ?? live),
     version: text(from, 'version') ?? NOT_THERE,
     ...given({
-      until: stored === undefined ? undefined : live,
-      isSet,
+      until: stored === undefined || secret ? secret?.until : live,
+      isSet: secret?.isSet,
+      isUnclear: secret?.isUnclear,
       above: isAbove ? at(from, 'value') : at(from, 'above'),
       names: names && namesIn(names),
       counts: counts === undefined ? undefined : readCounts(counts),

@@ -23,10 +23,6 @@ use soulkit_api::sdk::{self, data, info, prelude::*, scheduler};
 static JAVA: PluginApi = PluginApi::new("shop-java:panel", (0, 2));
 static WASM: PluginApi = PluginApi::new("shop-wasm:panel", (0, 2));
 
-const FUNCTIONS: [&str; 8] = [
-    "describe", "page", "read", "list", "options", "check", "apply", "order",
-];
-
 struct Visitor;
 
 /// Which of the two shops has told a change; only the first one is worth a line.
@@ -64,28 +60,21 @@ fn lock_folder(folder: &Path, is_full: bool) {
 }
 
 fn try_all(plugin: &str, folder: &Path, file: &str) {
-    let api = api(plugin);
-    let has = FUNCTIONS
-        .into_iter()
-        .filter(|function| api.has(function))
-        .collect();
     // The shop in the sandbox reads its contents only when it starts, but its settings each time.
     let (page, object, path) = match file {
         "shop.yml" => ("items", Some("bread"), "price"),
         _ => ("shop", None, "tax"),
     };
-    let trial = Trial::with(has, |function, request| {
-        api.call_from_thread(function, request)
-    })
-    // Longer than a shop waits before it writes.
-    .settled(|| thread::sleep(Duration::from_millis(1500)))
-    .full_disk(|is_full| lock_folder(folder, is_full))
-    .by_hand(page, object, path, || {
-        if let Err(error) = edit(&folder.join(file), path) {
-            info!("TRIAL {file}: {error}");
-        }
-    })
-    .value("category", "food");
+    let trial = Trial::on_server(plugin)
+        // Longer than a shop waits before it writes.
+        .settled(|| thread::sleep(Duration::from_millis(1500)))
+        .full_disk(|is_full| lock_folder(folder, is_full))
+        .by_hand(page, object, path, || {
+            if let Err(error) = edit(&folder.join(file), path) {
+                info!("TRIAL {file}: {error}");
+            }
+        })
+        .value("category", "food");
     match catch_unwind(AssertUnwindSafe(|| trial.faults())) {
         Ok(faults) => {
             for fault in &faults {

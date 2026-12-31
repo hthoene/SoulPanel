@@ -14,12 +14,10 @@ use super::judge::{Manner, Seen, Words, asked_by};
 use super::settle::{Found, wanted};
 use super::{Cause, Job, Part, number_of, refused, result};
 use crate::data::{fields, nothing, plain};
-use crate::desk::{Desk, READING};
+use crate::desk::Desk;
 use crate::refusal::Refusal;
 use crate::server::Ask;
 
-/// How long a plugin has to change something. The server ends calls after the same time.
-pub const APPLYING: Duration = Duration::from_secs(30);
 /// How long the browser waits for "saved" after "in force".
 const SAVING: Duration = Duration::from_secs(30);
 /// Pauses between two questions whether something is on the disk: at first, and at most.
@@ -176,7 +174,7 @@ impl Desk {
                 &part.plugin,
                 "apply",
                 self.asked().sign(apply.clone()),
-                APPLYING,
+                soulkit_api::panel::patience("apply"),
             );
             let text = match Outcome::<Vec<Changed>>::read(answer) {
                 Ok(Outcome::Done { done, saved, .. }) => {
@@ -248,7 +246,7 @@ impl Desk {
         {
             return stand(order, progress);
         }
-        let until = Instant::now() + READING;
+        let until = crate::desk::answer_by("read");
         let wanted = wanted(part, seen);
         match self
             .shared
