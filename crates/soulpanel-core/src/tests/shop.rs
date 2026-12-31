@@ -64,6 +64,8 @@ type Held = BTreeMap<String, (Data, u64)>;
 #[derive(Debug, Default)]
 pub struct Shop {
     pub way: Way,
+    /// The version of the interface it offers.
+    pub api: (u32, u32),
     /// By page and object; the object of a page without some is empty.
     pub places: BTreeMap<(String, String), Held>,
     count: u64,
@@ -110,6 +112,7 @@ impl Shop {
     pub fn new(way: Way) -> Self {
         let mut shop = Self {
             way,
+            api: soulkit_api::panel::VERSION,
             loose: LION.to_owned(),
             ..Self::default()
         };
@@ -620,7 +623,7 @@ impl Server for Town {
         let offers = shops.iter().map(|(name, shop)| Offers {
             plugin: name.clone(),
             version: "1.0.0".into(),
-            api: soulkit_api::panel::VERSION,
+            api: shop.api,
             functions: shop.functions(),
         });
         offers.collect()

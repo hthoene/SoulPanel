@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulPanel/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulPanel?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.41%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.41 or newer"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.42%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.42 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -61,12 +61,12 @@ You want to raise the price of wheat in your shop. Instead of looking for the fi
 | **Trust** | the website cannot read what passes through it, but whoever delivers it could change it. If you do not accept that, host it yourself |
 | **What is stored** | by the website no contents and nothing on a disk: [exactly](docs/hosting.md#what-is-stored). On your game server a [log](docs/guide.md#the-log-and-taking-something-back) |
 | **Plugins with pages** | those that [offer some](docs/for-developers.md): SoulEdit, SoulGuard, SoulPlots, SoulWorlds, and any other whose author adds them. Without one there is little to see |
-| **The interface for plugins** | is a draft before 1.0: it can still change, and plugins with pages may then need an update |
+| **The interface for plugins** | is a draft before 1.0. SoulPanel reads its version 0.2 and every 1.x |
 | **WASM** | there is no such package: plugins in the sandbox have no way to the outside |
 
 ## Install
 
-1. Make a backup, and check that the server is [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.41 or newer. An older one says that it lacks a plugin interface and goes on without SoulPanel.
+1. Make a backup, and check that the server is [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.42 or newer. An older one says that it lacks a plugin interface and goes on without SoulPanel.
 2. Download `soulpanel.soul` from the [releases](https://github.com/hthoene/SoulPanel/releases), copy it into `plugins/` and restart the server.
 
 It is built for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64); so far it has only been tried on Linux with x86_64. Nothing has to be set up, and no port has to be opened.

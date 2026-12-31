@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use soulkit::command::Sender;
 use soulkit::message::Message;
-use soulkit_api::sdk;
 use soulkit_api::sdk::calls::Data;
+use soulkit_api::{panel, sdk};
 
 /// A plugin that offers `<its id>:panel`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -19,6 +19,24 @@ pub struct Offers {
     pub api: (u32, u32),
     /// The functions it has.
     pub functions: Vec<String>,
+}
+
+impl Offers {
+    /// Whether we can read its pages.
+    pub fn is_readable(&self) -> bool {
+        panel::readable([self.api]).is_some()
+    }
+
+    /// One of each plugin, in the order of their ids: the newest version we can read, or the newest
+    /// at all.
+    pub fn chosen(mut all: Vec<Self>) -> Vec<Self> {
+        all.sort_by(|a, b| {
+            let rank = |one: &Self| (one.is_readable(), one.api);
+            a.plugin.cmp(&b.plugin).then_with(|| rank(b).cmp(&rank(a)))
+        });
+        all.dedup_by(|next, first| next.plugin == first.plugin);
+        all
+    }
 }
 
 /// A question to a plugin.

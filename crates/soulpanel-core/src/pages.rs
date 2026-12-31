@@ -172,9 +172,8 @@ impl Desk {
         let is_asked = |offers: &Offers| {
             self.is_offered(&offers.plugin) && only.is_none_or(|only| only == offers.plugin)
         };
-        let (fitting, others): (Vec<_>, Vec<_>) = offers
-            .filter(is_asked)
-            .partition(|offers| offers.api == panel::VERSION);
+        let (fitting, others): (Vec<_>, Vec<_>) =
+            offers.filter(is_asked).partition(Offers::is_readable);
         let asked = self.asked();
         let ask = |offers: &Offers| Ask {
             plugin: offers.plugin.clone(),

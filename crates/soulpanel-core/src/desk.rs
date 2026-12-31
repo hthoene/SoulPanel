@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use soulkit::command::Sender;
 use soulkit::message::Message;
-use soulkit_api::panel::{Asked, Asks, Person};
+use soulkit_api::panel::{self, Asked, Asks, Person};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::sdk::{self, Uuid, data};
 use soulkit_api::{Reason, Refused, Value as _};
@@ -28,10 +28,11 @@ use crate::server::{Ask, Away};
 use crate::session::Over;
 use crate::settings::fits;
 
-/// How long the plugins have to say which pages they have, all together.
-const DESCRIBING: Duration = Duration::from_secs(1);
-/// How long a plugin has for a page, its values or rows.
-pub const READING: Duration = Duration::from_secs(5);
+/// Until when somebody waits for the answer of this function that is asked for now. Several plugins that
+/// are asked side by side have that time together.
+pub fn answer_by(function: &str) -> Instant {
+    Instant::now() + panel::patience(function)
+}
 
 /// Who a session belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -307,8 +308,8 @@ impl Desk {
     /// session has at most, however rights change later. Waits for the plugins, so not on a tick.
     /// Whether there is anything to open.
     pub fn learn(&self) -> bool {
-        self.describe(None, Instant::now() + DESCRIBING);
-        let nodes = self.everything(Instant::now() + DESCRIBING);
+        self.describe(None, answer_by("describe"));
+        let nodes = self.everything(answer_by("describe"));
         // Whether they are lost already is what `has_lost` finds out.
         let _ = self.rights(&nodes, For::Showing, |_| ());
         !self.has_lost()
@@ -445,7 +446,7 @@ impl Desk {
     /// What this person lacks to give somebody a role: the right, and the objects they have it for if
     /// not for all the role has.
     pub fn lacks(&self, role: &Role) -> Answer<Vec<(String, Vec<String>)>> {
-        let nodes = self.everything(Instant::now() + DESCRIBING);
+        let nodes = self.everything(answer_by("describe"));
         self.rights(&nodes, For::Changing, |rights| {
             let mut all = Vec::<(String, Vec<String>)>::new();
             for node in &nodes {
@@ -568,9 +569,9 @@ impl Desk {
     /// Answers a question, except for those that change something and `saved`, `leave`, `drop` and `end`,
     /// which the session takes. Waits for plugins.
     pub fn answer(&self, question: &Data) -> Data {
-        let until = Instant::now() + READING;
+        let until = answer_by("read");
         self.sent(match text(question, "ask").unwrap_or_default() {
-            "start" => self.start(Instant::now() + DESCRIBING),
+            "start" => self.start(answer_by("describe")),
             "page" => Place::read(question).and_then(|place| self.page(&place, question, until)),
             "list" => Place::read(question).and_then(|place| self.list(&place, question, until)),
             "options" => {
@@ -674,7 +675,7 @@ impl Desk {
             return;
         };
         let mut is_certain = false;
-        let (seen, news) = match self.content(place, Instant::now() + READING) {
+        let (seen, news) = match self.content(place, answer_by("read")) {
             Ok(Content::Rows { rows, is_ordered }) => {
                 // Whoever puts them in order has all of them, and only the first are compared here.
                 is_certain = is_told && is_ordered;

@@ -2,7 +2,7 @@
 
 SoulPanel draws pages that plugins describe. Your plugin says which values it has, what each may be, and changes them when it is asked to. It contains no web code, does not depend on SoulPanel, and runs the same without it.
 
-**The agreement is in SoulKit: [Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).** This page only says where to begin. The agreement is a draft: until its version 1.0 it can change.
+**The agreement is in SoulKit: [Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).** This page only says where to begin. The agreement is a draft of version 0.2. Its version 1.0 will be the same with additions, and SoulPanel reads 0.2 and every 1.x, so your pages stay.
 
 ## Choose your way
 
@@ -17,7 +17,7 @@ SoulPanel draws pages that plugins describe. Your plugin says which values it ha
 
 1. Build the plugin and SoulPanel and start the service, as in [Developing SoulPanel](../README.md#developing-soulpanel).
 2. `/soulpanel <your plugin>` opens only your pages. If they are missing, the log of the server says what is wrong with their description.
-3. `scripts/site.sh` shows every building block in all its states, without a server: open `catalog.html` there.
+3. `scripts/site.sh` shows every building block in all its states, without a server: open `catalog.html` there. It has more kinds of blocks than the agreement. Those marked with a † in [Messages](messages.md#3-a-page), such as a chart, are the website's own and can change with it: name an `else` with one of them, or a `path` and a `shape`.
 
 ## Before you publish it
 

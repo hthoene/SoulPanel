@@ -19,7 +19,7 @@ use super::Part;
 use super::judge::Seen;
 use crate::Shared;
 use crate::data::{json as as_json, text};
-use crate::desk::{Guest, Owner, READING};
+use crate::desk::{Guest, Owner};
 use crate::disk::{Care, Open};
 use crate::server::Ask;
 
@@ -313,7 +313,7 @@ impl Shared {
                     Person::player(Uuid::from_u128(who), name)
                 });
                 let asked = Asked::by(who.unwrap_or_else(|| Person::new(Asks::Console)));
-                let until = Instant::now() + READING;
+                let until = crate::desk::answer_by("read");
                 // The plugin itself knows it best. After a crash it may have forgotten the number;
                 // then what it has now comes from the disk, and the values tell.
                 let knows = offers.functions.iter().any(|name| name == "order");
@@ -338,7 +338,10 @@ impl Shared {
             function: "order",
             request: asked.sign(Order::new(order)),
         };
-        let answer = self.server.call(vec![ask], Instant::now() + READING).pop();
+        let answer = self
+            .server
+            .call(vec![ask], crate::desk::answer_by("read"))
+            .pop();
         let answer = answer.and_then(sdk::Result::ok)?;
         if answer.field("refused").is_some() {
             return None;

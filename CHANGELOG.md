@@ -2,6 +2,12 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.2.0
+
+- **Needs Soulshale 0.1.0-beta.42 or newer.**
+- **Plugins keep their pages when the interface for them becomes 1.0:** SoulPanel reads version 0.2 and every 1.x. Until now a plugin on any other version than 0.2 had no pages. One on a version SoulPanel cannot read is named with that reason, as before.
+- For authors: [Messages](docs/messages.md) marks which kinds of blocks are in the agreement and which are the website's own.
+
 ## 0.1.0 (2026-12-28)
 
 The first version: the plugins of a server are set up in the browser, for Soulshale 0.1.0-beta.41 or newer. [Installation and first steps](README.md), [guide for operators](docs/guide.md), [reference](docs/reference.md), [a website of your own](docs/hosting.md), [pages for your plugin](docs/for-developers.md).
