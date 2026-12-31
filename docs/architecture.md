@@ -361,12 +361,44 @@ An unknown thing is never an error, and never resets a value.
 | **A new kind of right:** a moderator may raise a price by a tenth at most; and "only somebody who is in the game may see this" | One mark for each value had no place for it. An unknown mark counts as `power`: less than the author wants for the one who has `power`. `mark-2` beside `mark`, the first idea, needs a third with the next one. In the request, a limit in `_by` would have been passed over | `needs-to-see` and `needs-to-change`, where unknown means no (R8); a hint never makes a request narrower | old SoulPanel: locked or not there, never too open; old owner: refuses a request with a limit it does not know |
 | **Much more data:** 20 million lines of a log, a value of 5 MB, a save of 100,000 changes, a page with 5,000 settings | `from: 5000` makes an owner count to 5,000. A value that did not fit was just missing, and a site could have taken it for empty and saved that. 1,024 numbers of orders, 50 options and 3 steps of `else` could never have been raised | only `after`, a place the owner makes; `long` instead of the value; numbers in two kinds, and those that may grow are named by each side (4.6, R10) | more is an addition: `jump-1`, `parts-1` for a save or page in parts, `limits` for the rest |
 
+**Third round** (December 2026, before 1.0), against the text of draft 0.2 and with what the pages of four plugins, files and SoulMCP have taught. The last column says what the text gets; none of it makes a plugin on 0.2 wrong:
+
+| Invented | What broke | What the text gets |
+|---|---|---|
+| **SoulPanel 1.1 meets a plugin on 1.0** | The server does not find an interface whose second number is lower than the one asked for, and both readers ask with their own. The same way 1.0 would have lost all plugins on 0.2 | Whoever asks looks for 1.0, or 0.2, and reads both. What is there beyond stands in `can` and in the functions, never in the number |
+| **A plugin's own word,** a refusal `sold-out`, gets a meaning in 1.3 | Nothing kept the names of plugins apart from later ones | Our names never contain a point, those a plugin adds have one: `shop.sold-out` |
+| **A new form of area,** a sphere, in a list | `area` is a text with a grammar; what a form means that nobody can read was not said | The forms of a shape stay, a new one is a new shape. A value that does not fit is shown, can be replaced, and is never sent back |
+| **A list that takes 20 seconds** | Nobody had said how long an answer may take | At least 5 seconds, 30 for `apply` and `do`. Longer: `order`, or `busy` |
+| **Portuguese as in Brazil** | The form of `_language` was open | A language tag, `pt-BR`; then the language before the `-`, then English |
+| **A chart on a page of a plugin** | The site draws many kinds the agreement does not name, and draws `text` with headings and links | The kinds of a panel are its own and can change; whoever uses one names an `else`. The signs in `text` and `notice` are named, and all other texts are shown letter by letter |
+| **A secret that counts after a restart** | `counts` belonged to `stored`, which a secret does not have | A secret has `counts` alone |
+
+These fit as they are: a save that takes itself back unless it is confirmed (`keep-1`), renaming an object, a table within an object, one object with more power than the others, secrets within a list, taking back a removal. Two rules for whoever extends the interface came out of them:
+
+- **A new field never changes what those beside it mean.** If it would, it is a new kind with an `else`.
+- **What makes an answer stricter goes only to whoever names it in `_can`.** From everybody else the owner holds back what it is about. And `describe` gets no fields in its request, only hints, since abilities are known after it.
+
+**A hint for text with markup and two values that depend on each other,** which others had asked for, are in 0.2 already: `markup` of a text, and the rule that the owner looks at both values as they would be after the change. Hints that say more beforehand are additions.
+
+**Pages for the settings of the server itself,** tried on paper with those of Soulshale, fit as well: locked values, defaults of a profile (`from: above`), values that count from the next start on, secrets, rules over two pages. What can lock people out has the mark `power`.
+
 Not a gap, but worth knowing: **all or nothing ends where a request ends.** A save larger than `limits` allows is several saves, unless both sides have an ability for saving in parts.
 
 ### 6.6 Before 1.0
 
-- Until then the interface is version `0.<n>`, marked as a draft in `docs/panel.md`; SoulPanel reads only the `0.<n>` it was built with, and says so. Within one `0.<n>` the rules hold already, with their tests; what cannot be done as an addition raises `<n>`.
-- **1.0 comes when all of these have used it on a real server:** SoulEdit (settings), SoulGuard (contents, conflicts, file by hand), SoulPlots (long work), one Java plugin and one WASM plugin not written by the author of the interface; when the test kit has been passed by all of them; when a site one version older and one newer have been tried; and when the paper trial of 6.5 has been repeated with what was learnt.
+- Until then the interface is version `0.<n>`, marked as a draft in `docs/panel.md`. Within one `0.<n>` the rules hold already, with their tests; what cannot be done as an addition raises `<n>`.
+- **1.0 comes when all of these are there** (31 December 2026):
+
+| Condition | State |
+|---|---|
+| Used on a real server by SoulEdit (settings), SoulGuard (contents, conflicts, file by hand) and SoulPlots (long work) | **met,** native and as WASM; SoulWorlds as well |
+| The same by one Java plugin and one WASM plugin not written by the author of the interface | **met,** by `examples/shop-wasm`, which was written from the documentation alone; `scripts/trial_shops.py` runs both. Nobody outside this project has done it yet. One more plugin, with values such as a server has, is written from the final text before 1.0 |
+| The test kit passed by all of them | **met** |
+| A site one version older and one newer tried | **open.** Possible since 0.1.0 is out; so far only invented messages, `site/tests/newer.test.ts` |
+| The paper trial of 6.5 repeated | **done;** its findings go into the text first |
+| Recorded messages of all of them, read by plugin and site (6.7) | **open.** So far only those of the made-up shop and the one in Java, read by SoulKit |
+
+- **1.0 is 0.2 with additions, and no owner loses pages.** `scripts/interface-lock` compares the two like any later versions. SoulPanel and SoulMCP read 0.2 for as long as there is a 1.x. SoulKit offers 0.2 beside 1.0 until the middle of 2027, since the first SoulPanel reads only 0.2: the server keeps one offer for each first number, and each reader takes the one it knows. So plugins and SoulPanel can be updated in any order. A plugin without SoulKit can do the same.
 - Still marked as a draft **after** 1.0, each behind its own ability, until used twice: `item-grid`, areas by dragging, `frame`, `own`, `stream`.
 
 ### 6.7 Checked for good
@@ -655,7 +687,7 @@ Neither can change the other's keys, rights or marks. An agent cannot open a ses
 | Own protocol has a hole | known pattern, few parts, review before launch, version in the link |
 | Authors do not take part | nearly free with SoulKit, example in Java, one description for SoulMCP and Soul2Web as well |
 | Two systems for the same thing (Soul2Web) | clear difference, translator |
-| The interface freezes a mistake | section 6.6: draft until five plugins have used it |
+| The interface freezes a mistake | section 6.6: draft until five plugins have used it, and three rounds on paper (6.5) |
 | Marks are wrong | unmarked is `power`; list in the check; the owner can make it stricter |
 | The catalog becomes endless | a block comes when a real page needs it; P1 holds what section 11 of the specification uses |
 | Slow foreign plugin holds up its own events | one question at a time, time limits, said in the reference |
