@@ -435,3 +435,13 @@ test('another_language_asks_for_the_pages_anew_and_loses_nothing_typed', async (
   // Typed on the page "Settings" of another language, it is told under the title of now.
   assert.equal(panel.entries()[0]?.where, panel.titleOf(settings));
 });
+
+test('a_change_from_outside_that_waits_for_a_restart_is_listed_at_once', async () => {
+  const { panel, server, state } = await talking();
+  await panel.load(settings);
+  const isListed = () =>
+    state().start?.waiting.some(({ path }) => path === 'clipboard.memory') === true;
+  assert.equal(isListed(), false);
+  server.changeFromOutside(settings, { 'clipboard.memory': 128 }, 'Steve');
+  await until('the list names it', isListed);
+});

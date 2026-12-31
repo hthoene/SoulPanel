@@ -478,6 +478,17 @@ export class Panel {
       values: { ...this.#state.values, [key]: known },
       ...(isChanged && { drafts }),
     });
+    this.#compareWaiting(place, values);
+  }
+
+  /** The list of what waits for a restart is of the last start: a file edited by hand changes it too. */
+  #compareWaiting(place: Place, values: Values): void {
+    const { start } = this.#state;
+    if (!start) return;
+    const listed = new Set(start.waiting.map((one) => keyOf(one.place, one.path)));
+    const isOther = ([path, { until, isUnclear }]: [string, Stamped]) =>
+      (until !== undefined || isUnclear === true) !== listed.has(keyOf(place, path));
+    if ([...values].some(isOther)) void this.#start();
   }
 
   /** The person has seen this value already, or has sent it: only its version is another one. */
