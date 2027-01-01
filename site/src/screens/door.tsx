@@ -8,7 +8,7 @@ export function Door({
   early = false,
   children,
 }: {
-  /** Nothing is heard yet. */
+  /** Before a session, when the typeface may still be on its way and would move everything. */
   readonly early?: boolean;
   readonly children: ReactNode;
 }) {
@@ -41,7 +41,7 @@ export function Command({ text }: { readonly text: string }) {
 export function CodeScreen({ code }: { readonly code: string }) {
   const spoken = code.split('').join(' ');
   return (
-    <Door>
+    <Door early>
       <h1>{t('Is this you?')}</h1>
       <p>{t('Type this in the game. Then your server opens here by itself.')}</p>
       <p className="sp-code" role="img" aria-label={t('Code {spoken}', { spoken })}>
@@ -65,7 +65,7 @@ export function CodeScreen({ code }: { readonly code: string }) {
 /** Somebody opened the page itself, or a link that is not whole. */
 export function NoLinkScreen({ damaged }: { readonly damaged: boolean }) {
   return (
-    <Door>
+    <Door early>
       <h1>{damaged ? t('This link is not complete') : t('Set up your server here')}</h1>
       <p>
         {damaged
@@ -80,7 +80,7 @@ export function NoLinkScreen({ damaged }: { readonly damaged: boolean }) {
 /** Until the game server is heard. It appears only if that takes a moment. */
 export function ConnectingScreen({ again }: { readonly again: boolean }) {
   return (
-    <Door early={!again}>
+    <Door early>
       <div className="sp-late">
         <h1>{again ? t('Your server cannot be reached') : t('Looking for your server')}</h1>
         <p className="sp-waiting" role="status">

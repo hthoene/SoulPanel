@@ -93,7 +93,8 @@
   }
 }
 
-/* The typeface would hold up the code, which comes over the same line. */
+/* The typeface would hold up the code, which comes over the same line, and move it when it is there. */
 .sp-door-early {
-  font-family: system-ui, sans-serif;
+  --s2g-font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--s2g-font-sans);
 }

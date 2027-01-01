@@ -192,7 +192,7 @@ async function trial(way: string, folder: string, program?: string) {
   const large = await mine.see<number>('panel.ask(1048576)');
   done(`20 bytes there and back in ${small} ms, 1 MB in ${large} ms`);
 
-  await mine.call('Page.reload');
+  await mine.reload();
   await hears(mine, 'open');
   game.hear('restart');
   await hears(mine, 'lost');
