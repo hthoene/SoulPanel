@@ -56,6 +56,8 @@ def trial(kind, shop):
         folder = next(server.folder.glob("plugins/**/config.toml")).parent.relative_to(server.folder)
 
     ask(server, f"shop-visitor price {plugin}", rf"TRIAL {plugin} costs \d")
+    line = ask(server, f"shop-visitor both {plugin}", rf"TRIAL {plugin} (answers|does not answer) both")
+    server.check("version 1.0 and the draft 0.2 answer the same", "0 differ" in line, line)
     for number in range(1, KILLS + 1):
         start = server.say(f"shop-visitor hammer {plugin}")
         server.wait_for(rf"TRIAL {plugin} saved", 30, start)

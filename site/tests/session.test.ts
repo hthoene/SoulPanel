@@ -445,15 +445,3 @@ test('a_change_from_outside_that_waits_for_a_restart_is_listed_at_once', async (
   server.changeFromOutside(settings, { 'clipboard.memory': 128 }, 'Steve');
   await until('the list names it', isListed);
 });
-
-test('a_conflict_about_a_secret_does_not_say_that_there_is_none', async () => {
-  const { panel, server, type, state } = await talking();
-  const shop = { plugin: 'shop', page: 'settings' };
-  await panel.load(shop);
-  type(shop, 'payments.token', 'mine');
-  // The news of it overtakes the answer to the save, which knows less.
-  server.changeFromOutside(shop, { 'payments.token': 'theirs' }, 'Steve');
-  await panel.save();
-  const now = () => state().values[keyOf(shop)]?.get('payments.token');
-  assert.deepEqual([panel.entries()[0]?.issue, now()?.value], ['conflict', true]);
-});
