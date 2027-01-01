@@ -551,7 +551,7 @@ function Body({
   const problems = useEntries().filter(
     ({ key, issue }) =>
       key.startsWith(prefix) &&
-      (issue === 'conflict' || issue === 'mistake' || issue === 'refused'),
+      (issue === 'conflict' || issue === 'mistake' || issue === 'unadded' || issue === 'refused'),
   );
   const removed = line.state === 'removed';
   return (

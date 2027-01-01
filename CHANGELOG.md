@@ -2,6 +2,14 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.2.1
+
+- **Fixed: a name or word that stands in a line with "Add" and was not added yet is no longer lost** when the page is left, saved or loaded anew. It counts as an unsaved change: the bar names it, the summary before saving leads to it, and nothing is made of it until you add or clear it.
+- **Fixed:** the window can no longer be scrolled a little beyond its end while something in the menu has unsaved changes.
+- **Fixed:** the page of a plugin no longer appears up to 0.3 s late after loading it anew. That happened each time when another plugin was slow to answer, and now and then without one.
+- **Fixed:** the log, the sessions, the proposals and the settings as a file appear about 0.2 s sooner when they are opened for the first time.
+- **Fixed:** a page with lists, tables of values or other larger controls no longer jumps while it is loaded for the first time.
+
 ## 0.2.0 (2027-01-01)
 
 - **Needs Soulshale 0.1.0-beta.42 or newer.**

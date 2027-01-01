@@ -1,5 +1,7 @@
-import { type ComponentType, createElement, lazy, useState } from 'react';
+import { type ComponentType, createElement, lazy } from 'react';
 import { dress, fetched } from '../fetched.ts';
+import { separate, useSeparate } from '../separate.ts';
+import { Shape } from './shape.tsx';
 import type { Where } from '../fields/use-field.ts';
 import type { Block, Item, Verb } from '../protocol.ts';
 import type { ReadItems } from '../read/page.ts';
@@ -59,19 +61,15 @@ export const heavyShow = (
 export function heavy<B extends Block>(
   fetch: () => Promise<{ default: ComponentType<BlockProps<B>> }>,
 ): Pick<BlockKind<B>, 'Draw' | 'load'> {
-  let ready: ComponentType<BlockProps<B>> | undefined;
-  const load = async () => {
-    const [file] = await Promise.all([fetch(), dress('more')]);
-    ready = file.default;
-    return file;
-  };
-  const Late = lazy(() => fetched(load));
-  // A `lazy` component waits once even if its file is here, and React then shows it 300 ms later.
+  const file = separate(async () => {
+    const [{ default: View }] = await Promise.all([fetch(), dress('more')]);
+    return View;
+  });
   const Draw = (props: BlockProps<B>) => {
-    const [View] = useState<ComponentType<BlockProps<B>>>(() => ready ?? Late);
-    return createElement(View, props);
+    const View = useSeparate(file);
+    return View ? createElement(View, props) : createElement(Shape);
   };
-  return { Draw, load };
+  return { Draw, load: file.load };
 }
 
 /** Forgets the type of its blocks: `read` makes them and nobody else gives it others. */

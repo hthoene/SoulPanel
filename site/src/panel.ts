@@ -16,6 +16,7 @@ import {
 } from './drafts.ts';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
 import { kindOf, mistake, showOwn } from './fields/register.ts';
+import { sayUnadded, type Unadded } from './fields/unadded.tsx';
 import { moves, undoMove } from './order.ts';
 import {
   type Condition,
@@ -101,7 +102,7 @@ export type State = {
 };
 
 /** What stands between a draft and its save. */
-export type Issue = 'conflict' | 'mistake' | 'refused' | 'locked' | 'gone';
+export type Issue = 'conflict' | 'mistake' | 'unadded' | 'refused' | 'locked' | 'gone';
 
 /** One line of the summary. An order has one for each object that moves. */
 export type Entry = {
@@ -490,6 +491,16 @@ export class Panel {
       if (!draft || draft.version === now.version) continue;
       const kind = kindOf(draft.field);
       const joined = kind?.join?.(draft.was, draft.value, now.value);
+      if (draft.unadded && !kind?.secret) {
+        // Only what was not added is theirs, or all the rest is there already.
+        const mine = joined ?? draft.value;
+        if (same(mine, now.value) || same(draft.value, draft.was)) {
+          const next = { ...draft, value: now.value, was: now.value, version: now.version };
+          drafts.set(keyOf(place, path), next);
+          isChanged = true;
+          continue;
+        }
+      }
       // A password is never sent, so it cannot turn out to be the same.
       if (!kind?.secret && same(joined ?? draft.value, now.value)) {
         drafts.delete(keyOf(place, path));
@@ -540,10 +551,22 @@ export class Panel {
 
   /** Notes a change. One that leads back to the present value is none. */
   change(
-    change: Pick<Draft, 'place' | 'home' | 'where' | 'field' | 'value' | 'names' | 'move'>,
+    change: Pick<
+      Draft,
+      'place' | 'home' | 'where' | 'field' | 'value' | 'names' | 'move' | 'unadded'
+    >,
   ): void {
     this.#set({ drafts: this.#with(this.#state.drafts, change), outcome: undefined });
     if (flag(change.field.raw, 'tell') && this.connection.can.has('do-1')) this.#tell(change);
+  }
+
+  /** Keeps what was typed for a value and not added. The value stays as it is. */
+  note(where: Pick<Draft, 'place' | 'home' | 'where' | 'field'>, unadded: Unadded): void {
+    const value = this.valueOf(where.place, where.field.path);
+    this.#set({
+      drafts: this.#with(this.#state.drafts, { ...where, value, unadded }),
+      outcome: undefined,
+    });
   }
 
   readonly #telling = new Map<string, ReturnType<typeof setTimeout>>();
@@ -692,7 +715,9 @@ export class Panel {
     const was = before?.was ?? now?.value ?? null;
     // While another value is on its way, going back to the one before is a change as well.
     const isBack = same(value, was) || (now !== undefined && same(value, now.value));
-    if (isBack && !this.#sent.has(key)) next.delete(key);
+    const unadded = change.unadded ?? before?.unadded ?? {};
+    const isUnadded = Object.keys(unadded).length > 0;
+    if (isBack && !isUnadded && !this.#sent.has(key)) next.delete(key);
     else {
       const version = before?.version ?? now?.version ?? NOT_THERE;
       const names: Names = new Map([...(before?.names ?? []), ...(change.names ?? [])]);
@@ -707,6 +732,7 @@ export class Panel {
         version,
         ...isNamed,
         ...(move && { move }),
+        ...(isUnadded && { unadded }),
       });
     }
     return next;
@@ -788,7 +814,7 @@ export class Panel {
   undo(key: string): void {
     const sent = this.#sent.get(key);
     if (sent && !sent.move && !sent.field.path.startsWith('@') && !kindOf(sent.field)?.secret) {
-      this.change({ ...sent, value: sent.was });
+      this.change({ ...sent, value: sent.was, unadded: {} });
       return;
     }
     const drafts = new Map(this.#state.drafts);
@@ -963,6 +989,8 @@ export class Panel {
     if (field.path === NEW || field.path === REMOVED) {
       return [{ ...entry, title: entry.where, was: '' }];
     }
+    // Nothing else is changed, so there is no old and new: the reason says it all.
+    if (draft.unadded && same(was, value)) return [{ ...entry, was: '', now: '' }];
     if (kind?.parts) {
       const { add, take } = kind.parts(was, value);
       const named = (list: readonly Value[]) =>
@@ -1015,6 +1043,8 @@ export class Panel {
     }
     const text = this.#mistake(draft, value);
     if (text) return { issue: 'mistake', text };
+    const open = sayUnadded(field, draft.unadded);
+    if (open) return { issue: 'unadded', text: open };
     return refused ? { issue: 'refused', text: refused } : {};
   }
 
@@ -1047,7 +1077,7 @@ export class Panel {
   async save(why = ''): Promise<void> {
     const sendable = new Set(
       this.#listed()
-        .all.filter(({ issue }) => issue !== 'locked' && issue !== 'gone')
+        .all.filter(({ issue, draft }) => issue !== 'locked' && issue !== 'gone' && !draft.unadded)
         .map(({ draft }) => draft),
     );
     const all = [...this.#state.drafts].filter(([, draft]) => sendable.has(draft));
@@ -1080,7 +1110,10 @@ export class Panel {
   /** What was taken back while it was on its way is no change if it did not arrive. */
   #dropUnchanged(sent: Drafts): void {
     const drafts = [...this.#state.drafts];
-    const left = drafts.filter(([key, { was, value }]) => !sent.has(key) || !same(was, value));
+    const left = drafts.filter(
+      ([key, { was, value, unadded }]) =>
+        !sent.has(key) || unadded !== undefined || !same(was, value),
+    );
     if (left.length < drafts.length) this.#set({ drafts: new Map(left) });
   }
 
@@ -1089,7 +1122,9 @@ export class Panel {
     const drafts = new Map(this.#state.drafts);
     for (const [key, { value }] of sent) {
       const present = drafts.get(key);
-      if (present && same(present.value, value)) drafts.delete(key);
+      if (!present || !same(present.value, value)) continue;
+      if (present.unadded) drafts.set(key, { ...present, value: present.was });
+      else drafts.delete(key);
     }
     const outcome = { saved: [], problems: [], waiting: [], proposed: sent.size };
     this.#set({ drafts, outcome });
@@ -1281,7 +1316,7 @@ export class Panel {
       [...sent]
         .filter(([key, { value }]) => {
           const present = this.#state.drafts.get(key);
-          return present && !same(present.value, value);
+          return present && (present.unadded !== undefined || !same(present.value, value));
         })
         .map(([key]) => key),
     );

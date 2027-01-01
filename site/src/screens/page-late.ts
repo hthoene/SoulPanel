@@ -1,24 +1,18 @@
-import { type ComponentType, createElement, lazy, Suspense, useState } from 'react';
+import { createElement, Suspense } from 'react';
 import { views } from '../blocks/kind.ts';
 import { Shape } from '../blocks/shape.tsx';
-import { fetched } from '../fetched.ts';
 import { loadControls } from '../fields/kind.ts';
+import { separate, useSeparate } from '../separate.ts';
 import type { Place } from '../protocol.ts';
 
-type Props = { readonly place: Place };
-
-let ready: ComponentType<Props> | undefined;
-
 /** What every page needs, and the start page does without. */
-export async function loadPage() {
+export const page = separate(async () => {
   const [file] = await Promise.all([import('./page.tsx'), loadControls(), views()]);
-  ready = file.PageScreen;
-  return { default: ready };
-}
+  return file.PageScreen;
+});
 
-const Late = lazy(() => fetched(loadPage));
-
-export function PageScreen(props: Props) {
-  const [View] = useState<ComponentType<Props>>(() => ready ?? Late);
-  return createElement(Suspense, { fallback: createElement(Shape) }, createElement(View, props));
+export function PageScreen(props: { readonly place: Place }) {
+  const View = useSeparate(page);
+  const shape = createElement(Shape);
+  return createElement(Suspense, { fallback: shape }, View ? createElement(View, props) : shape);
 }

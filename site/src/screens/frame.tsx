@@ -6,24 +6,17 @@ import { SearchField } from '@slop2gether/react/search-field';
 import { SidebarItem } from '@slop2gether/react/sidebar-item';
 import { SkipLink } from '@slop2gether/react/skip-link';
 import { Toast } from '@slop2gether/react/toast';
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { createElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Shape } from '../blocks/shape.tsx';
-import { dress, fetched } from '../fetched.ts';
+import { dress } from '../fetched.ts';
+import { separate, useSeparate } from '../separate.ts';
 import { Logo, SearchIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { Boundary } from '../parts/boundary.tsx';
 import { chosenMode, type Mode, setMode } from '../parts/mode.ts';
 import { useEntries, usePanel, usePart } from '../panel.ts';
 import type { Place, Start } from '../protocol.ts';
-import { addressOf, ownAddress, useRoute } from '../route.ts';
+import { addressOf, type Own, ownAddress, useRoute } from '../route.ts';
 import { keyOf } from '../values.ts';
 import { OWN_TITLES, ownPages } from './own-pages.ts';
 import { PageScreen } from './page-late.ts';
@@ -36,10 +29,15 @@ import { locale, number, plural, rich, t } from '../text.ts';
 /** How a session ends: `forget` also removes everything this browser has kept. */
 type Way = 'end' | 'forget';
 
-const OwnScreen = lazy(async () => {
-  const [file] = await Promise.all([fetched(() => import('./own.tsx')), dress('more')]);
-  return file;
+const ownScreen = separate(async () => {
+  const [file] = await Promise.all([import('./own.tsx'), dress('more')]);
+  return file.default;
 });
+
+function OwnScreen({ own }: { readonly own: Own }) {
+  const View = useSeparate(ownScreen);
+  return View ? createElement(View, { own }) : <Shape />;
+}
 
 /** With more plugins than this only the one at hand is unfolded, and a filter helps. */
 const FEW = 6;
@@ -172,15 +170,7 @@ export function Frame() {
           </div>
         )}
         <Boundary key={key}>
-          {place ? (
-            <PageScreen place={place} />
-          ) : own ? (
-            <Suspense fallback={<Shape />}>
-              <OwnScreen own={own} />
-            </Suspense>
-          ) : (
-            <StartScreen />
-          )}
+          {place ? <PageScreen place={place} /> : own ? <OwnScreen own={own} /> : <StartScreen />}
         </Boundary>
         {start && <Whose key={`whose ${key}`} server={start.server} />}
       </AppShell>

@@ -14,8 +14,9 @@ body > .sp-hidden {
   inset-block-start: 0;
 }
 
-/* Holds the hidden labels of its fields: outside of it they would make the window scroll too. */
-.s2g-app-shell-main {
+/* They hold their hidden labels: outside of them these would make the window scroll too. */
+.s2g-app-shell-main,
+.s2g-sidebar-item {
   position: relative;
 }
 

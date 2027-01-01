@@ -5,8 +5,9 @@ import { Notice } from '@slop2gether/react/notice';
 import { PageHeader } from '@slop2gether/react/page-header';
 import { Skeleton } from '@slop2gether/react/skeleton';
 import { TextLink } from '@slop2gether/react/text-link';
-import { lazy, Suspense, useEffect } from 'react';
-import { dress, fetched } from '../fetched.ts';
+import { createElement, useEffect } from 'react';
+import { dress } from '../fetched.ts';
+import { separate, useSeparate } from '../separate.ts';
 import { drawCardLater } from '../parts/draw-later.ts';
 import { usePanel, usePart } from '../panel.ts';
 import { addressOf, ownAddress } from '../route.ts';
@@ -15,9 +16,9 @@ import { ownPages } from './own-pages.ts';
 import { ago } from '../values.ts';
 import { number, plural, t } from '../text.ts';
 
-const WorkList = lazy(async () => {
-  const [file] = await Promise.all([fetched(() => import('./work-list.tsx')), dress('more')]);
-  return file;
+const workList = separate(async () => {
+  const [file] = await Promise.all([import('./work-list.tsx'), dress('more')]);
+  return file.default;
 });
 
 const skeletons = [1, 2, 3].map((n) => <Skeleton key={n} variant="image" />);
@@ -33,6 +34,7 @@ export function StartScreen() {
   const isKnown = start !== undefined;
   // What is said above the plugins would push them down, so all of it comes at once.
   const isComplete = usePart((state) => state.isLookedAt) && isKnown;
+  const WorkList = useSeparate(workList, isComplete && hasWork);
   useEffect(() => {
     if (isKnown) void panel.loadLog();
   }, [panel, isKnown]);
@@ -88,64 +90,70 @@ export function StartScreen() {
         </Notice>
       )}
       {/* The list of work comes in a file of its own, and the plugins stand below it. */}
-      <Suspense fallback={<div className="sp-plugins">{skeletons}</div>}>
-        {isComplete && hasWork && <WorkList />}
-        <div className="sp-start" data-waits={log ? undefined : ''}>
-          <section aria-label={t('Plugins')} className="sp-plugins">
-            {isComplete && !plugins.length && (
-              <EmptyState
-                heading={t('No plugin has pages yet')}
-                description={t(
-                  'Plugins that can be set up here appear by themselves as soon as they are on your server.',
-                )}
-              />
-            )}
-            {!isComplete && skeletons}
-            {(isComplete ? plugins : []).map(
-              ({ id, title, version, help, state, pages, settings }) => (
-                <Card key={id} ref={drawCardLater} heading={title} headingAs="h2">
-                  <p className="sp-help">{[help, version].filter(Boolean).join(' · ')}</p>
-                  {state && <p>{state}</p>}
-                  <ul className="sp-page-links">
-                    {pages.map((page) => (
-                      <li key={page.id}>
-                        <a href={addressOf({ plugin: id, page: page.id })}>
-                          <span>{page.title}</span>
-                          {page.count !== undefined && <span>{number(page.count)}</span>}
-                        </a>
-                      </li>
-                    ))}
-                    {settings.size > 0 && (
-                      <li>
-                        <a href={ownAddress('settings-file', new URLSearchParams({ plugin: id }))}>
-                          <span>{t('Settings as a file')}</span>
-                        </a>
-                      </li>
-                    )}
-                  </ul>
-                </Card>
-              ),
-            )}
-          </section>
-          {log !== undefined && log.length > 0 && (
-            <section className="sp-log">
-              <h2>{t('Last changes')}</h2>
-              <ActivityTimeline
-                items={log.map(({ id, at, person, text, detail }) => ({
-                  id,
-                  ...onTimeline(at),
-                  time: ago(at),
-                  event: [person, text].filter(Boolean).join(' · '),
-                  details: detail?.replaceAll('\n', '; '),
-                }))}
-              />
-              {ownPages(panel).includes('log') && (
-                <TextLink href={ownAddress('log')}>{t('The whole log')}</TextLink>
+      {isComplete && hasWork && !WorkList ? (
+        <div className="sp-plugins">{skeletons}</div>
+      ) : (
+        <>
+          {isComplete && hasWork && WorkList && createElement(WorkList)}
+          <div className="sp-start" data-waits={log ? undefined : ''}>
+            <section aria-label={t('Plugins')} className="sp-plugins">
+              {isComplete && !plugins.length && (
+                <EmptyState
+                  heading={t('No plugin has pages yet')}
+                  description={t(
+                    'Plugins that can be set up here appear by themselves as soon as they are on your server.',
+                  )}
+                />
+              )}
+              {!isComplete && skeletons}
+              {(isComplete ? plugins : []).map(
+                ({ id, title, version, help, state, pages, settings }) => (
+                  <Card key={id} ref={drawCardLater} heading={title} headingAs="h2">
+                    <p className="sp-help">{[help, version].filter(Boolean).join(' · ')}</p>
+                    {state && <p>{state}</p>}
+                    <ul className="sp-page-links">
+                      {pages.map((page) => (
+                        <li key={page.id}>
+                          <a href={addressOf({ plugin: id, page: page.id })}>
+                            <span>{page.title}</span>
+                            {page.count !== undefined && <span>{number(page.count)}</span>}
+                          </a>
+                        </li>
+                      ))}
+                      {settings.size > 0 && (
+                        <li>
+                          <a
+                            href={ownAddress('settings-file', new URLSearchParams({ plugin: id }))}
+                          >
+                            <span>{t('Settings as a file')}</span>
+                          </a>
+                        </li>
+                      )}
+                    </ul>
+                  </Card>
+                ),
               )}
             </section>
-          )}
-        </div>
-      </Suspense>
+            {log !== undefined && log.length > 0 && (
+              <section className="sp-log">
+                <h2>{t('Last changes')}</h2>
+                <ActivityTimeline
+                  items={log.map(({ id, at, person, text, detail }) => ({
+                    id,
+                    ...onTimeline(at),
+                    time: ago(at),
+                    event: [person, text].filter(Boolean).join(' · '),
+                    details: detail?.replaceAll('\n', '; '),
+                  }))}
+                />
+                {ownPages(panel).includes('log') && (
+                  <TextLink href={ownAddress('log')}>{t('The whole log')}</TextLink>
+                )}
+              </section>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }

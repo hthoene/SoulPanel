@@ -1,6 +1,7 @@
 import type { Field, Names, Place, Stamped, Value } from '../protocol.ts';
 import { type Draft, type Entry, useEntry, usePanel, usePart } from '../panel.ts';
 import { keyOf } from '../values.ts';
+import type { Unadded } from './unadded.tsx';
 
 /** Where a field stands: its values, the page that brings them, and how to name it. */
 export type Where = Pick<Draft, 'place' | 'home' | 'where'>;
@@ -12,7 +13,8 @@ export type FieldState = {
   readonly draft: Draft | undefined;
   /** The unsaved change, if there is one. */
   readonly entry: Entry | undefined;
-  readonly set: (value: Value, names?: Names) => void;
+  readonly set: (value: Value, names?: Names, unadded?: Unadded) => void;
+  readonly note: (unadded: Unadded) => void;
 };
 
 export function useField({ place, home, where }: Where, field: Field): FieldState {
@@ -26,8 +28,17 @@ export function useField({ place, home, where }: Where, field: Field): FieldStat
     now,
     draft,
     entry: useEntry(key),
-    set: (value, names) =>
-      panel.change({ place, home, where, field, value, ...(names?.size && { names }) }),
+    set: (value, names, unadded) =>
+      panel.change({
+        place,
+        home,
+        where,
+        field,
+        value,
+        ...(names?.size && { names }),
+        ...(unadded && { unadded }),
+      }),
+    note: (unadded) => panel.note({ place, home, where, field }, unadded),
   };
 }
 
@@ -36,11 +47,12 @@ export function anchorOf(place: Place, path: string): string {
   return `field:${keyOf(place, path).replaceAll('\n', ':')}`;
 }
 
-/** What takes the keys in the row of a field: of several parts the one with a mistake. */
+/** What takes the keys in the row of a field: of several parts the one with something to do. */
 export function controlOf(id: string): HTMLElement | null | undefined {
   const row = document.getElementById(`${id}-row`)?.querySelector('.s2g-setting-row-control');
   return (
     row?.querySelector<HTMLElement>(':is(input, textarea, select)[aria-invalid="true"]') ??
+    row?.querySelector<HTMLElement>('[data-unadded] input') ??
     row?.querySelector<HTMLElement>(':is(input, textarea, select, button)')
   );
 }

@@ -5,7 +5,7 @@ import { settleFont } from './font.ts';
 import { Panel, PanelContext, usePart } from './panel.ts';
 import { Boundary } from './parts/boundary.tsx';
 import { EndScreen } from './screens/end.tsx';
-import { loadPage } from './screens/page-late.ts';
+import { page } from './screens/page-late.ts';
 import { Frame } from './screens/frame.tsx';
 
 /** What is behind the door: the session while it is open, and what is left of it afterwards. */
@@ -38,7 +38,8 @@ function Screen() {
   }, [isAtRisk]);
 
   useEffect(() => {
-    void loadPage()
+    void page
+      .load()
       .catch(() => undefined)
       .then(loadAhead);
   }, []);

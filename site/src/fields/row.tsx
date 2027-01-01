@@ -9,6 +9,7 @@ import { keyOf, same } from '../values.ts';
 import { Follows } from './follows.tsx';
 import { isWide, kindOf, show, showOwn } from './register.ts';
 import { needsOf, useFollowed } from './use-followed.ts';
+import { KeepsUnadded } from './unadded.tsx';
 import { anchorOf, controlOf, useField, type Where } from './use-field.ts';
 import { later, t } from '../text.ts';
 import { text } from '../read/parts.ts';
@@ -63,7 +64,7 @@ const secretWords = (now: Stamped | undefined): string =>
 
 /** A setting with its explanation, its control and everything that can be said about its value. */
 export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }: Props) {
-  const { key, value, now, draft, entry, set } = useField(where, field);
+  const { key, value, now, draft, entry, set, note } = useField(where, field);
   const names: Names = useMemo(
     () => new Map([...(now?.names ?? []), ...(draft?.names ?? [])]),
     [now?.names, draft?.names],
@@ -83,7 +84,7 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
   const locked = isBarred || Control === undefined;
   const aboveTitle = text(field.raw, 'above-title');
   const inherits = now?.above !== undefined || aboveTitle !== undefined;
-  const isInherited = inherits && value === null;
+  const isInherited = inherits && value === null && !draft?.unadded;
   const followed = useFollowed(where.place, field.path, needsOf(field.raw));
   // Whoever types a value of their own means that one.
   const would = draft ? undefined : followed;
@@ -156,78 +157,84 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
       data-size={field.size === 'short' && !isWide(field) ? 'short' : undefined}
       data-kind={field.kind}
     >
-      <SettingRow
-        label={<span id={`${id}-title`}>{field.title}</span>}
-        status={
-          entry &&
-          entry.issue !== 'conflict' && (
-            <>
-              <span className="sp-was">
-                {kind?.parts ? t('Changed') : t('was {value}', { value: entry.was })}
-              </span>
-              {' · '}
-              <Button
-                aria-label={t('Undo the change of {title}', { title: field.title })}
-                onClick={({ detail }) => {
-                  entry.undo();
-                  // This button is gone then. A finger needs no new place, and no keyboard on the screen.
-                  if (detail === 0) setTimeout(() => controlOf(id)?.focus());
-                }}
-              >
-                {t('Undo')}
-              </Button>
-            </>
-          )
-        }
-        description={
-          (field.help !== undefined || notes.length > 0) && (
-            <>
-              {field.help}
-              {notes.length > 0 && <span className="sp-notes">{notes}</span>}
-            </>
-          )
-        }
-        error={problem ? entry.text : undefined}
-      >
-        {locked ? (
-          <Locked>
-            {kind?.secret ? secretWords(now) : (wouldBe ?? showOwn(field, value, now, names))}
-          </Locked>
-        ) : isInherited ? (
-          <Inherited
-            id={id}
-            title={field.title}
-            words={now?.above === undefined ? undefined : show(field, now.above, names)}
-            from={aboveTitle}
-            set={() => set(now?.above ?? startOf({ ...field, optional: false }))}
-          />
-        ) : inherits ? (
-          <Own field={field} clear={() => set(null)}>
-            {(props) => (
-              <Control
-                {...props}
-                field={field}
-                place={where.place}
-                value={value}
-                now={now}
-                names={names}
-                set={set}
-                id={id}
-              />
-            )}
-          </Own>
-        ) : (
-          <Control
-            field={field}
-            place={where.place}
-            value={value}
-            now={now}
-            names={names}
-            set={set}
-            id={id}
-          />
-        )}
-      </SettingRow>
+      <KeepsUnadded all={draft?.unadded} note={note}>
+        <SettingRow
+          label={<span id={`${id}-title`}>{field.title}</span>}
+          status={
+            entry &&
+            entry.issue !== 'conflict' && (
+              <>
+                <span className="sp-was">
+                  {entry.issue === 'unadded' && !entry.was
+                    ? t('Not added yet')
+                    : kind?.parts
+                      ? t('Changed')
+                      : t('was {value}', { value: entry.was })}
+                </span>
+                {' · '}
+                <Button
+                  aria-label={t('Undo the change of {title}', { title: field.title })}
+                  onClick={({ detail }) => {
+                    entry.undo();
+                    // This button is gone then. A finger needs no new place, and no keyboard on the screen.
+                    if (detail === 0) setTimeout(() => controlOf(id)?.focus());
+                  }}
+                >
+                  {t('Undo')}
+                </Button>
+              </>
+            )
+          }
+          description={
+            (field.help !== undefined || notes.length > 0) && (
+              <>
+                {field.help}
+                {notes.length > 0 && <span className="sp-notes">{notes}</span>}
+              </>
+            )
+          }
+          error={problem ? entry.text : undefined}
+        >
+          {locked ? (
+            <Locked>
+              {kind?.secret ? secretWords(now) : (wouldBe ?? showOwn(field, value, now, names))}
+            </Locked>
+          ) : isInherited ? (
+            <Inherited
+              id={id}
+              title={field.title}
+              words={now?.above === undefined ? undefined : show(field, now.above, names)}
+              from={aboveTitle}
+              set={() => set(now?.above ?? startOf({ ...field, optional: false }))}
+            />
+          ) : inherits ? (
+            <Own field={field} clear={() => set(null, undefined, {})}>
+              {(props) => (
+                <Control
+                  {...props}
+                  field={field}
+                  place={where.place}
+                  value={value}
+                  now={now}
+                  names={names}
+                  set={set}
+                  id={id}
+                />
+              )}
+            </Own>
+          ) : (
+            <Control
+              field={field}
+              place={where.place}
+              value={value}
+              now={now}
+              names={names}
+              set={set}
+              id={id}
+            />
+          )}
+        </SettingRow>
+      </KeepsUnadded>
       {entry?.issue === 'conflict' && (
         <Conflict
           entry={entry}

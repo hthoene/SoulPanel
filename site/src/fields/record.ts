@@ -49,5 +49,6 @@ export const record = fieldKind<RecordField>({
   },
   start: ({ parts }) => recordOf(parts),
   wide: true,
+  inner: ({ parts }) => parts,
   Control: late(() => import('./record-view.tsx')),
 });

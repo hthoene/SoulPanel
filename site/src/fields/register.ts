@@ -9,7 +9,7 @@ import { code } from './code.ts';
 import { color } from './color.ts';
 import { date } from './date.ts';
 import { duration } from './duration.ts';
-import type { FieldKind } from './kind.ts';
+import { type FieldKind, fileOf } from './kind.ts';
 import { list } from './list.ts';
 import { mcText } from './mc-text.ts';
 import { named } from './named.ts';
@@ -26,6 +26,7 @@ import { onOff } from './switch.ts';
 import { tableOfValues } from './table-of-values.ts';
 import { longText, secret, text } from './text.ts';
 import { t } from '../text.ts';
+import type { Separate } from '../separate.ts';
 
 /** Everything that edits a value. A new one is a file and a line here. */
 export const editors: ReadonlyMap<string, FieldKind> = new Map([
@@ -124,6 +125,22 @@ export function readField(kind: string, raw: Fields, base: Field): Field | null 
 
 /** A field whose kind is not known here has none. */
 export const kindOf = (field: Field): FieldKind | undefined => editors.get(field.kind);
+
+/** The files that are still missing to draw these fields. */
+export function missingFor(fields: Iterable<Field>): ReadonlySet<Separate<unknown>> {
+  const missing = new Set<Separate<unknown>>();
+  const look = (field: Field) => {
+    const kind = kindOf(field);
+    const file = fileOf(kind);
+    if (file && !file.ready()) missing.add(file);
+    kind?.inner?.(field).forEach(look);
+  };
+  for (const field of fields) {
+    // What cannot be changed is shown as text.
+    if (field.missing === undefined && field.mark !== 'locked') look(field);
+  }
+  return missing;
+}
 
 /** Whether it needs the whole width, whatever its owner says about the room for it. */
 export function isWide(field: Field): boolean {

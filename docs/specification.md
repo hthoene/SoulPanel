@@ -472,7 +472,7 @@ With SoulKit: name the settings (`settings!` knows type, range, default and expl
 
 ## 9. Saving, step by step, and every failure
 
-1. Changes collect in the page. A bar says how many and where, across pages and plugins.
+1. Changes collect in the page. A bar says how many and where, across pages and plugins. What stands in a line with "Add" and was not added counts as one: it stays there like any other change, nothing is made of it by itself, and saving leads to it first.
 2. *Save* shows a summary: old and new value, grouped by plugin, with marks ("needs a restart", "gives power").
 3. The server checks session, rights and limits, then type and range by the plugin's description, then asks the plugin to check.
 4. `power`: question in the game.

@@ -53,7 +53,7 @@
 .demo-row {
   white-space: nowrap;
 
-  @media (width < 24rem) {
+  @media (width < 32rem) {
     & p > span {
       display: none;
     }
