@@ -256,6 +256,8 @@ def free_port():
 
 
 class Trial:
+    kind_of_browser = Browser
+
     def __init__(self, package, shop, folder, *more, program=None, **env):
         """`more` are other plugins, `program` another service, `env` is for the server."""
         self.port = free_port()
@@ -263,7 +265,7 @@ class Trial:
         self.server = Server()
         self.server.env = env
         self.server.start(folder, {"plugins": [package, shop, copy_of(shop, "zoo"), *more]})
-        self.browser = Browser()
+        self.browser = self.kind_of_browser()
         self.mia = Player(self.server, "Mia")
 
     def check(self, what, is_right, seen=None):

@@ -6,8 +6,8 @@
 set -uo pipefail
 . "$(dirname "$0")/env.sh"
 
-# The site needs the crate of the protocol, for the vectors and the talk; the crates need nothing of
-# the site. Without a known change everything is checked.
+# The site needs the crate of the protocol, for the vectors and the talk, and what the core makes of the
+# recorded messages of plugins; the crates need nothing of the site. Without a known change everything is checked.
 mapfile -t parts < <(python3 - <<'PYTHON'
 import os, sys
 sys.path.insert(0, "scripts")
@@ -17,7 +17,7 @@ files = files or ["Cargo.toml", "site/package.json"]
 code = [f for f in files if not f.startswith("docs/") and not f.endswith(".md")]
 if any(not f.startswith("site/") for f in code):
     print("crates")
-if any(f.startswith(("site/", "scripts/", "crates/soulpanel-wire/")) or "/" not in f for f in code):
+if any(f.startswith(("site/", "scripts/", "crates/soulpanel-wire/", "crates/soulpanel-core/")) or "/" not in f for f in code):
     print("site")
 PYTHON
 )
@@ -45,10 +45,19 @@ documentation() {
     CARGO_TARGET_DIR=$TARGET/clippy RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps
 }
 
+# What the core makes of the recorded messages of plugins, read by the site. Its test writes that down.
+RECORDED=$(cd "$TARGET" && pwd)/recorded.json
+export RECORDED
+rm -f "$RECORDED"
+recorded() (cd site && node --import ./tests/tsx.mjs tests/talk/recorded.ts "$RECORDED")
+
 # The site's cryptography and that of the game server, with each other.
 talk() { node site/tests/talk/run.ts "$TARGET/debug/examples/host" "$@"; }
 talks() {
     local chromium pids=()
+    # Already written if the tests of the core have run.
+    [ -e "$RECORDED" ] || step "recorded messages in the core" cargo test --locked --package=soulpanel-core recorded || return 1
+    step "recorded messages in the site" recorded & pids+=($!)
     # With the packages of the tests nothing is compiled twice.
     step "game server for the talk" cargo build --locked "${packages[@]/#/--package=}" \
         --package=soulpanel-wire --example host || return 1

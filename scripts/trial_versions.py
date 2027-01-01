@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -98,8 +99,29 @@ def program(version):
     return kept
 
 
+class Patient(trial.Browser):
+    """Asks for a page again whose plugin has not answered in time, as its button offers. SoulPanel 0.1.0
+    gives a plugin one second, and a machine under load can take longer. What stays like that fails as ever."""
+
+    LATE = "[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Try again' && /not answer(ed)? (yet|in time)|cannot say which pages/.test(b.parentElement.innerText))"
+
+    def order(self, **order):
+        if "until" not in order:
+            return super().order(**order)
+        end = time.monotonic() + trial.SECONDS * 2
+        while time.monotonic() < end:
+            found = super().order(until=f"({order['until']}) || !!{self.LATE}")
+            if super().order(see=f"!!({order['until']})"):
+                return found
+            report("     ", "the plugin was late, the page is asked for again")
+            super().order(see=f"{self.LATE}?.click()")
+        return super().order(**order)
+
+
 class Versions(trial.Trial):
     def __init__(self, name, *more, panel=None, program=None):
+        if panel:
+            self.kind_of_browser = Patient
         super().__init__(panel or DIST / "soulpanel.soul", DIST / "shop.soul", f"versions-{name}", *more, program=program)
 
     def files(self):
