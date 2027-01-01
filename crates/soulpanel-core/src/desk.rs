@@ -24,7 +24,7 @@ use crate::refusal::{self, Refusal};
 use crate::rights::{For, Grant, INVITE, Known, Of, Rights, Verb, page_name, way};
 use crate::roles::{ADMIN, Role, Roles};
 use crate::save::Saves;
-use crate::server::{Ask, Away};
+use crate::server::{Ask, Away, Offers};
 use crate::session::Over;
 use crate::settings::fits;
 
@@ -111,15 +111,18 @@ pub struct Desk {
     pub(crate) number: u32,
     pub(crate) owner: Owner,
     pub(crate) scope: Scope,
-    way: Way,
+    way: Arc<Way>,
     /// The roles as they were when the session began.
     roles: Arc<Roles>,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     pub(crate) saves: Saves,
     pub(crate) files: Files,
     is_closed: AtomicBool,
     is_looking: AtomicBool,
 }
+
+/// A plugin, and its pages or why it has none.
+pub(crate) type Said = (Offers, Result<Arc<Described>, Message>);
 
 /// Bytes of the name of a language, as in the greeting.
 const LANGUAGE: usize = 35;
@@ -137,6 +140,10 @@ pub(crate) struct State {
     pub open: BTreeMap<Place, String>,
     /// What the plugins have said last of their pages.
     pub plugins: BTreeMap<String, Arc<Described>>,
+    /// Plugins that were late to say that. They get more time the next time.
+    pub slow: BTreeSet<String>,
+    /// Plugins whose late answer the browser is told of when it comes.
+    awaited: BTreeSet<String>,
     /// Pages as their plugins describe them.
     pub pages: BTreeMap<(String, String), Data>,
     /// Values that count after a restart, with what they are called.
@@ -157,6 +164,8 @@ impl State {
     /// What plugins have said of their pages is not true any more, or in another language.
     fn forget_pages(&mut self) {
         self.plugins.clear();
+        self.slow.clear();
+        self.awaited.clear();
         self.pages.clear();
     }
 }
@@ -175,19 +184,21 @@ impl Desk {
             number,
             owner,
             scope,
-            way,
+            way: Arc::new(way),
             roles: shared.roles(),
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 known: Known::default(),
                 browser: String::new(),
                 language: None,
                 can_propose: false,
                 open: BTreeMap::new(),
                 plugins: BTreeMap::new(),
+                slow: BTreeSet::new(),
+                awaited: BTreeSet::new(),
                 pages: BTreeMap::new(),
                 waiting: BTreeMap::new(),
                 saves_left: Bucket::new(saves.min(10.0), saves / 60.0, Instant::now()),
-            }),
+            })),
             saves: Saves::default(),
             files: Files::default(),
             is_closed: AtomicBool::new(false),
@@ -278,6 +289,50 @@ impl Desk {
 
     pub(crate) fn tell(&self, news: Data) {
         (self.way)(news);
+    }
+
+    /// Until when these may say which pages they have: longer if one of them was late before.
+    pub(crate) fn patient(&self, offers: &[Offers], until: Instant) -> Instant {
+        let state = self.state();
+        if offers.iter().any(|one| state.slow.contains(&one.plugin)) {
+            until.max(answer_by("page"))
+        } else {
+            until
+        }
+    }
+
+    /// What counts of a plugin that is late to say which pages it has. What it has said before still
+    /// holds: it would have told of a change.
+    pub(crate) fn late(&self, offers: Offers, is_busy: bool) -> Said {
+        let known = self.known_plugin(&offers.plugin);
+        if let Some(known) = known.filter(|known| known.offers == offers) {
+            return (offers, Ok(known));
+        }
+        self.hears_from(&offers.plugin, is_busy);
+        (offers, Err(Message::new("plugin.state.late")))
+    }
+
+    /// Has the browser ask again once a plugin is free that could not say which pages it has. `is_busy`:
+    /// it was not even asked. One that needs too long each time is not asked over and over.
+    fn hears_from(&self, plugin: &str, is_busy: bool) {
+        let mut state = self.state();
+        let is_first = state.slow.insert(plugin.to_owned());
+        if !(is_busy || is_first) || !state.awaited.insert(plugin.to_owned()) {
+            return;
+        }
+        drop(state);
+        let (state, way) = (Arc::clone(&self.state), Arc::clone(&self.way));
+        let name = plugin.to_owned();
+        let then = move || {
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.awaited.remove(&name);
+            let is_known = state.plugins.contains_key(&name);
+            drop(state);
+            if !is_known {
+                way(data!({ "news": "pages" }));
+            }
+        };
+        self.shared.server.when_free(plugin, Box::new(then));
     }
 
     /// Whether its person may do nothing any more, so that it has to end. Asks the server.

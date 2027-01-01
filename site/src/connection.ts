@@ -22,7 +22,9 @@ import type { Fields } from './wire/news.ts';
 export type Why =
   /** There is no such page or object, or this person may not see it. */
   | 'not-found'
-  /** Anything else: no connection, no answer in time, a plugin that is off. */
+  /** The plugin has not answered in time, or is busy: it may answer later. */
+  | 'late'
+  /** Anything else: no connection, a plugin that is off. */
   | 'other';
 
 /** A question the game server did not answer, with a sentence for the person. */

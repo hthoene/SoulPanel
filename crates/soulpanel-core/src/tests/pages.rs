@@ -58,6 +58,41 @@ fn the_start_names_what_there_is_and_who_does_not_answer() {
 }
 
 #[test]
+fn a_plugin_that_was_late_once_comes_by_itself_and_stays() {
+    let scene = Scene::new("slow", &[("shop", Way::Sleeps)]);
+    let start = || scene.ask(&data!({ "ask": "start" }));
+    let state = |start: &Data| at(start, "plugins/0/state").clone();
+    let late = Data::from("It does not answer yet.");
+    assert_eq!(state(&start()), late);
+    let page = scene.ask(&prices());
+    assert!(format!("{page:?}").contains("It does not answer yet."));
+    assert!(scene.news.lock().unwrap().is_empty());
+
+    // However often it was asked, the browser is told once.
+    let free = || {
+        let all = std::mem::take(&mut *scene.town.when_free.lock().unwrap());
+        let count = all.len();
+        for then in all {
+            then();
+        }
+        (count, scene.news.lock().unwrap().drain(..).count())
+    };
+    assert_eq!(free(), (1, 1));
+    // One that takes too long each time is not asked over and over.
+    assert_eq!(state(&start()), late);
+    assert_eq!(free(), (0, 0));
+
+    scene.town.shops().get_mut("shop").unwrap().way = Way::Fine;
+    assert_eq!(state(&start()), Data::Null);
+    // What it has said holds while it is late again.
+    scene.town.shops().get_mut("shop").unwrap().way = Way::Sleeps;
+    let start = start();
+    assert_eq!(state(&start), Data::Null);
+    assert_eq!(at(&start, "plugins/0/pages/0/id"), &Data::from("prices"));
+    assert_eq!(free(), (0, 0));
+}
+
+#[test]
 fn plugins_on_the_last_draft_and_on_every_1_x_have_their_pages() {
     let all = [
         ("draft", (0, 2)),

@@ -417,6 +417,25 @@ test('what_follows_from_something_typed_is_asked_for_once_and_never_older', asyn
   leave();
 });
 
+test('a_page_whose_plugin_was_late_comes_by_itself_and_keeps_what_was_typed', async () => {
+  const { server, panel, type, state } = await talking();
+  const shop = { plugin: 'shop', page: 'settings' };
+  const leave = panel.visit(shop);
+  await until('the page', () => state().pages[keyOf(shop)]?.state === 'ready');
+  type(shop, 'egg', 21);
+  server.on.add('silent');
+  await panel.load(shop);
+  const page = state().pages[keyOf(shop)];
+  assert.ok(page?.state === 'ready' && page.stale);
+  server.on.delete('silent');
+  await until('the page again', () => {
+    const now = state().pages[keyOf(shop)];
+    return now?.state === 'ready' && !now.stale;
+  });
+  assert.equal(panel.valueOf(shop, 'egg'), 21);
+  leave();
+});
+
 test('another_language_asks_for_the_pages_anew_and_loses_nothing_typed', async () => {
   const { panel, server, type, state, wish } = await talking();
   await panel.load(settings);

@@ -254,7 +254,11 @@ export class Session implements Connection {
     question.failed(
       new NoAnswer(
         said ?? t('Your server did not say why this is not possible.'),
-        word === 'not-found' ? 'not-found' : 'other',
+        word === 'not-found'
+          ? 'not-found'
+          : word === 'no-answer' || word === 'busy'
+            ? 'late'
+            : 'other',
         readFaults(answer),
         answer,
       ),
@@ -321,7 +325,7 @@ export class Session implements Connection {
           ? undefined
           : setTimeout(() => {
               give();
-              failed(new NoAnswer(t('Your server has not answered in time.')));
+              failed(new NoAnswer(t('Your server has not answered in time.'), 'late'));
             }, limit);
       this.#questions.set(number, {
         done: (answer) => {

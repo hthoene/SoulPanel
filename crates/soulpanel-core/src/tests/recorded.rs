@@ -26,7 +26,7 @@ use super::{MIA, answer_of, at, owner};
 use crate::ask::Said;
 use crate::data::{count, from_json, hex, list, map, text};
 use crate::disk::Disk;
-use crate::{Ask, Away, Desk, Offers, Scope, Server, Shared, Standing};
+use crate::{Ask, Away, Desk, Offers, Scope, Server, Shared, Standing, Then};
 
 /// What a button, a file or a value is called on a page that is made up around a message.
 const OWN: &str = "own";
@@ -136,6 +136,8 @@ impl Server for Replay {
         };
         asks.into_iter().map(one).collect()
     }
+
+    fn when_free(&self, _: &str, _: Then) {}
 
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing> {
         self.town.standing(player, nodes)
