@@ -518,7 +518,7 @@ pub trait Objects: Send + Sync + 'static {
 - **The operator** has a file, read at the start and after a signal: block an address, end a room, switch a main version off. No port, no password. (That for browsers, `guard.rs`, gives nobody power over the service.)
 - **Trust:** the visitor's address comes from a header only if a listed proxy sends it; pages of other origins may not connect.
 
-Image `ghcr.io/hthoene/soulpanel`, tagged with the version, which is never replaced, and the main version, which `docker compose up -d --pull always` follows. `scripts/image.sh` builds and pushes it; the workflow *Docker* tries both Compose files with it before, and for the tag of a release publishes exactly what it has tried; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
+Image `ghcr.io/hthoene/soulpanel`, tagged with the version, which is never replaced, and the main version, which `docker compose up -d --pull always` follows. `scripts/image.sh` builds and pushes it; the workflow *Docker* tries both Compose files with it before, and for the tag of a release publishes exactly what it has tried, with a build attestation of GitHub for its digest; a release publishes checksums of all files of the site. `connect-src 'self'` ties page and service together on purpose: a link cannot lead the hosted page to a foreign service.
 
 ### 9.2 Website
 

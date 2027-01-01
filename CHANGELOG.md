@@ -9,6 +9,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **Fixed:** the page of a plugin no longer appears up to 0.3 s late after loading it anew. That happened each time when another plugin was slow to answer, and now and then without one.
 - **Fixed:** the log, the sessions, the proposals and the settings as a file appear about 0.2 s sooner when they are opened for the first time.
 - **Fixed:** a page with lists, tables of values or other larger controls no longer jumps while it is loaded for the first time.
+- **The Docker image proves where it comes from:** it carries a build attestation of GitHub, which [one command checks](docs/hosting.md#what-the-operator-can-do-while-it-runs).
 
 ## 0.2.0 (2027-01-01)
 

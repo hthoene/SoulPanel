@@ -253,6 +253,12 @@ version-off 1              # an old main version of site and protocol
 
 **Updating:** `docker compose up -d --pull always`. It follows the main version, as the Compose files name it; `IMAGE=ghcr.io/hthoene/soulpanel:<version>` in `.env` stays at one. If a new version brings another Compose file, fetch it as at the first time: what is yours is in `.env`. The plugin on the game servers need not be updated at the same time.
 
+**Checking where the image comes from:** from 0.2.1 on, each image carries a signed statement of GitHub which run of the workflow in this repository published it. [GitHub's program `gh`](https://cli.github.com), logged in with any account, checks it, also for the tag `:0` and for both architectures:
+
+```
+gh attestation verify oci://ghcr.io/hthoene/soulpanel:0.2.1 --repo hthoene/SoulPanel
+```
+
 **Stopping:** the service tells both sides, which come back by themselves within seconds, with the same session and no new code. It needs less than 6 seconds to stop.
 
 **Old main versions:** a main version of site and protocol is delivered for at least 12 months after the next one has come. It is switched off earlier only if it has a hole that cannot be closed. Whoever then opens an old link reads that the plugin has to be updated.

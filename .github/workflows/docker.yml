@@ -90,6 +90,12 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Both for the attestation: to sign as this run, and to store it.
+      id-token: write
+      attestations: write
+    env:
+      # skopeo logs in where the action for the attestation looks for it.
+      REGISTRY_AUTH_FILE: /home/runner/.docker/config.json
     steps:
       - uses: actions/checkout@v7
       - name: Whether this is a release everybody can see
@@ -106,12 +112,23 @@ jobs:
           name: image
           path: target/image
       - name: Push
+        id: push
         env:
           TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           printf %s "$TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-          scripts/image.sh push | tee -a "$GITHUB_STEP_SUMMARY"
+          pushed=$(scripts/image.sh push | tee -a "$GITHUB_STEP_SUMMARY" /dev/stderr | tail -n 1)
+          [[ $pushed =~ @(sha256:[0-9a-f]{64})(" is there already")?$ ]] || { echo "::error::No digest in: $pushed"; exit 1; }
+          echo "digest=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
+      # Of the index, which covers all architectures. It lies beside the image, which stays as it is.
+      - uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/hthoene/soulpanel
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Let the main version lead to it
+        run: |
           scripts/image.sh follow
           skopeo logout ghcr.io
       - name: Whether everybody can have it
