@@ -41,7 +41,7 @@ pub use desk::{Desk, Guest, Owner, Scope, Way};
 pub use kept::Kept;
 pub use pages::UNDO;
 pub use save::{Head, Reply};
-pub use server::{Ask, Away, Offers, Server, Standing};
+pub use server::{Ask, Away, Offers, Server, Standing, Then};
 pub use session::{Browser, CAN, Do, Over, Session, Ticket};
 
 pub use sessions::{Full, Listed, Sessions, Where};

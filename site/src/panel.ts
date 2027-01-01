@@ -125,6 +125,9 @@ export type Entry = {
 /** What a button has changed may be heard of only after its answer. */
 const ACTED_MS = 3000;
 
+/** So long a page waits to ask again whose plugin was late: twice as long each time, up to the last. */
+const AGAIN_MS = [1000, 30_000] as const;
+
 export class Panel {
   readonly connection: Connection;
   readonly following = new Following(this, (followed) => this.#set({ followed }));
@@ -134,6 +137,8 @@ export class Panel {
   #entries: { state: State; all: readonly Entry[]; told: readonly Entry[] } | undefined;
   /** Pages somebody looks at, with how often they are drawn. */
   readonly #visits = new Map<string, { place: Place; count: number }>();
+  /** Pages whose plugin was late and that are asked for again. */
+  readonly #again = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: number }>();
   /** The drafts this browser had kept are read once. */
   #restored = false;
   #writes = 0;
@@ -357,11 +362,28 @@ export class Panel {
     this.#set({ pages, values });
   }
 
-  /** Asks for a page and its values. What is known stays visible until the answer is there. */
-  async load(place: Place): Promise<boolean> {
+  /** Asks again after a while, as long as somebody looks at the page. */
+  #loadAgain(place: Place): void {
+    const key = keyOf(place);
+    const before = this.#again.get(key);
+    clearTimeout(before?.timer);
+    const wait = Math.min(before ? before.wait * 2 : AGAIN_MS[0], AGAIN_MS[1]);
+    const timer = setTimeout(() => {
+      // The next connection asks for everything.
+      if (this.#visits.has(key) && this.connection.online) void this.load(place, true);
+      else this.#again.delete(key);
+    }, wait);
+    this.#again.set(key, { timer, wait });
+  }
+
+  /** Asks for a page and its values. What is known stays visible until the answer is there.
+   * `isAgain`: nobody has asked for that, so what stands there stays as well. */
+  async load(place: Place, isAgain = false): Promise<boolean> {
     const key = keyOf(place);
     const before = this.#state.pages[key]?.state;
-    if (before !== 'ready' && before !== 'gone') this.#page(place, { state: 'loading' });
+    if (before !== 'ready' && before !== 'gone' && !isAgain) {
+      this.#page(place, { state: 'loading' });
+    }
     try {
       const answer = await this.connection.page(place);
       this.#fit(place, answer);
@@ -371,6 +393,11 @@ export class Panel {
       }
       this.#seen(place, answer.version);
       this.#page(place, { state: 'ready', answer });
+      clearTimeout(this.#again.get(key)?.timer);
+      this.#again.delete(key);
+      // Its plugin was late when the list of all was asked for.
+      const info = this.#state.start?.plugins.find(({ id }) => id === place.plugin);
+      if (info?.state !== undefined) void this.#start();
       return true;
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
@@ -382,6 +409,7 @@ export class Panel {
       } else if (known?.state !== 'gone') {
         this.#page(place, { state: 'error', text: error.message });
       }
+      if (error.why === 'late') this.#loadAgain(place);
       return false;
     }
   }

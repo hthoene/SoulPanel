@@ -18,7 +18,7 @@ use soulkit_api::sdk::{self, Error, ErrorCode, data};
 use soulkit_api::{Bytes, Reason, Refused, Value as _, Version};
 
 use crate::data::{digest_of, hex};
-use crate::{Ask, Away, Offers, Server, Standing};
+use crate::{Ask, Away, Offers, Server, Standing, Then};
 
 /// Never to be found anywhere outside the shop.
 pub const SECRET: &str = "sesame-sesame";
@@ -589,6 +589,8 @@ pub struct Town {
     pub others: Mutex<BTreeMap<u128, Standing>>,
     /// Is denied as soon as a plugin has changed something.
     pub denied_then: Mutex<Option<String>>,
+    /// What waits for a plugin that is late.
+    pub when_free: Mutex<Vec<Then>>,
     pub told: Mutex<Vec<Message>>,
     pub warned: Mutex<Vec<String>>,
     pub noted: Mutex<Vec<String>>,
@@ -648,6 +650,10 @@ impl Server for Town {
             }
         };
         asks.into_iter().map(one).collect()
+    }
+
+    fn when_free(&self, _: &str, then: Then) {
+        self.when_free.lock().unwrap().push(then);
     }
 
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing> {

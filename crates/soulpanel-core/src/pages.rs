@@ -15,7 +15,7 @@ use soulkit_api::sdk::{self, data};
 use soulkit_api::{Reason, Unknown, Value as _};
 
 use crate::data::{Answer, Place, count, field, fields, hidden, list, map, nothing, sum, text};
-use crate::desk::{Content, Desk, digest_of_values, rows_digest, texts};
+use crate::desk::{Content, Desk, Said, digest_of_values, rows_digest, texts};
 use crate::raw::{
     Button, OF_VALUES, buttons_in, drawn, each_button, each_value, is_for_chosen, mark, nodes_of,
     proposed_of, rights_of_button, tables_of, values_in,
@@ -163,11 +163,7 @@ impl View {
 
 impl Desk {
     /// Asks the plugins which pages they have, all side by side, and keeps what they say.
-    pub(crate) fn describe(
-        &self,
-        only: Option<&str>,
-        until: Instant,
-    ) -> Vec<(Offers, Result<Arc<Described>, Message>)> {
+    pub(crate) fn describe(&self, only: Option<&str>, until: Instant) -> Vec<Said> {
         let offers = self.shared.server.offers().into_iter();
         let is_asked = |offers: &Offers| {
             self.is_offered(&offers.plugin) && only.is_none_or(|only| only == offers.plugin)
@@ -180,6 +176,7 @@ impl Desk {
             function: "describe",
             request: asked.sign(()),
         };
+        let until = self.patient(&fitting, until);
         let answers = self.call(fitting.iter().map(ask).collect(), until);
         let mut all: Vec<_> = Vec::new();
         for (offers, answer) in fitting.into_iter().zip(answers) {
@@ -189,17 +186,23 @@ impl Desk {
                     self.shared.server.warn(&line);
                     Message::new("plugin.state.wrong")
                 }),
-                Err(error) if error.code() == sdk::ErrorCode::Unclear => {
-                    Err(Message::new("plugin.state.late"))
+                Err(error)
+                    if matches!(error.code(), sdk::ErrorCode::Unclear | sdk::ErrorCode::Busy) =>
+                {
+                    let is_busy = error.code() == sdk::ErrorCode::Busy;
+                    all.push(self.late(offers, is_busy));
+                    continue;
                 }
                 Err(_) => Err(Message::new("plugin.state.silent")),
             };
             let said = said.map(Arc::new);
             let mut state = self.state();
             match &said {
-                Ok(described) => state
-                    .plugins
-                    .insert(offers.plugin.clone(), Arc::clone(described)),
+                Ok(described) => {
+                    state.slow.remove(&offers.plugin);
+                    let described = Arc::clone(described);
+                    state.plugins.insert(offers.plugin.clone(), described)
+                }
                 Err(_) => state.plugins.remove(&offers.plugin),
             };
             all.push((offers, said));

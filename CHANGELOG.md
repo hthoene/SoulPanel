@@ -9,6 +9,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **A password or key that counts only after a restart is shown as it is:** the field says whether one is set, that the change waits for the restart and what is in force until then. Until now it said "Not set" after a new one was saved, and went on offering "Remove" after one was removed. It also stands in the list of what waits for a restart.
 - **Fixed:** the overview lists a setting that waits for a restart also right after somebody has changed it in the file, and no longer only after the next save or reload of the page.
 - A setting that is locked shows the reason its plugin gives, no longer followed by a sentence of SoulPanel that could contradict it.
+- **Fixed: a plugin that answers too late once comes back by itself.** Until now it was missing in the menu and the overview until the page was loaded anew, and its page stayed on "could not be loaded" until "Try again". Now the page says that the plugin does not answer yet, asks again by itself, and opens as soon as the answer is there. What was typed stays.
 - **For authors: the interface for plugins is version 1.0** and no longer a draft: from now on there are only additions. Messages of real plugins are kept, and every version of SoulPanel has to read them.
 - For authors: [Messages](docs/messages.md) marks which kinds of blocks are in the agreement and which are the website's own.
 

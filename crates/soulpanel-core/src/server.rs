@@ -73,6 +73,9 @@ pub struct Away {
     pub denied: Vec<String>,
 }
 
+/// Something to do later. Does not wait.
+pub type Then = Box<dyn FnOnce() + Send>;
+
 /// The game server. Nothing here waits for a tick.
 pub trait Server: fmt::Debug + Send + Sync {
     /// The plugins that offer pages now, in the order of their ids.
@@ -81,6 +84,10 @@ pub trait Server: fmt::Debug + Send + Sync {
     /// Asks side by side and waits until this moment at most. What has no answer by then is
     /// [`Unclear`](sdk::ErrorCode::Unclear). The answers are in the order of the questions.
     fn call(&self, asks: Vec<Ask>, until: Instant) -> Vec<sdk::Result<Data>>;
+
+    /// Runs this once the plugin has answered everything it is late with, at once if there is nothing.
+    /// Never if it goes before that.
+    fn when_free(&self, plugin: &str, then: Then);
 
     /// What a player may do. `None`: they are not in the game, so nobody can say.
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing>;
