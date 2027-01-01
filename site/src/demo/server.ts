@@ -19,6 +19,7 @@ import {
   type Choice,
   type Described,
   field,
+  isSecret,
   type Settings,
   settingsPage,
   type Sketch,
@@ -98,6 +99,13 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const now = () => Math.floor(Date.now() / 1000);
 const refuse = (refused: string, reason?: string): Fields => given({ refused, text: reason });
 const fieldsOf = ({ sections }: Settings) => sections.flatMap(({ fields }) => fields);
+
+/** Of these a page learns only whether there is one. */
+const SECRETS: ReadonlySet<string> = new Set(
+  [...SETTINGS.values()].flatMap(fieldsOf).flatMap((one) => (isSecret(one) ? [one.path] : [])),
+);
+
+const isThere = (value: Value): boolean => value !== null && !same(value, {});
 const placeFields = ({ plugin, page, object }: Place) => given({ plugin, page, object });
 
 /** Versions come from the content, as SoulKit makes them. What nobody has set has the same everywhere. */
@@ -627,12 +635,13 @@ export class MadeUpServer {
 
   #waiting(): readonly Fields[] {
     return [...SETTINGS].flatMap(([plugin, page]) =>
-      fieldsOf(page).flatMap(({ path, title }) => {
+      fieldsOf(page).flatMap((sketch) => {
+        const { path, title } = sketch;
         const place = { plugin, page: 'settings' };
         const kept = this.#data.values[keyOf(place)]?.[path];
         if (kept?.live === undefined) return [];
         const change = `${title}: ${words(kept.live)} → ${words(kept.value)}`;
-        return [{ place, path, text: path === 'payments.token' ? title : change }];
+        return [{ place, path, text: isSecret(sketch) ? title : change }];
       }),
     );
   }
@@ -640,10 +649,10 @@ export class MadeUpServer {
   #stamped(path: string, { value, live, by }: Kept): Fields {
     const version = versionOf(value);
     const from = given({ by });
-    if (path === 'payments.token') {
-      if (live === undefined) return { set: value !== null, version, ...from };
-      const later = { 'set-stored': value !== null, counts: 'restart' };
-      return { set: live !== null, ...later, version, ...from };
+    if (SECRETS.has(path)) {
+      if (live === undefined) return { set: isThere(value), version, ...from };
+      const later = { 'set-stored': isThere(value), counts: 'restart' };
+      return { set: isThere(live), ...later, version, ...from };
     }
     const names = [...items(value), value].flatMap((one) =>
       typeof one === 'string' && NAMES.has(one) ? [[one, NAMES.get(one) ?? '']] : [],
@@ -1028,10 +1037,16 @@ export class MadeUpServer {
     const own = fieldsOf(page).filter((sketch) => !sketch.with);
     const all = own.map((sketch): Known => {
       const value = this.#data.values[keyOf(place)]?.[sketch.path]?.value ?? null;
-      const { path, title, kind } = sketch;
+      const { path, title } = sketch;
       const about = { ...field(sketch), ...proposes };
-      const isSecret = kind === 'secret';
-      return { path, title, field: about, value, version: versionOf(value), isSecret };
+      return {
+        path,
+        title,
+        field: about,
+        value,
+        version: versionOf(value),
+        isSecret: isSecret(sketch),
+      };
     });
     const sheet = text(question, 'text');
     return sheet === undefined
@@ -1152,14 +1167,14 @@ export class MadeUpServer {
 
   #line(place: Place, path: string, was: Value, value: Value): string {
     const title = this.#field(place, path)?.title ?? path;
-    const [from, to] = path.includes('token') ? ['•••', '•••'] : [words(was), words(value)];
+    const [from, to] = SECRETS.has(path) ? ['•••', '•••'] : [words(was), words(value)];
     return `${this.#where(place)} · ${title}: ${from} → ${to}`;
   }
 
   #question(place: Place, path: string, wanted: Value): string {
     const where = place.object ? `region ${place.object.split('/').at(-1) ?? ''} · ` : '';
     const before = this.#data.values[keyOf(place)]?.[path]?.value ?? null;
-    const [from, to] = path.includes('token') ? ['•••', '•••'] : [words(before), words(wanted)];
+    const [from, to] = SECRETS.has(path) ? ['•••', '•••'] : [words(before), words(wanted)];
     return `${TITLES[place.plugin] ?? place.plugin} · ${where}${path}: ${from} → ${to}`;
   }
 

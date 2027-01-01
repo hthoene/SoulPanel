@@ -249,7 +249,10 @@ function Summary({
       onSubmit={() => {
         setTried(true);
         if (open.length) {
-          document.querySelector<HTMLElement>('.sp-changes [data-issue] button')?.focus();
+          // The first button of all would undo the change.
+          document
+            .querySelector<HTMLElement>('.sp-changes :is(.sp-conflict, .sp-change-problem) button')
+            ?.focus();
           return;
         }
         onClose();

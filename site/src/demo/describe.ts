@@ -18,7 +18,7 @@ export type Sketch = {
   readonly counts?: 'restart';
   readonly default?: Cbor;
 } & (
-  | { readonly kind: 'switch' | 'three-way' | 'people' | 'secret' | 'id' | 'area' }
+  | { readonly kind: 'switch' | 'three-way' | 'people' | 'secret' | 'secret-table' | 'id' | 'area' }
   | {
       readonly kind: 'number';
       readonly from: number;
@@ -54,6 +54,8 @@ function shapeOf(sketch: Sketch): Fields {
       return { kind: 'text', most: sketch.most };
     case 'secret':
       return { kind: 'text', least: 8, most: 256 };
+    case 'secret-table':
+      return { kind: 'map', most: 1000, of: { kind: 'text', least: 1 } };
     case 'id':
       return { kind: 'id', registry: 'item' };
     case 'area':
@@ -66,6 +68,9 @@ function shapeOf(sketch: Sketch): Fields {
       return { kind: 'list', of: { kind: 'word', words: words(sketch.options) } };
   }
 }
+
+/** Its value is never sent. */
+export const isSecret = ({ kind }: Sketch): boolean => kind === 'secret' || kind === 'secret-table';
 
 export function field(sketch: Sketch, missing?: string): Fields {
   const { kind, path, title, help, mark = 'normal', counts } = sketch;
@@ -86,9 +91,10 @@ export function field(sketch: Sketch, missing?: string): Fields {
     none: 'none' in sketch ? sketch.none : undefined,
     'none-title': 'noneTitle' in sketch ? sketch.noneTitle : undefined,
     // What has no default may be missing.
-    optional: sketch.default === undefined && !sketch.with ? true : undefined,
+    optional:
+      sketch.default === undefined && !sketch.with && kind !== 'secret-table' ? true : undefined,
     options: 'ask' in sketch || kind === 'people' ? true : undefined,
-    secret: kind === 'secret' ? true : undefined,
+    secret: isSecret(sketch) || undefined,
   });
 }
 

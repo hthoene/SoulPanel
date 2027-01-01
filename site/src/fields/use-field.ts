@@ -36,11 +36,14 @@ export function anchorOf(place: Place, path: string): string {
   return `field:${keyOf(place, path).replaceAll('\n', ':')}`;
 }
 
-/** What takes the keys in the row of a field. */
-export const controlOf = (id: string): HTMLElement | null | undefined =>
-  document
-    .getElementById(`${id}-row`)
-    ?.querySelector('.s2g-setting-row-control :is(input, textarea, select, button)');
+/** What takes the keys in the row of a field: of several parts the one with a mistake. */
+export function controlOf(id: string): HTMLElement | null | undefined {
+  const row = document.getElementById(`${id}-row`)?.querySelector('.s2g-setting-row-control');
+  return (
+    row?.querySelector<HTMLElement>(':is(input, textarea, select)[aria-invalid="true"]') ??
+    row?.querySelector<HTMLElement>(':is(input, textarea, select, button)')
+  );
+}
 
 /** The id of the handle that moves an object in its table. */
 export const gripId = (object: string): string => `grip:${object}`;

@@ -168,7 +168,11 @@ export const FieldRow = memo(function FieldRow({ field, bare, fixed, ...where }:
               {' · '}
               <Button
                 aria-label={t('Undo the change of {title}', { title: field.title })}
-                onClick={entry.undo}
+                onClick={({ detail }) => {
+                  entry.undo();
+                  // This button is gone then. A finger needs no new place, and no keyboard on the screen.
+                  if (detail === 0) setTimeout(() => controlOf(id)?.focus());
+                }}
               >
                 {t('Undo')}
               </Button>
