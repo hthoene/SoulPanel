@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 import { blockKinds } from '../../src/blocks/register.ts';
 import { type Item, NOT_THERE, type SaveResult, type Stamped } from '../../src/protocol.ts';
 import {
@@ -52,7 +53,7 @@ function check(items: readonly Item[], said: readonly Cbor[]): void {
   const seen = new Set<string>();
   const look = (all: readonly Item[]) => {
     for (const item of all) {
-      assert.notEqual(item.kind, 'unknown', JSON.stringify(item.raw));
+      assert.notEqual(item.kind, 'unknown', inspect(item.raw));
       seen.add('path' in item ? item.path : item.id);
       if (!('path' in item)) look(blockKinds.get(item.kind)?.items?.(item) ?? []);
       // What is asked for before something is done.
@@ -196,7 +197,10 @@ for (const { name, function: asked, said, sent } of messages) {
     const answer = decode(new Uint8Array(Buffer.from(sent, 'hex'))) as Fields;
     if (text(said, 'refused') !== undefined && asked !== 'order') return checkRefusal(answer, said);
     // The person in the game is asked, and has refused.
-    if (text(said, 'ask') !== undefined) return assert.ok(text(answer, 'refused'));
+    if (text(said, 'ask') !== undefined) {
+      const [saved] = asked === 'do' ? [] : readSaved(answer).results;
+      return assert.ok(saved ? saved.result === 'refused' && saved.text : text(answer, 'refused'));
+    }
     const one = checks[asked];
     assert.ok(one, `${asked}?`);
     one(answer, said, name);
