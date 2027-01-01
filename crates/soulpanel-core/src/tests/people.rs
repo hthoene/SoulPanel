@@ -90,10 +90,11 @@ fn what_somebody_may_not_see_answers_like_what_there_is_not() {
         tried("d", "animals", Some("unicorn"))
     );
     // Whether its plugin answers tells nothing either.
+    let start = || at(&ask(data!({ "ask": "start" })), "plugins").clone();
+    let before = start();
     scene.town.shops().get_mut("shop").unwrap().way = Way::Sleeps;
     assert_eq!(ask(page("prices")), ask(page("cellar")));
-    let start = ask(data!({ "ask": "start" }));
-    assert_eq!(at(&start, "plugins"), &Data::List(vec![]));
+    assert_eq!(start(), before);
 }
 
 #[test]

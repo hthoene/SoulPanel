@@ -36,6 +36,9 @@ test('shapes_and_blocks_with_fields_say_enough_to_be_drawn', () => {
   const text = { kind: 'text' };
   assert.equal(field({ kind: 'vault', secret: true, shape: text }).kind, 'secret');
   assert.equal(field({ kind: 'long-text', secret: 'yes', shape: text }).kind, 'secret');
+  const table = { kind: 'map', of: text };
+  assert.equal(field({ kind: 'field', secret: true, shape: table }).kind, 'secret-parts');
+  assert.equal(kindOf(field({ kind: 'field', secret: true, shape: table }))?.secret, true);
 });
 
 test('a_secret_says_what_waits_also_where_its_owner_only_says_when_it_counts', () => {

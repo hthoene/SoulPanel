@@ -17,7 +17,7 @@ use soulkit_server::sdk::{
 };
 use soulkit_server::texts::Texts;
 use soulkit_server::who;
-use soulpanel_core::{Ask, Away, Offers, Server, Standing};
+use soulpanel_core::{Ask, Away, Offers, Server, Standing, Then};
 
 /// The running server.
 pub struct Live {
@@ -39,6 +39,15 @@ struct Open {
     is_closed: bool,
     count: u64,
     waiting: BTreeMap<u64, Waiting>,
+    /// What to do once a plugin is not late any more.
+    then: Vec<(String, Then)>,
+}
+
+impl Open {
+    fn is_late(&self, plugin: &str) -> bool {
+        let mut waiting = self.waiting.values();
+        waiting.any(|one| one.is_late && one.plugin == plugin)
+    }
 }
 
 struct Waiting {
@@ -103,6 +112,7 @@ impl Live {
         let mut open = locked(&self.calls.0);
         open.is_closed = true;
         open.waiting.clear();
+        open.then.clear();
     }
 
     /// The pages of this plugin, among those that are offered now.
@@ -142,8 +152,7 @@ impl Live {
                 return Err(Error::new(ErrorCode::Unclear, "SoulPanel is stopping"));
             }
             // Whoever is still busy with something is not asked for more, except for what is there.
-            let is_late = |one: &Waiting| one.is_late && one.plugin == ask.plugin;
-            if ask.function != "order" && open.waiting.values().any(is_late) {
+            if ask.function != "order" && open.is_late(&ask.plugin) {
                 return Err(Error::new(
                     ErrorCode::Busy,
                     "it has not answered the question before",
@@ -168,9 +177,20 @@ impl Live {
             ask.function,
             ask.request,
             move |_, answer| {
-                if let Some(waiting) = locked(&calls.0).waiting.remove(&number) {
-                    // Nobody waits any more if it took too long.
-                    let _ = waiting.way.send((waiting.place, answer));
+                let mut open = locked(&calls.0);
+                let Some(waiting) = open.waiting.remove(&number) else {
+                    return Ok(());
+                };
+                // Nobody waits any more if it took too long.
+                let _ = waiting.way.send((waiting.place, answer));
+                if !waiting.is_late || open.is_late(&waiting.plugin) {
+                    return Ok(());
+                }
+                let is_for = |(plugin, _): &mut (String, Then)| *plugin == waiting.plugin;
+                let all: Vec<_> = open.then.extract_if(.., is_for).collect();
+                drop(open);
+                for (_, then) in all {
+                    then();
                 }
                 Ok(())
             },
@@ -235,10 +255,29 @@ impl Server for Live {
             waiting.is_late |= numbers.contains(number);
         }
         drop(open);
+        // What came between the last look and now.
+        for (place, answer) in answers.try_iter() {
+            if let Some(one) = all.get_mut(place) {
+                *one = Some(answer);
+            }
+        }
         let late = || Err(Error::new(ErrorCode::Unclear, "no answer in time"));
         all.into_iter()
             .map(|answer| answer.unwrap_or_else(late))
             .collect()
+    }
+
+    fn when_free(&self, plugin: &str, then: Then) {
+        let mut open = locked(&self.calls.0);
+        if open.is_late(plugin) {
+            open.then.push((plugin.to_owned(), then));
+            return;
+        }
+        let is_closed = open.is_closed;
+        drop(open);
+        if !is_closed {
+            then();
+        }
     }
 
     fn standing(&self, player: u128, nodes: &[&str]) -> Option<Standing> {

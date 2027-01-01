@@ -20,6 +20,7 @@ import { position } from './position.ts';
 import { range } from './range.ts';
 import { record } from './record.ts';
 import { rules } from './rules.ts';
+import { secretParts } from './secret-parts.ts';
 import { slider } from './slider.ts';
 import { onOff } from './switch.ts';
 import { tableOfValues } from './table-of-values.ts';
@@ -48,6 +49,7 @@ export const editors: ReadonlyMap<string, FieldKind> = new Map([
   ['long-text', longText],
   ['code', code],
   ['secret', secret],
+  ['secret-parts', secretParts],
   ['block', blockState],
   ['named', named],
   ['rules', rules],
@@ -77,6 +79,9 @@ const BY_SHAPE = [
   'record',
   'table-of-values',
 ];
+
+/** For a secret, whatever the kind of its block. */
+const SECRETS = ['secret', 'secret-parts'];
 
 /**
  * Kinds of blocks that ask for an editor, with the ones to try. If none of them fits the shape, the
@@ -109,7 +114,7 @@ const HINTS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly s
 export function readField(kind: string, raw: Fields, base: Field): Field | null {
   // Whatever else it says: a secret is never treated as something that can be shown.
   const isSecret = (at(raw, 'secret') ?? false) !== false;
-  const names = isSecret ? ['secret'] : kind === 'field' ? BY_SHAPE : (HINTS.get(kind) ?? []);
+  const names = isSecret ? SECRETS : kind === 'field' ? BY_SHAPE : (HINTS.get(kind) ?? []);
   for (const name of names) {
     const field = editors.get(name)?.read(raw, { ...base, kind: name });
     if (field) return field;

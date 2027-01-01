@@ -430,6 +430,18 @@ export const fields: readonly Example[] = [
     wrong: 'short',
   },
   {
+    kind: 'secret-parts',
+    use: 'A secret made of several values. It is never shown and is typed anew as a whole.',
+    block: field(
+      'Keys of the partners',
+      { kind: 'map', most: 20, of: { kind: 'text', least: 8 } },
+      { secret: true, optional: true, mark: 'power' },
+    ),
+    value: true,
+    typed: { Harbor: 'correct horse battery' },
+    wrong: { Harbor: 'short' },
+  },
+  {
     kind: 'block',
     use: 'A block of the game with its properties.',
     block: field('Floor', { kind: 'checked' }, { kind: 'block' }),
