@@ -5,7 +5,7 @@
 // the processor hardly does: it is measured without a brake, and a phone needs four times as much.
 // Added to the time of the line it is the most that a machine with nothing else to do needs.
 import { loadavg } from 'node:os';
-import { Chromium, type Page, pause, until, within } from '../talk/chromium.ts';
+import { Chromium, type Page, pause, within } from '../talk/chromium.ts';
 import { type Net, serve } from './serve.ts';
 
 const [, , program, rounds = '3'] = process.argv;
@@ -76,8 +76,7 @@ async function visit(chromium: Chromium, { net, slower }: Kind, isPhone: boolean
   try {
     await around('G1 the code', async () => {
       const begun = Date.now();
-      await page.call('Page.navigate', { url: address });
-      await until('the page', () => page.see<boolean>("location.protocol === 'http:'"));
+      await page.open(address);
       return (await when(page, text('Is this you?'))) - begun;
     });
     // Typing the code takes a person longer than that.
@@ -98,8 +97,7 @@ async function visit(chromium: Chromium, { net, slower }: Kind, isPhone: boolean
     const sort = `[...document.querySelectorAll('main thead button')].at(-1).click()`;
     await step('G5 sorted', sort, `${first} && ${first} !== window.before`);
     await step('G5 searched', search('999'), text(' of 10,000 '));
-    await page.call('Page.reload');
-    await pause(100);
+    await page.reload();
     await when(page, some('tbody tr'));
     await step('G4 the same again', open('#/homes/general'), some('.sp-field'));
     await pause(500);
@@ -123,8 +121,7 @@ async function visit(chromium: Chromium, { net, slower }: Kind, isPhone: boolean
     if (chromium.complaints.length) throw new Error(chromium.complaints.join('\n'));
   } finally {
     stop();
-    // A page that stands still does not close either, and must not hide why.
-    await page.call('Page.close').catch(() => undefined);
+    await page.close();
   }
 }
 

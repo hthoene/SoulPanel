@@ -40,6 +40,8 @@ export class Chromium {
   readonly #profile: string;
   readonly #socket: WebSocket;
   readonly #open = new Map<number, (reply: Reply) => void>();
+  /** The document each page shows, by its session: a new one has another name, also after a reload. */
+  readonly #documents = new Map<string, string>();
   #next = 1;
   /** What pages complain about, among it everything their policy has stopped. */
   readonly complaints: string[] = [];
@@ -57,7 +59,13 @@ export class Chromium {
         const text = JSON.stringify(said.params);
         // A service that is restarting is not there for a moment, as it should be.
         if (!text.includes('"source":"network"')) this.complaints.push(text);
-      } else if (said.method) this.onEvent?.(said.method, said.params ?? {});
+      } else if (said.method) {
+        if (said.method === 'Page.frameNavigated') {
+          const { frame } = said.params as { frame: { parentId?: string; loaderId: string } };
+          if (!frame.parentId) this.#documents.set(said.sessionId ?? '', frame.loaderId);
+        }
+        this.onEvent?.(said.method, said.params ?? {});
+      }
     };
   }
 
@@ -101,6 +109,10 @@ export class Chromium {
     return reply.result;
   }
 
+  documentOf(sessionId: string): string | undefined {
+    return this.#documents.get(sessionId);
+  }
+
   /** Opens a page in a browser of its own, which shares nothing with the others. */
   async page(address: string): Promise<Page> {
     const context = (await this.call('Target.createBrowserContext')) as {
@@ -115,7 +127,7 @@ export class Chromium {
     })) as { sessionId: string };
     const page = new Page(this, sessionId);
     for (const domain of ['Log', 'Runtime', 'Page']) await page.call(`${domain}.enable`);
-    await page.call('Page.navigate', { url: address });
+    await page.open(address);
     return page;
   }
 
@@ -139,6 +151,34 @@ export class Page {
 
   call(method: string, params: object = {}): Promise<unknown> {
     return this.#browser.call(method, params, this.#session);
+  }
+
+  /** Until the new document is there: what is asked while it replaces the old one fails. */
+  async open(url: string): Promise<void> {
+    const { loaderId, errorText } = (await this.call('Page.navigate', { url })) as {
+      loaderId?: string;
+      errorText?: string;
+    };
+    if (errorText) throw new Error(`${url}: ${errorText}`);
+    // Without one only the part behind the # is new.
+    if (!loaderId) return;
+    await until(`the document of ${url}`, () =>
+      Promise.resolve(this.#browser.documentOf(this.#session) === loaderId),
+    );
+  }
+
+  /** Until the new document is there, as `open`. */
+  async reload(): Promise<void> {
+    const before = this.#browser.documentOf(this.#session);
+    await this.call('Page.reload');
+    await until('the document after a reload', () =>
+      Promise.resolve(this.#browser.documentOf(this.#session) !== before),
+    );
+  }
+
+  /** A page that stands still does not close either, and must not hide why. */
+  async close(): Promise<void> {
+    await this.call('Page.close').catch(() => undefined);
   }
 
   /** The value of an expression in the page. */
