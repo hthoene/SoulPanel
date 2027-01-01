@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Part } from '../fields/part.tsx';
 import { showOwn } from '../fields/register.ts';
+import { KeepsUnadded } from '../fields/unadded.tsx';
 import { useField, type Where } from '../fields/use-field.ts';
 import { usePanel } from '../panel.ts';
 import type { Field, Names } from '../protocol.ts';
@@ -14,7 +15,7 @@ const CONTROL = 'input, select, textarea, button';
  */
 export function EditCell({ field, where }: { readonly field: Field; readonly where: Where }) {
   const panel = usePanel();
-  const { key, value, now, draft, entry, set } = useField(where, field);
+  const { key, value, now, draft, entry, set, note } = useField(where, field);
   const [before, setBefore] = useState<typeof draft | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const names: Names = new Map([...(now?.names ?? []), ...(draft?.names ?? [])]);
@@ -40,7 +41,7 @@ export function EditCell({ field, where }: { readonly field: Field; readonly whe
     const isOther = event.target instanceof HTMLElement && event.target.tagName !== 'INPUT';
     if (event.key === 'Escape') {
       event.stopPropagation();
-      if (before) set(before.value, before.names);
+      if (before) set(before.value, before.names, before.unadded ?? {});
       else panel.undo(key);
       close();
     } else if (event.key === 'Enter' && !isOther) {
@@ -56,7 +57,9 @@ export function EditCell({ field, where }: { readonly field: Field; readonly whe
       ref={box}
       className="sp-edit"
       data-changed={entry ? '' : undefined}
-      data-wrong={entry?.issue === 'mistake' || entry?.issue === 'refused' ? '' : undefined}
+      data-wrong={
+        entry && ['mistake', 'refused', 'unadded'].includes(entry.issue ?? '') ? '' : undefined
+      }
       onKeyDown={isOpen ? press : undefined}
       onBlur={(event) => {
         if (isOpen && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
@@ -65,15 +68,17 @@ export function EditCell({ field, where }: { readonly field: Field; readonly whe
       }}
     >
       {isOpen || isSwitch ? (
-        <Part
-          bare
-          tell
-          field={{ ...field, title }}
-          place={where.place}
-          value={value}
-          names={names}
-          set={set}
-        />
+        <KeepsUnadded all={draft?.unadded} note={note}>
+          <Part
+            bare
+            tell
+            field={{ ...field, title }}
+            place={where.place}
+            value={value}
+            names={names}
+            set={set}
+          />
+        </KeepsUnadded>
       ) : (
         <button
           type="button"

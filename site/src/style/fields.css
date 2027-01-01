@@ -193,6 +193,10 @@
   }
 }
 
+.sp-tags {
+  display: contents;
+}
+
 .sp-add {
   display: grid;
   grid-template-columns: minmax(0, 16rem) auto;

@@ -1,5 +1,6 @@
 import type { Moved } from './by-hand.ts';
 import { kindOf } from './fields/register.ts';
+import type { Unadded } from './fields/unadded.tsx';
 import { isOrder, NEW, REMOVED } from './fields/objects.ts';
 import { placements } from './order.ts';
 import type { Field, Names, Place, Value } from './protocol.ts';
@@ -23,6 +24,8 @@ export type Draft = {
   readonly value: Value;
   /** Of ids that are new in the value. */
   readonly names?: Names;
+  /** What was typed for it and not added. Until that is decided, nothing of it is saved. */
+  readonly unadded?: Unadded;
   /** Set if it came from moving an object in its table, instead of typing. */
   readonly move?: Moved;
   /** Why the owner did not take it. */
@@ -44,6 +47,8 @@ export type Form = {
   readonly hidden: Fields;
   /** Of ids that were chosen. */
   readonly names?: Names;
+  /** What was typed and not added, by the path of its field. */
+  readonly unadded?: Readonly<Record<string, Unadded>>;
 };
 
 const readNames = (raw: Fields, name: string): Names | undefined => {
@@ -53,11 +58,39 @@ const readNames = (raw: Fields, name: string): Names | undefined => {
   return names.length > 0 ? new Map(names) : undefined;
 };
 
+const readUnadded = (raw: Fields | undefined): Unadded | undefined => {
+  const all = Object.entries(raw ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
+  return all.length > 0 ? Object.fromEntries(all) : undefined;
+};
+
+const readFormUnadded = (kept: Fields, key: string): Form['unadded'] => {
+  const all = Object.entries(map(map(kept, 'form-unadded') ?? {}, key) ?? {}).flatMap(
+    ([path, raw]): [string, Unadded][] => {
+      const unadded = isFields(raw) ? readUnadded(raw) : undefined;
+      return unadded ? [[path, unadded]] : [];
+    },
+  );
+  return all.length > 0 ? Object.fromEntries(all) : undefined;
+};
+
 export const readForms = (kept: Fields): Forms => {
   const names = readNames(kept, 'form-names');
   return Object.fromEntries(
     Object.entries(map(kept, 'forms') ?? {}).flatMap(([key, form]) =>
-      isFields(form) ? [[key, { values: form, hidden: {}, ...given({ names }) }]] : [],
+      isFields(form)
+        ? [
+            [
+              key,
+              {
+                values: form,
+                hidden: {},
+                ...given({ names, unadded: readFormUnadded(kept, key) }),
+              },
+            ],
+          ]
+        : [],
     ),
   );
 };
@@ -73,18 +106,27 @@ export function writeDrafts(drafts: Drafts, forms: Forms = {}): Fields | null {
       'form-names': Object.fromEntries(
         Object.values(forms).flatMap(({ names }) => [...(names ?? [])]),
       ),
+      'form-unadded': Object.fromEntries(
+        Object.entries(forms).map(([key, { unadded = {}, hidden }]) => [
+          key,
+          Object.fromEntries(Object.entries(unadded).filter(([path]) => !(path in hidden))),
+        ]),
+      ),
     }),
-    drafts: list.map(({ place, home, where, field, was, version, value, names, move }) => ({
-      place: placeFields(place),
-      home: placeFields(home),
-      where,
-      field: field.raw,
-      was,
-      version,
-      value,
-      ...(names && { names: Object.fromEntries(names) }),
-      ...(move && { move }),
-    })),
+    drafts: list.map(
+      ({ place, home, where, field, was, version, value, names, move, unadded }) => ({
+        place: placeFields(place),
+        home: placeFields(home),
+        where,
+        field: field.raw,
+        was,
+        version,
+        value,
+        ...(names && { names: Object.fromEntries(names) }),
+        ...(move && { move }),
+        ...(unadded && { unadded }),
+      }),
+    ),
   };
 }
 
@@ -103,7 +145,11 @@ export function readDrafts(kept: Fields): Drafts {
         was: at(one, 'was') ?? null,
         version: text(one, 'version') ?? NOT_THERE,
         value: at(one, 'value') ?? null,
-        ...given({ names: readNames(one, 'names'), move: readMove(map(one, 'move')) }),
+        ...given({
+          names: readNames(one, 'names'),
+          move: readMove(map(one, 'move')),
+          unadded: readUnadded(map(one, 'unadded')),
+        }),
       };
       return [[keyOf(stands, item.path), draft]];
     }),

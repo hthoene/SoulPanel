@@ -274,6 +274,18 @@ export const shopSettings: Settings = {
         size: 'half',
       },
       {
+        kind: 'limits',
+        path: 'stalls.group-limits',
+        title: 'Stalls for each group',
+        default: { default: 1, builder: 5 },
+      },
+      {
+        kind: 'texts',
+        path: 'hidden-words',
+        title: 'Words nobody may use in a name',
+        default: ['free'],
+      },
+      {
         kind: 'secret',
         path: 'payments.token',
         title: 'Key of the payment service',

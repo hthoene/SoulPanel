@@ -53,10 +53,11 @@ function reveal(element: HTMLElement): void {
 export function focusField(id: string): boolean {
   const row = document.getElementById(`${id}-row`);
   if (!row) return false;
-  reveal(row);
+  const control = controlOf(id);
+  reveal(control ?? row);
   drawAll();
   row.scrollIntoView({ block: 'center' });
-  controlOf(id)?.focus({ preventScroll: true });
+  control?.focus({ preventScroll: true });
   row.dataset.found = '';
   setTimeout(() => delete row.dataset.found, 1600);
   return true;
@@ -98,10 +99,12 @@ export function SaveBar() {
 
   const decide = entries.filter(({ issue }) => issue === 'conflict').length;
   const wrong = entries.filter(({ issue }) => issue === 'mistake' || issue === 'refused').length;
+  const unadded = entries.filter(({ issue }) => issue === 'unadded').length;
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone').length;
   const remarks = [
     decide > 0 && plural(decide, '{n} needs your decision', '{n} need your decision'),
     wrong > 0 && plural(wrong, '{n} needs another value', '{n} need other values'),
+    unadded > 0 && plural(unadded, '{n} not added yet', '{n} not added yet'),
     stuck > 0 && plural(stuck, 'One cannot be saved', '{n} cannot be saved'),
     !online && t('saving waits for the connection'),
   ].filter(Boolean);
@@ -221,7 +224,9 @@ function Summary({
   const [tried, setTried] = useState(false);
   // Else Enter would undo the first change, whose button comes first.
   useEffect(focusNext, []);
-  const open = entries.filter(({ issue }) => issue === 'conflict' || issue === 'mistake');
+  const open = entries.filter(
+    ({ issue }) => issue === 'conflict' || issue === 'mistake' || issue === 'unadded',
+  );
   const stuck = entries.filter(({ issue }) => issue === 'locked' || issue === 'gone');
   const ready = entries.length - stuck.length;
   const [why, setWhy] = useState('');
@@ -328,7 +333,7 @@ function Summary({
               entry.issue && (
                 <span className="sp-change-problem">
                   <span>{entry.text}</span>
-                  {(entry.issue === 'mistake' || entry.issue === 'refused') && (
+                  {['mistake', 'refused', 'unadded'].includes(entry.issue) && (
                     <Button
                       onClick={() => {
                         onClose();

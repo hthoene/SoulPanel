@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { REMOVED, removal } from '../fields/objects.ts';
 import { Part, startOf } from '../fields/part.tsx';
 import { mistake } from '../fields/register.ts';
+import { KeepsUnadded, sayUnadded, type Unadded } from '../fields/unadded.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { usePanel } from '../panel.ts';
 import type { Fate, Field, Names, Noun, Place, Row, Value } from '../protocol.ts';
@@ -152,13 +153,15 @@ function ChangeSeveral({
   const [path, setPath] = useState(fields[0]?.path);
   const [typed, setTyped] = useState<{ value: Value; names: Names }>();
   const [isTold, setTold] = useState(false);
+  const [unadded, setUnadded] = useState<Unadded>({});
   const field = fields.find((one) => one.path === path);
   if (!field) return null;
   const values = rows.map((row) => valueOf(row, field.path));
   const [first = null] = values;
   const isMixed = values.some((one) => !same(one, first));
   const value = typed ? typed.value : isMixed ? startOf(field) : first;
-  const wrong = mistake(field, value) !== undefined;
+  const open = sayUnadded(field, unadded);
+  const wrong = mistake(field, value) !== undefined || open !== undefined;
   return (
     <Modal
       title={t('Change {things}', { things })}
@@ -176,6 +179,7 @@ function ChangeSeveral({
             onChange={(event) => {
               setPath(event.currentTarget.value);
               setTyped(undefined);
+              setUnadded({});
               setTold(false);
             }}
           >
@@ -187,15 +191,17 @@ function ChangeSeveral({
           </Select>
         </FormField>
       )}
-      <Part
-        key={field.path}
-        field={field}
-        place={place}
-        value={value}
-        names={typed?.names ?? NO_NAMES}
-        set={(next, names = NO_NAMES) => setTyped({ value: next, names })}
-        tell={isTold || typed !== undefined}
-      />
+      <KeepsUnadded key={field.path} all={unadded} note={setUnadded}>
+        <Part
+          field={field}
+          place={place}
+          value={value}
+          names={typed?.names ?? NO_NAMES}
+          set={(next, names = NO_NAMES) => setTyped({ value: next, names })}
+          tell={isTold || typed !== undefined}
+          fault={isTold ? open : undefined}
+        />
+      </KeepsUnadded>
       <p className="sp-help">
         {isMixed && t('They have different values now.')} {t('Nothing happens before you save.')}
       </p>

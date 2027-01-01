@@ -1,13 +1,14 @@
 // The site and a game server through a whole session, with everything sealed between them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readForms, writeDrafts } from '../src/drafts.ts';
+import { readDrafts, readForms, writeDrafts } from '../src/drafts.ts';
 import { readHits, readStart } from '../src/read/answers.ts';
 import { maps } from '../src/read/parts.ts';
 import { takeOver } from '../src/settings-file.ts';
 import { ENGLISH, speak } from '../src/text.ts';
 import { transfersOf } from '../src/transfers.ts';
-import { keyOf } from '../src/values.ts';
+import { fieldsOf } from '../src/panel.ts';
+import { keyOf, same } from '../src/values.ts';
 import { talking, until } from './talking.ts';
 
 const settings = { plugin: 'souledit', page: 'settings' };
@@ -49,8 +50,12 @@ test('a_value_that_was_not_there_is_set_after_a_yes_in_the_game', async () => {
 
 test('a_form_that_was_closed_still_names_who_was_chosen', () => {
   const [values, names] = [{ owner: 'bf0eed7b' }, new Map([['bf0eed7b', 'Tom']])];
-  const kept = writeDrafts(new Map(), { give: { values, hidden: { code: 'secret' }, names } });
-  assert.deepEqual(readForms(kept ?? {}), { give: { values, hidden: {}, names } });
+  const unadded = { limits: { '': 'Baker' } };
+  const hidden = { code: 'secret' };
+  const kept = writeDrafts(new Map(), {
+    give: { values, hidden, names, unadded: { ...unadded, code: { '': 'typed' } } },
+  });
+  assert.deepEqual(readForms(kept ?? {}), { give: { values, hidden: {}, names, unadded } });
 });
 
 test('nothing_typed_is_lost_when_somebody_else_is_faster', async () => {
@@ -463,4 +468,33 @@ test('a_change_from_outside_that_waits_for_a_restart_is_listed_at_once', async (
   assert.equal(isListed(), false);
   server.changeFromOutside(settings, { 'clipboard.memory': 128 }, 'Steve');
   await until('the list names it', isListed);
+});
+
+test('a_name_that_was_not_added_waits_and_is_neither_saved_nor_lost', async () => {
+  const { panel, server, type, state } = await talking();
+  const shop = { plugin: 'shop', page: 'settings' };
+  const limits = 'stalls.group-limits';
+  await panel.load(shop);
+  const page = state().pages[keyOf(shop)];
+  const field = page?.state === 'ready' && fieldsOf(page.answer, shop).get(limits);
+  assert.ok(field);
+  const where = { place: shop, home: shop, where: 'here', field };
+  panel.note(where, { '': 'Baker' });
+  const only = () => panel.entries().map(({ issue, text }) => [issue, text]);
+  assert.deepEqual(only(), [['unadded', '“Baker” was not added yet. Add it or clear it.']]);
+  // What is kept in the browser brings it back.
+  const [kept] = [...readDrafts(writeDrafts(state().drafts) ?? {}).values()];
+  assert.deepEqual(kept?.unadded, { '': 'Baker' });
+  // Somebody else changes the value: nothing of it was touched here.
+  server.changeFromOutside(shop, { [limits]: { default: 9 } }, 'Steve');
+  await until('the new value', () => same(panel.valueOf(shop, limits), { default: 9 }));
+  assert.deepEqual(only(), [['unadded', '“Baker” was not added yet. Add it or clear it.']]);
+  // With another value typed as well, both wait.
+  type(shop, limits, { default: 8 });
+  await panel.save();
+  assert.deepEqual(panel.valueOf(shop, limits), { default: 8 });
+  assert.equal(panel.entries()[0]?.issue, 'unadded');
+  panel.note(where, {});
+  await panel.save();
+  assert.deepEqual([state().drafts.size, panel.valueOf(shop, limits)], [0, { default: 8 }]);
 });

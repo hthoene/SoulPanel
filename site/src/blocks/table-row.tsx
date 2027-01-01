@@ -159,7 +159,7 @@ function Problems({ place }: { readonly place: Place }) {
     ({ key, issue, draft }) =>
       key.startsWith(prefix) &&
       !draft.move &&
-      (issue === 'conflict' || issue === 'mistake' || issue === 'refused'),
+      (issue === 'conflict' || issue === 'mistake' || issue === 'unadded' || issue === 'refused'),
   );
   return problems.map((entry) => <Problem key={entry.key} entry={entry} />);
 }

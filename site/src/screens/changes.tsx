@@ -29,8 +29,10 @@ function placeName(entry: Entry, titleOf: (place: Place) => string): string {
 
 export function changesAsText(entries: readonly Entry[]): string {
   return entries
-    .map(({ draft, where, title, was, now }) =>
-      [draft.place.plugin, where, `${title}:`, was && `${was} →`, now].filter(Boolean).join(' '),
+    .map(({ draft, where, title, was, now, issue, text }) =>
+      [draft.place.plugin, where, `${title}:`, was && `${was} →`, now, issue === 'unadded' && text]
+        .filter(Boolean)
+        .join(' '),
     )
     .join('\n');
 }

@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { isWide, mistake, show } from '../fields/register.ts';
 import { kindOf } from '../fields/register.ts';
 import { Part, startOf } from '../fields/part.tsx';
+import { KeepsUnadded, sayUnadded, type Unadded } from '../fields/unadded.tsx';
 import type { Form } from '../drafts.ts';
 import { holds, usePanel, usePart } from '../panel.ts';
 import { type Field, isField, type Item, type Names, type Place, type Value } from '../protocol.ts';
@@ -13,6 +14,7 @@ import { blockKinds } from './register.ts';
 /** What is sent at once and not with the other changes: the fields of a button, or steps. */
 
 const EMPTY: Form = { values: {}, hidden: {} };
+const NO_LINES: NonNullable<Form['unadded']> = {};
 const NONE: ReadonlyMap<string, string> = new Map();
 
 export type Filled = ReturnType<typeof useForm>;
@@ -21,7 +23,12 @@ export type Filled = ReturnType<typeof useForm>;
 export function useForm(place: Place, block: string) {
   const panel = usePanel();
   const key = keyOf(place, block);
-  const { values, hidden, names = NONE } = usePart((state) => state.forms[key]) ?? EMPTY;
+  const {
+    values,
+    hidden,
+    names = NONE,
+    unadded = NO_LINES,
+  } = usePart((state) => state.forms[key]) ?? EMPTY;
   const [faults, setFaults] = useState(NONE);
   /** Mistakes are said once somebody wants to go on. */
   const [told, setTold] = useState<ReadonlySet<string>>(new Set());
@@ -40,6 +47,8 @@ export function useForm(place: Place, block: string) {
       return all.filter(({ when }) => !when || holds(when, now));
     };
     const wrong = (field: Field): string | undefined => {
+      const open = sayUnadded(field, unadded[field.path]);
+      if (open) return open;
       const value = valueOf(field);
       if (value === null) return field.optional ? undefined : mistake(field, '');
       return mistake(field, value) ?? faults.get(field.path);
@@ -52,17 +61,32 @@ export function useForm(place: Place, block: string) {
       faults,
       setFaults,
       told,
-      isTouched: Object.keys(typed).length > 0,
+      isTouched: Object.keys(typed).length > 0 || Object.keys(unadded).length > 0,
       names,
+      unadded,
       set: (field: Field, value: Value, own?: Names) => {
         if (faults.has(field.path)) {
           setFaults(new Map([...faults].filter(([path]) => path !== field.path)));
         }
         const isSecret = kindOf(field)?.secret === true;
         panel.fill(key, {
+          ...panel.state.forms[key],
           values: isSecret ? values : { ...values, [field.path]: value },
           hidden: isSecret ? { ...hidden, [field.path]: value } : hidden,
           names: own?.size ? new Map([...names, ...own]) : names,
+        });
+      },
+      /** What was typed for a field and not added. */
+      note: (field: Field, lines: Unadded) => {
+        const { [field.path]: _, ...others } = unadded;
+        const before = panel.state.forms[key] ?? EMPTY;
+        panel.fill(key, {
+          ...before,
+          // Listed there, it is not kept in the browser.
+          ...(kindOf(field)?.secret && {
+            hidden: { [field.path]: valueOf(field), ...before.hidden },
+          }),
+          unadded: Object.keys(lines).length > 0 ? { ...others, [field.path]: lines } : others,
         });
       },
       /** The first field that is wrong gets the focus. */
@@ -94,15 +118,16 @@ export function useForm(place: Place, block: string) {
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` says all that is needed of `place`
-  }, [values, hidden, names, faults, told, key, panel]);
+  }, [values, hidden, names, unadded, faults, told, key, panel]);
 }
 
 export const focusPart = (path: string): void => {
   setTimeout(() => {
-    document
-      .getElementById(partId(path))
-      ?.querySelector<HTMLElement>('input, textarea, select, button')
-      ?.focus();
+    const part = document.getElementById(partId(path));
+    (
+      part?.querySelector<HTMLElement>('[data-unadded] input') ??
+      part?.querySelector<HTMLElement>('input, textarea, select, button')
+    )?.focus();
   });
 };
 
@@ -148,15 +173,17 @@ export function FormItems({
             id={partId(item.path)}
             data-size={isWide(item) ? undefined : item.size}
           >
-            <Part
-              field={item}
-              place={place}
-              value={form.valueOf(item)}
-              names={form.names}
-              set={(value, own) => form.set(item, value, own)}
-              tell={form.told.has(item.path)}
-              fault={form.told.has(item.path) ? form.wrong(item) : form.faults.get(item.path)}
-            />
+            <KeepsUnadded all={form.unadded[item.path]} note={(lines) => form.note(item, lines)}>
+              <Part
+                field={item}
+                place={place}
+                value={form.valueOf(item)}
+                names={form.names}
+                set={(value, own) => form.set(item, value, own)}
+                tell={form.told.has(item.path)}
+                fault={form.told.has(item.path) ? form.wrong(item) : form.faults.get(item.path)}
+              />
+            </KeepsUnadded>
           </div>
         );
       })}

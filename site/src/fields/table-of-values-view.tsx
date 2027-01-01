@@ -2,7 +2,7 @@ import { Button } from '@slop2gether/react/button';
 import { Disclosure } from '@slop2gether/react/disclosure';
 import { IconButton } from '@slop2gether/react/icon-button';
 import { TextField } from '@slop2gether/react/text-field';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef } from 'react';
 import { RemoveIcon } from '../parts/icons.tsx';
 import type { Value } from '../protocol.ts';
 import { record } from '../values.ts';
@@ -11,6 +11,7 @@ import type { ControlProps } from './kind.ts';
 import { Part, startOf } from './part.tsx';
 import { mistake, show } from './register.ts';
 import type { MapField } from './table-of-values.ts';
+import { UnaddedIn, useUnadded } from './unadded.tsx';
 
 export default function MapControl({
   field,
@@ -24,7 +25,7 @@ export default function MapControl({
   const { of, most, nameTitle = t('Name') } = field;
   const own = record(value);
   const all = Object.entries(own);
-  const [name, setName] = useState('');
+  const { text: name, type: setName, move } = useUnadded();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const problem = useId();
@@ -51,22 +52,24 @@ export default function MapControl({
       <div ref={list} className="sp-map-rows" role="group" aria-label={field.title}>
         {all.map(([key, one]) => {
           const part = (
-            <Part
-              field={{ ...of, title: key }}
-              place={place}
-              value={one}
-              names={names}
-              bare={isFolded}
-              tell={props['aria-invalid'] === true && mistake(of, one) !== undefined}
-              set={(next, more) =>
-                set(
-                  Object.fromEntries(
-                    all.map(([other, old]) => [other, other === key ? next : old]),
-                  ),
-                  more,
-                )
-              }
-            />
+            <UnaddedIn part={key}>
+              <Part
+                field={{ ...of, title: key }}
+                place={place}
+                value={one}
+                names={names}
+                bare={isFolded}
+                tell={props['aria-invalid'] === true && mistake(of, one) !== undefined}
+                set={(next, more) =>
+                  set(
+                    Object.fromEntries(
+                      all.map(([other, old]) => [other, other === key ? next : old]),
+                    ),
+                    more,
+                  )
+                }
+              />
+            </UnaddedIn>
           );
           return (
             <div key={key} className="sp-entry">
@@ -79,6 +82,7 @@ export default function MapControl({
                 label={t('Remove {title}', { title: key })}
                 onClick={() => {
                   change(all.filter(([other]) => other !== key));
+                  move((part) => (part === key ? undefined : part));
                   input.current?.focus();
                 }}
               >
@@ -88,8 +92,8 @@ export default function MapControl({
           );
         })}
       </div>
-      {all.length < most && (
-        <div className="sp-add">
+      {(all.length < most || name !== '') && (
+        <div className="sp-add" data-unadded={plain ? '' : undefined}>
           <TextField
             ref={input}
             id={id}
@@ -105,7 +109,10 @@ export default function MapControl({
               add();
             }}
           />
-          <Button aria-disabled={!plain || isTaken || undefined} onClick={add}>
+          <Button
+            aria-disabled={!plain || isTaken || all.length >= most || undefined}
+            onClick={add}
+          >
             {t('Add')}
           </Button>
           <p id={problem} className="sp-problem" role="status">
