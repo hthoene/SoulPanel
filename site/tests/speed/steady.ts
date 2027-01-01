@@ -76,9 +76,9 @@ async function chromium(path: string): Promise<Browser> {
       await page.call('Page.addScriptToEvaluateOnNewDocument', { source: FOLLOW });
       return {
         see: (expression) => page.see(expression),
-        open: (url) => page.call('Page.navigate', { url }),
-        reload: () => page.call('Page.reload'),
-        close: () => page.call('Page.close'),
+        open: (url) => page.open(url),
+        reload: () => page.reload(),
+        close: () => page.close(),
       };
     },
   };
@@ -115,7 +115,8 @@ async function playwright(name: keyof Playwright): Promise<Browser> {
         see: (expression) => page.evaluate(expression),
         open: (address) => page.goto(address),
         reload: () => page.reload(),
-        close: () => page.close(),
+        // Must not hide what went wrong before.
+        close: () => page.close().catch(() => undefined),
       };
     },
   };
@@ -174,8 +175,8 @@ async function visit(browser: Browser, width: number): Promise<string[]> {
   return wrong;
 }
 
-/** On a slow computer or line the font comes when the start page is there already. */
-async function lateFont(browser: Browser, width: number): Promise<string[]> {
+/** On a slow computer or line the font comes when the page with the code or the start page is there already. */
+async function lateFont(browser: Browser, width: number, on: 'code' | 'start'): Promise<string[]> {
   const { server, link, holdFont, stop } = await serve({ trip: 0, rate: 10_000 });
   const release = holdFont();
   const page = await browser.tab(width);
@@ -184,8 +185,10 @@ async function lateFont(browser: Browser, width: number): Promise<string[]> {
     await until('the code', () =>
       page.see<boolean>(`!!document.body?.textContent.includes('Is this you?')`),
     );
-    await server.typeCode();
-    await until('the start page', () => page.see<boolean>(isThere('main .sp-page-links a')));
+    if (on === 'start') {
+      await server.typeCode();
+      await until('the start page', () => page.see<boolean>(isThere('main .sp-page-links a')));
+    }
     await page.see(settled);
     await page.see('follow(); 0');
     release();
@@ -194,7 +197,9 @@ async function lateFont(browser: Browser, width: number): Promise<string[]> {
     await page.see(settled);
     const moved = await page.see<string[]>('window.moved');
     return moved.length
-      ? [`${width} px, start page with a late font: ${moved.slice(0, 3).join('; ')}`]
+      ? [
+          `${width} px, ${on === 'code' ? 'page with the code' : 'start page'} with a late font: ${moved.slice(0, 3).join('; ')}`,
+        ]
       : [];
   } finally {
     release();
@@ -239,12 +244,16 @@ const browser = await (program === 'firefox' || program === 'webkit'
   ? playwright(program)
   : chromium(program));
 try {
-  const visits = WIDTHS.flatMap((width) => [visit(browser, width), lateFont(browser, width)]);
+  const visits = WIDTHS.flatMap((width) => [
+    visit(browser, width),
+    lateFont(browser, width, 'code'),
+    lateFont(browser, width, 'start'),
+  ]);
   const wrong = (await Promise.all(visits)).flat();
   if (wrong.length) throw new Error(`something moves by itself:\n${wrong.join('\n')}`);
   await update(browser);
   console.log('ok  an open page goes on after an update of the website, with what was typed');
-  console.log('ok  the start page holds still when the font comes late');
+  console.log('ok  the page with the code and the start page hold still when the font comes late');
   console.log(`ok  ${PAGES.length + 2} pages hold still at ${WIDTHS.join(', ')} px`);
 } finally {
   await browser.stop();
