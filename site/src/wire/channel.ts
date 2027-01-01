@@ -14,15 +14,27 @@ function nonce(number: number): { name: string; iv: Bytes } {
   return { name: 'AES-GCM', iv };
 }
 
+/** Packed bytes are unpacked in pieces of this size, so that little is unpacked beyond a limit. */
+const STEP = 16 * 1024;
+
+/** Gives the bytes piece by piece, each when it is asked for. Not the stream of a `Blob`: WebKit
+ * loads that like a file, and breaks it off with an error when the page is left. */
+function inSteps(bytes: Bytes): ReadableStream<Bytes> {
+  let from = 0;
+  return new ReadableStream({
+    pull(to) {
+      if (from < bytes.length) to.enqueue(bytes.subarray(from, (from += STEP)));
+      else to.close();
+    },
+  });
+}
+
 /** Unpacks raw deflate and stops as soon as it gets too large. */
 async function unpack(packed: Bytes, most: number): Promise<Bytes> {
   const parts: Uint8Array[] = [];
   let length = 0;
   try {
-    const reader = new Blob([packed])
-      .stream()
-      .pipeThrough(new DecompressionStream('deflate-raw'))
-      .getReader();
+    const reader = inSteps(packed).pipeThrough(new DecompressionStream('deflate-raw')).getReader();
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       parts.push(next.value);
       length += next.value.length;
