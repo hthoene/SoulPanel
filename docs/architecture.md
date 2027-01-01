@@ -44,7 +44,7 @@ Basis: the [behaviour specification](specification.md) of SoulPanel ("the specif
 7. SoulKit makes pages, versions, answers and tests from `settings!` and from three functions for contents.
 8. The website draws descriptions with slop2gether-theme; a new block is one file there and one entry in the crate.
 9. Everything is asked for only when somebody looks at it; descriptions are kept in the browser, sealed.
-10. A trial with SoulEdit's settings, SoulGuard's regions, one WASM and one Java plugin decides before anything is built broadly, and the interface stays a draft until they all have used it.
+10. A trial with SoulEdit's settings, SoulGuard's regions, one WASM and one Java plugin decides before anything is built broadly, and the interface became 1.0 only once they all had used it.
 
 ## 1. Alternatives for the whole
 
@@ -118,7 +118,7 @@ The first message of each side names the room, not the address, so that no proxy
 
 ## 4. The interface `<plugin id>:panel`
 
-Draft 0.2. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md) of SoulKit has the exact messages,** complete enough to follow them without SoulKit; here is only what the plan needs, and why it is so. If the two differ, that page counts. The version is the one the plugin offers the interface with; it stands nowhere else, so that nothing can contradict it. **`describe` is open, all other functions are restricted.**
+Version 1.0. **[`docs/panel.md`](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md) of SoulKit has the exact messages,** complete enough to follow them without SoulKit; here is only what the plan needs, and why it is so. If the two differ, that page counts. The version is the one the plugin offers the interface with; it stands nowhere else, so that nothing can contradict it. **`describe` is open, all other functions are restricted.**
 
 ### 4.1 Functions
 
@@ -384,26 +384,32 @@ These fit as they are: a save that takes itself back unless it is confirmed (`ke
 
 Not a gap, but worth knowing: **all or nothing ends where a request ends.** A save larger than `limits` allows is several saves, unless both sides have an ability for saving in parts.
 
-### 6.6 Before 1.0
+### 6.6 What 1.0 stands on
 
-- Until then the interface is version `0.<n>`, marked as a draft in `docs/panel.md`. Within one `0.<n>` the rules hold already, with their tests; what cannot be done as an addition raises `<n>`.
-- **1.0 comes when all of these are there** (31 December 2026):
+- Until then the interface was version `0.<n>`. Within one `0.<n>` the rules held already, with their tests; what could not be done as an addition raised `<n>`.
+- **1.0 came when these were there** (1 January 2027):
 
 | Condition | State |
 |---|---|
 | Used on a real server by SoulEdit (settings), SoulGuard (contents, conflicts, file by hand) and SoulPlots (long work) | **met,** native and as WASM; SoulWorlds as well |
-| The same by one Java plugin and one WASM plugin not written by the author of the interface | **met,** by `examples/shop-wasm`, which was written from the documentation alone; `scripts/trial_shops.py` runs both. Nobody outside this project has done it yet. One more plugin, with values such as a server has, is written from the final text before 1.0 |
+| The same by one Java plugin and one WASM plugin not written by the author of the interface | **met,** by `examples/shop-wasm`, which was written from the documentation alone; `scripts/trial_shops.py` runs both. One more in Java, with values such as a server has, was written from the final text before 1.0 and tried the same way. Nobody outside this project has done it yet |
 | The test kit passed by all of them | **met** |
-| A site one version older and one newer tried | **open.** Possible since 0.1.0 is out; so far only invented messages, `site/tests/newer.test.ts` |
-| The paper trial of 6.5 repeated | **done;** its findings go into the text first |
-| Recorded messages of all of them, read by plugin and site (6.7) | **open.** So far only those of the made-up shop and the one in Java, read by SoulKit |
+| A site one version older and one newer tried | **met,** by `scripts/trial_versions.py`: the published website with this plugin, this website with the published plugin, and this SoulPanel with published versions of SoulEdit and SoulGuard. Messages of later versions, which nobody has published yet, are made up in `site/tests/newer.test.ts` |
+| The paper trial of 6.5 repeated | **met;** its findings are in the text |
+| Recorded messages of all of them, read by plugin and site (6.7) | **met** for both shops and the other plugin in Java. Those of SoulEdit, SoulGuard, SoulPlots and SoulWorlds are read as soon as the SoulKit in use has them |
 
 - **1.0 is 0.2 with additions, and no owner loses pages.** `scripts/interface-lock` compares the two like any later versions. SoulPanel and SoulMCP read 0.2 for as long as there is a 1.x. SoulKit offers 0.2 beside 1.0 until the middle of 2027, since the first SoulPanel reads only 0.2: the server keeps one offer for each first number, and each reader takes the one it knows. So plugins and SoulPanel can be updated in any order. A plugin without SoulKit can do the same.
-- Still marked as a draft **after** 1.0, each behind its own ability, until used twice: `item-grid`, areas by dragging, `frame`, `own`, `stream`.
+- Not fixed yet **after** 1.0, each behind its own ability, until used twice: `item-grid`, areas by dragging, `frame`, `own`, `stream`.
 
 ### 6.7 Checked for good
 
-`crates/soulkit-api/recorded/panel/<version>/` in SoulKit holds messages of every published version: descriptions, requests, answers, news, from our plugins and from both foreign ones. They are never changed or deleted. A build fails if it cannot read one, reads something else out of it, or gives back a value with a lost part. The same files are read by the plugin (Rust) and the site (TypeScript). In the check every release also runs once with the site of 1.0 and once with a plugin of 1.0.
+`crates/soulkit-api/recorded/panel/<version>/` in SoulKit holds messages of every published version: descriptions, requests, answers, news, from our plugins and from both foreign ones. From 1.0 on each plugin has a folder of its own, and a new one is read without a change here. They are never changed or deleted.
+
+- **SoulKit** reads each into its types and writes it again: nothing may be missing.
+- **The plugin (Rust)** takes them from the SoulKit it is built with, so there is no second copy. `src/tests/recorded.rs` of `soulpanel-core` puts a plugin that gives exactly these answers behind a real desk. What the browser is told has to hold all of the description, values, rows and proposals, and how a save, a button or work has ended; a secret stays behind. The changes of the recorded requests have to reach the plugin as they were.
+- **The site (TypeScript)** reads what the plugin has made of them: `site/tests/talk/recorded.ts`, in the same check. No kind may be unknown to it, and every value, row, refusal and place of a mistake has to arrive.
+
+Before a release `scripts/trial_versions.py` runs whole sessions with published versions, and each release adds itself to them.
 
 **The Rust types for authors only grow, too:** structures and enums others may read are `#[non_exhaustive]` and made by builders, new methods of traits have defaults. Otherwise a new SoulKit would force every plugin to be rewritten, although its messages still fit.
 
@@ -623,7 +629,7 @@ flowchart LR
 |---|---|---|
 | **PA1** Protocol | `soulpanel-wire`, frames, key exchange, test vectors, the page about protocol and limits for Soulshale to read | |
 | **PA2** SoulKit: shapes | `Rule::shape`, marks and `restart` in `settings!`, comparing file and live, reference; marks of SoulEdit's settings as the proof | |
-| **PA3** SoulKit: panel, done | `docs/panel.md` as draft, `Current::apply` with versions, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
+| **PA3** SoulKit: panel, done | `docs/panel.md`, `Current::apply` with versions, `soulkit-api::panel`, `soulkit-server::panel`, `Soon::after`, test kit, `interface-lock` | PA2 |
 | **PA4** Service: built | rooms, limits, headers, container | PA1; **Soulshale has read the protocol** |
 | **PA5** Plugin | repository, sessions, link, code, saves over several plugins, `open.jsonl`, commands | PA1, PA4 |
 | **PA6** Site: frame | connection, sealed store, menu, five fields, table, save bar, conflict | PA1 |
@@ -673,7 +679,7 @@ Neither can change the other's keys, rights or marks. An agent cannot open a ses
 | Where | What |
 |---|---|
 | `soulpanel-wire` | test vectors in Rust and TypeScript; every byte changed once; repeated, left out and swapped messages; fuzzing |
-| `soulpanel-core` | table of the decision (verb × role × permission plugin × mark × kind of person); a session never gains a right, tried with random changes; what is not visible answers exactly like what does not exist |
+| `soulpanel-core` | table of the decision (verb × role × permission plugin × mark × kind of person); a session never gains a right, tried with random changes; what is not visible answers exactly like what does not exist; recorded messages (6.7) |
 | `soulkit-api::panel` | test kit against a right plugin and one with 16 mistakes, each on its own; `interface-lock`; recorded messages (6.7) |
 | Service | every limit, foreign header of a proxy, slow clients, the memory for all; with Chromium behind Caddy and nginx (`scripts/check.sh`); 500 rooms under load (`examples/load.rs`) |
 | Site | each block in all states, keyboard, 360 px, axe; budgets G7 to G11 |
@@ -687,7 +693,7 @@ Neither can change the other's keys, rights or marks. An agent cannot open a ses
 | Own protocol has a hole | known pattern, few parts, review before launch, version in the link |
 | Authors do not take part | nearly free with SoulKit, example in Java, one description for SoulMCP and Soul2Web as well |
 | Two systems for the same thing (Soul2Web) | clear difference, translator |
-| The interface freezes a mistake | section 6.6: draft until five plugins have used it, and three rounds on paper (6.5) |
+| The interface freezes a mistake | section 6.6: 1.0 only after five plugins had used it, and three rounds on paper (6.5) |
 | Marks are wrong | unmarked is `power`; list in the check; the owner can make it stricter |
 | The catalog becomes endless | a block comes when a real page needs it; P1 holds what section 11 of the specification uses |
 | Slow foreign plugin holds up its own events | one question at a time, time limits, said in the reference |

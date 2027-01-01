@@ -1,8 +1,9 @@
 //! Plays a panel for the shops on a real server, whatever language they are written in. Its commands
 //! are for the console, and `scripts/trial_shops.py` types them:
 //!
-//! - `shop-visitor try <plugin> <folder> <file>` runs the test kit of `soulkit-api`. The folder is that
-//!   of the plugin's data, and the file in it is the one that is edited by hand.
+//! - `shop-visitor try <plugin> <folder> <file> [<written>]` runs the test kit of `soulkit-api`. The
+//!   folder is that of the plugin's data, and the file in it is the one that is edited by hand. What is
+//!   said is written down in the last folder.
 //! - `shop-visitor both <plugin>` asks version 1.0 of the interface and the draft 0.2 the same.
 //! - `shop-visitor hammer <plugin>` raises a price until the server ends, and tells each one that the
 //!   plugin calls saved.
@@ -63,7 +64,7 @@ fn lock_folder(folder: &Path, is_full: bool) {
     }
 }
 
-fn try_all(plugin: &str, folder: &Path, file: &str) {
+fn try_all(plugin: &str, folder: &Path, file: &str, written: Option<&str>) {
     // The shop in the sandbox reads its contents only when it starts, but its settings each time.
     let (page, object, path) = match file {
         "shop.yml" => ("items", Some("bread"), "price"),
@@ -79,6 +80,10 @@ fn try_all(plugin: &str, folder: &Path, file: &str) {
             }
         })
         .value("category", "food");
+    let trial = match written {
+        Some(written) => trial.write_down(written, plugin),
+        None => trial,
+    };
     match catch_unwind(AssertUnwindSafe(|| trial.faults())) {
         Ok(faults) => {
             for fault in &faults {
@@ -196,7 +201,10 @@ fn hammer(plugin: &str) {
 
 fn run(line: &str) {
     match line.split(' ').collect::<Vec<_>>()[..] {
-        ["try", plugin, folder, file] => try_all(plugin, Path::new(folder), file),
+        ["try", plugin, folder, file] => try_all(plugin, Path::new(folder), file, None),
+        ["try", plugin, folder, file, written] => {
+            try_all(plugin, Path::new(folder), file, Some(written));
+        }
         ["both", plugin] => match both(plugin) {
             Ok(differ) => info!("TRIAL {plugin} answers both versions, {differ} differ"),
             Err(error) => info!("TRIAL {plugin} does not answer both versions: {error}"),

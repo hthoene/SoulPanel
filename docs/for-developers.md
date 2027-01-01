@@ -2,7 +2,7 @@
 
 SoulPanel draws pages that plugins describe. Your plugin says which values it has, what each may be, and changes them when it is asked to. It contains no web code, does not depend on SoulPanel, and runs the same without it.
 
-**The agreement is in SoulKit: [Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).** This page only says where to begin. The agreement is a draft of version 0.2. Its version 1.0 will be the same with additions, and SoulPanel reads 0.2 and every 1.x, so your pages stay.
+**The agreement is in SoulKit: [Pages for a panel](https://github.com/hthoene/SoulKit/blob/main/docs/panel.md).** This page only says where to begin. It is version 1.0, and from now on there are only additions. SoulPanel reads every 1.x and the 0.2 from before, so your pages stay. Who also wants them in SoulPanel 0.1.0, which knows only 0.2, offers both versions; the page says how.
 
 ## Choose your way
 

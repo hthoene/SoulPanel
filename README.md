@@ -61,7 +61,7 @@ You want to raise the price of wheat in your shop. Instead of looking for the fi
 | **Trust** | the website cannot read what passes through it, but whoever delivers it could change it. If you do not accept that, host it yourself |
 | **What is stored** | by the website no contents and nothing on a disk: [exactly](docs/hosting.md#what-is-stored). On your game server a [log](docs/guide.md#the-log-and-taking-something-back) |
 | **Plugins with pages** | those that [offer some](docs/for-developers.md): SoulEdit, SoulGuard, SoulPlots, SoulWorlds, and any other whose author adds them. Without one there is little to see |
-| **The interface for plugins** | is a draft before 1.0. SoulPanel reads its version 0.2 and every 1.x |
+| **The interface for plugins** | is version 1.0, and from now on there are only additions. SoulPanel reads every 1.x, and 0.2 from before |
 | **WASM** | there is no such package: plugins in the sandbox have no way to the outside |
 
 ## Install

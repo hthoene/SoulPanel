@@ -6,6 +6,7 @@ mod pages;
 mod people;
 mod press;
 mod proposals;
+mod recorded;
 mod saves;
 mod session;
 mod sheet;

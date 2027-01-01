@@ -8,6 +8,7 @@ Both run side by side if none is named. Builds the packages first; SKIP_BUILD=1 
 By starting the servers you accept Minecraft's EULA (https://aka.ms/MinecraftEULA). JAVA_HOME names a
 JDK of version 25 or newer for the one in Java. KILLS says how often each server is killed, 5 times
 without it. LAYER names a folder with the WebAssembly layer to use instead of the one of the server.
+WRITE_DOWN names a folder for what the test kit and the shops say to each other, a folder in it for each.
 """
 
 import os
@@ -72,7 +73,9 @@ def trial(kind, shop):
         right = saved <= there <= saved + 1
         server.check(f"kill {number}: {saved} was called saved, {there} is there", right, "wrong")
 
-    start = server.say(f"shop-visitor try {plugin} {folder} {file}")
+    written = os.environ.get("WRITE_DOWN")
+    written = f" {pathlib.Path(written).resolve() / plugin}" if written else ""
+    start = server.say(f"shop-visitor try {plugin} {folder} {file}{written}")
     over = server.wait_for(rf"TRIAL {plugin} is over", 300, start)
     for line in server.lines[start:]:
         if "FAULT" in line:
