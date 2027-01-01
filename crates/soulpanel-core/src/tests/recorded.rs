@@ -217,7 +217,8 @@ fn shape(value: &Data) -> Shape {
     }
 }
 
-/// A change without what no panel would send: the test kit also tries lists with nothing in them.
+/// A change without what no panel would send: the test kit also tries lists with nothing in them, and
+/// sets values to nothing where it only wants to see a conflict.
 fn sendable(change: &Data) -> Data {
     match change {
         Data::List(all) => {
@@ -225,11 +226,13 @@ fn sendable(change: &Data) -> Data {
             Data::List(all.map(sendable).collect())
         }
         Data::Fields(all) => {
-            let all = all.iter();
-            Data::Fields(
-                all.map(|(name, one)| (name.clone(), sendable(one)))
-                    .collect(),
-            )
+            let is_set = all.contains_key("version");
+            let one = |(name, one): (&String, &Data)| {
+                let is_nothing = is_set && name == "value" && *one == Data::Null;
+                let one = if is_nothing { "".into() } else { sendable(one) };
+                (name.clone(), one)
+            };
+            Data::Fields(all.iter().map(one).collect())
         }
         other => other.clone(),
     }
@@ -587,13 +590,14 @@ impl Scene {
                 || word == Some("conflict") && why == "conflict";
             return is_it && (is_hidden || told == Some(own)) && has_places(said, sent);
         }
-        if let Some(Data::Text(text)) = said.field("ask") {
+        if said.field("ask").is_some() {
+            let question = text(said, "text").unwrap();
             let told = std::mem::take(&mut *self.server.town.told.lock().unwrap());
             let told: Vec<_> = told
                 .iter()
                 .map(|line| self.server.words(line, None))
                 .collect();
-            return told.join("\n").contains(text.as_str());
+            return told.join("\n").contains(question);
         }
         match &*talk.function {
             "describe" => {
