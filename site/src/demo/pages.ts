@@ -281,6 +281,13 @@ export const shopSettings: Settings = {
         mark: 'power',
         counts: 'restart',
       },
+      {
+        kind: 'secret-table',
+        path: 'payments.partners',
+        title: 'Keys of the partners',
+        help: 'Each partner pays with a key of their own.',
+        counts: 'restart',
+      },
     ]),
   ],
 };
@@ -488,5 +495,10 @@ export const settingsValues: Readonly<Record<string, Readonly<Record<string, Cbo
     'limits.disallowed': ['minecraft:tnt', 'minecraft:lava', 'minecraft:bedrock'],
   },
   soulguard: { 'regions.max-per-player': 3 },
-  shop: { title: 'Market', tax: 2.5, 'payments.token': 'made-up-key' },
+  shop: {
+    title: 'Market',
+    tax: 2.5,
+    'payments.token': 'made-up-key',
+    'payments.partners': { Harbor: 'another-made-up-key' },
+  },
 };

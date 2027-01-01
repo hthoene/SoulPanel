@@ -439,6 +439,7 @@ export const fields: readonly Example[] = [
     ),
     value: true,
     typed: { Harbor: 'correct horse battery' },
+    theirs: true,
     wrong: { Harbor: 'short' },
   },
   {

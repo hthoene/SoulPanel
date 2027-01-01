@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newerPage } from '../src/demo/newer.ts';
 import { readDrafts, writeDrafts } from '../src/drafts.ts';
-import { kindOf } from '../src/fields/register.ts';
+import { kindOf, show } from '../src/fields/register.ts';
 import { fieldsOf } from '../src/panel.ts';
 import { closedOn } from '../src/screens/closed.ts';
 import type { Block, Field, Item } from '../src/protocol.ts';
@@ -38,7 +38,12 @@ test('shapes_and_blocks_with_fields_say_enough_to_be_drawn', () => {
   assert.equal(field({ kind: 'long-text', secret: 'yes', shape: text }).kind, 'secret');
   const table = { kind: 'map', of: text };
   assert.equal(field({ kind: 'field', secret: true, shape: table }).kind, 'secret-parts');
-  assert.equal(kindOf(field({ kind: 'field', secret: true, shape: table }))?.secret, true);
+  const secret = field({ kind: 'field', secret: true, shape: table });
+  assert.equal(kindOf(secret)?.secret, true);
+  // What is about to be saved is never named, but that it takes everything away is.
+  assert.equal(show(secret, true), 'Is set');
+  assert.equal(show(secret, { Harbor: 'key' }), 'a new one');
+  assert.equal(show(secret, {}), 'empty');
 });
 
 test('a_secret_says_what_waits_also_where_its_owner_only_says_when_it_counts', () => {

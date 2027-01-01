@@ -10,6 +10,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s2g-space-3);
+
+  & > .sp-remark {
+    margin: 0;
+    max-inline-size: 65ch;
+  }
 }
 
 .sp-pair {
@@ -163,6 +168,28 @@
   & > .sp-entry {
     align-items: end;
     max-inline-size: 28rem;
+
+    /* Beside the input, and not beside what is said below it. */
+    &:has(> .s2g-form-field > .s2g-form-field-error) {
+      align-items: start;
+
+      & > button {
+        margin-block-start: calc(
+          var(--s2g-font-size-body) * var(--s2g-line-height-tight) + var(--s2g-space-2)
+        );
+      }
+    }
+  }
+}
+
+.sp-secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2g-space-2);
+
+  & > span {
+    margin-inline-end: var(--s2g-space-2);
   }
 }
 
