@@ -1192,7 +1192,6 @@ export class Panel {
     };
     const done = new Set<string>();
     const refused = new Map<string, string>();
-    const unseen = new Set<string>();
     const plugins = new Set([...sent.values()].map(({ place: { plugin } }) => plugin));
     for (const { plugin } of told) plugins.delete(plugin);
     // One that is not named has said nothing.
@@ -1230,9 +1229,7 @@ export class Panel {
         const key = keyFor(change, path);
         const draft = key === undefined ? undefined : sent.get(key);
         if (key === undefined || !draft) continue;
-        // Of a secret it has only the version, and not whether there is one.
-        if (kindOf(draft.field)?.secret) unseen.add(plugin);
-        else if (now) this.#take(draft.place, new Map([[draft.field.path, now]]));
+        if (now) this.#take(draft.place, new Map([[draft.field.path, now]]));
         if (reason) refused.set(key, reason);
       }
     }
@@ -1242,7 +1239,7 @@ export class Panel {
       [...sent.values()]
         .filter(({ place: { plugin } }) => {
           const result = results.find((one) => one.plugin === plugin)?.result;
-          return done.has(plugin) || unseen.has(plugin) || result === 'unknown';
+          return done.has(plugin) || result === 'unknown';
         })
         .map(({ home }) => [keyOf(home), home]),
     );

@@ -1174,10 +1174,7 @@ export class MadeUpServer {
         const present = values[path] ?? { value: null };
         const isOld = version !== versionOf(present.value);
         if (isOld && !same(present.value, value)) {
-          const now = this.#stamped(path, present);
-          // Of a secret a plugin says no more in a conflict.
-          const { set, 'set-stored': _, counts, ...secret } = now;
-          conflicts.push({ change: index, path, now: set === undefined ? now : secret });
+          conflicts.push({ change: index, path, now: this.#stamped(path, present) });
         }
         const no = this.#judge(place, path, value);
         if (no) wrong.push({ change: index, path, text: no });

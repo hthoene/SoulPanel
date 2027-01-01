@@ -3,6 +3,7 @@
 //!
 //! - `shop-visitor try <plugin> <folder> <file>` runs the test kit of `soulkit-api`. The folder is that
 //!   of the plugin's data, and the file in it is the one that is edited by hand.
+//! - `shop-visitor both <plugin>` asks version 1.0 of the interface and the draft 0.2 the same.
 //! - `shop-visitor hammer <plugin>` raises a price until the server ends, and tells each one that the
 //!   plugin calls saved.
 //! - `shop-visitor price <plugin>` tells that price.
@@ -20,8 +21,11 @@ use soulkit_api::panel::testing::Trial;
 use soulkit_api::sdk::calls::{Data, PluginApi};
 use soulkit_api::sdk::{self, data, info, prelude::*, scheduler};
 
-static JAVA: PluginApi = PluginApi::new("shop-java:panel", (0, 2));
-static WASM: PluginApi = PluginApi::new("shop-wasm:panel", (0, 2));
+static JAVA: PluginApi = PluginApi::new("shop-java:panel", (1, 0));
+static WASM: PluginApi = PluginApi::new("shop-wasm:panel", (1, 0));
+/// The same as a panel from before 1.0 sees them.
+static JAVA_DRAFT: PluginApi = PluginApi::new("shop-java:panel", (0, 2));
+static WASM_DRAFT: PluginApi = PluginApi::new("shop-wasm:panel", (0, 2));
 
 struct Visitor;
 
@@ -140,6 +144,47 @@ fn put(api: &PluginApi, item: &str, category: &str, place: i64) -> Result<()> {
     }
 }
 
+/// Asks both versions the same, and tells how many answers differ. What was asked for in one is known
+/// in the other.
+fn both(plugin: &str) -> Result<usize> {
+    let new = api(plugin);
+    let old = if plugin == "shop-java" {
+        &JAVA_DRAFT
+    } else {
+        &WASM_DRAFT
+    };
+    let (price, version) = price(old)?;
+    let set = data!({ "price": data!({ "value": price + 1.0, "version": version.clone() }) });
+    let change = data!({ "page": "items", "object": "diamond", "set": set });
+    let late = data!({ "id": format!("late-{version}"), "changes": vec![change.clone()] });
+    let asked = [
+        ("describe", data!({})),
+        ("page", data!({ "page": "items" })),
+        ("read", data!({ "page": "shop" })),
+        ("list", data!({ "page": "items" })),
+        (
+            "apply",
+            data!({ "id": format!("both-{version}"), "changes": vec![change] }),
+        ),
+        ("order", data!({ "id": format!("both-{version}") })),
+        // From an old version by now.
+        ("apply", late),
+        ("page", data!({ "page": "nothing" })),
+        ("read", data!({ "page": "shop", "swap": true })),
+    ];
+    let mut differ = 0;
+    for (function, request) in asked {
+        let first = old.call_from_thread(function, request.clone())?;
+        let second = new.call_from_thread(function, request)?;
+        // How far it is may be another word a moment later.
+        if first != second && function != "order" {
+            info!("TRIAL {plugin} {function}: {first:?} and {second:?}");
+            differ += 1;
+        }
+    }
+    Ok(differ)
+}
+
 fn hammer(plugin: &str) {
     loop {
         match raise(api(plugin)) {
@@ -152,6 +197,10 @@ fn hammer(plugin: &str) {
 fn run(line: &str) {
     match line.split(' ').collect::<Vec<_>>()[..] {
         ["try", plugin, folder, file] => try_all(plugin, Path::new(folder), file),
+        ["both", plugin] => match both(plugin) {
+            Ok(differ) => info!("TRIAL {plugin} answers both versions, {differ} differ"),
+            Err(error) => info!("TRIAL {plugin} does not answer both versions: {error}"),
+        },
         ["hammer", plugin] => hammer(plugin),
         ["price", plugin] => match price(api(plugin)) {
             Ok((price, _)) => info!("TRIAL {plugin} costs {price}"),

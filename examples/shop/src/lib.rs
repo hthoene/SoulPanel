@@ -139,14 +139,17 @@ impl ConcurrentPlugin for ShopPlugin {
 
         // It answers from memory, so it may do so anywhere, except for files: those refuse a tick
         // themselves.
-        let answers = Arc::clone(&shop);
-        let offer = Offer::new(load, &format!("{id}:{}", panel::NAME), panel::VERSION);
-        let has = |function: &str| shop.has(function);
-        panel::offer(offer.in_background(), has, move |function, _, call| {
-            let caller = (call.caller(), call.caller_kind());
-            answers.answer_to(caller, function, call.data())
-        })
-        .register()?;
+        // The draft as well, for a SoulPanel from before 1.0.
+        for version in [panel::VERSION, panel::DRAFT] {
+            let answers = Arc::clone(&shop);
+            let offer = Offer::new(load, &format!("{id}:{}", panel::NAME), version);
+            let has = |function: &str| shop.has(function);
+            panel::offer(offer.in_background(), has, move |function, _, call| {
+                let caller = (call.caller(), call.caller_kind());
+                answers.answer_to(caller, function, call.data())
+            })
+            .register()?;
+        }
 
         let set = Command::argument("value", ArgType::GreedyString).executes(
             |this: &Self, ctx, typed| {

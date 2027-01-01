@@ -18,11 +18,14 @@ public final class Shop extends JavaPlugin {
                 Bukkit.getScheduler().runTask(this, () -> apis.publish("shop-java:panel-changed", news));
             }
         });
-        ApiOffer offer = apis.offer("shop-java:panel", 0, 2)
-                .openAsync("describe", call -> panel.answer("describe", call.caller(), call.request()));
-        for (String function : List.of("page", "read", "list", "options", "apply", "order")) {
-            offer.restrictedAsync(function, call -> panel.answer(function, call.caller(), call.request()));
+        // 1.0, and the draft 0.2 for a SoulPanel from before it.
+        for (int[] version : new int[][] {{1, 0}, {0, 2}}) {
+            ApiOffer offer = apis.offer("shop-java:panel", version[0], version[1])
+                    .openAsync("describe", call -> panel.answer("describe", call.caller(), call.request()));
+            for (String function : List.of("page", "read", "list", "options", "apply", "order")) {
+                offer.restrictedAsync(function, call -> panel.answer(function, call.caller(), call.request()));
+            }
+            offer.register();
         }
-        offer.register();
     }
 }
