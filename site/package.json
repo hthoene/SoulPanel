@@ -11,7 +11,7 @@
     "start": "node build.mjs --serve",
     "build": "node build.mjs",
     "types": "tsc",
-    "lint": "eslint --max-warnings 0 .",
+    "lint": "eslint --max-warnings 0 --concurrency 2 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --import ./tests/tsx.mjs --test 'tests/*.test.ts'"
