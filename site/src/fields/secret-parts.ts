@@ -25,5 +25,6 @@ export const secretParts = fieldKind<SecretPartsField>({
   mistake: ({ of }, value) => (value === true ? undefined : mistake(of, value)),
   secret: true,
   wide: true,
+  inner: ({ of }) => [of],
   Control: late(() => import('./secret-parts-view.tsx')),
 });

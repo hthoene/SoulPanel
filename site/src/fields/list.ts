@@ -52,5 +52,6 @@ export const list = fieldKind<ListField>({
   },
   start: () => [],
   wide: true,
+  inner: ({ of }) => [of],
   Control: late(() => import('./list-view.tsx')),
 });

@@ -16,11 +16,13 @@ import {
 import { Shape } from '../blocks/shape.tsx';
 import { FieldRows, inRuns } from '../blocks/field-rows.tsx';
 import { Items } from '../blocks/item.tsx';
+import { fetched } from '../fetched.ts';
+import { missingFor } from '../fields/register.ts';
 import { anchorOf } from '../fields/use-field.ts';
 import { LockIcon } from '../parts/icons.tsx';
 import { Modal } from '../parts/modal.tsx';
 import { sectionId } from '../parts/section-id.ts';
-import { type Loaded, usePanel, usePart } from '../panel.ts';
+import { fieldsOf, type Loaded, usePanel, usePart } from '../panel.ts';
 import { blockKinds } from '../blocks/register.ts';
 import { type Block, isField, type PageAnswer, type Place } from '../protocol.ts';
 import { addressOf, go, useRoute } from '../route.ts';
@@ -39,7 +41,8 @@ export function PageScreen({ place }: { readonly place: Place }) {
   const info = plugin?.pages.find(({ id }) => id === place.page);
   const { query } = useRoute();
   const at = query.get('at');
-  const ready = page?.state === 'ready';
+  const answer = page?.state === 'ready' ? page.answer : undefined;
+  const ready = useDrawable(answer, place);
 
   useEffect(
     // What is known is shown at once and asked for again.
@@ -103,7 +106,7 @@ export function PageScreen({ place }: { readonly place: Place }) {
           }
         />
       </div>
-      {(!page || page.state === 'loading') && <Shape />}
+      {(!page || page.state === 'loading' || (answer && !ready)) && <Shape />}
       {page?.state === 'error' && (
         <Notice variant="error" label={t('{name} could not be loaded', { name })}>
           <p>{page.text}</p>
@@ -127,7 +130,7 @@ export function PageScreen({ place }: { readonly place: Place }) {
           }
         />
       )}
-      {page?.state === 'ready' && (
+      {page?.state === 'ready' && ready && (
         <>
           {page.stale && (
             <Notice variant="warning" label={t('These values may be old')}>
@@ -142,6 +145,23 @@ export function PageScreen({ place }: { readonly place: Place }) {
       )}
     </>
   );
+}
+
+/** So long a page waits at most for the controls only some have. One more may be missing then. */
+const CONTROLS_MS = 3000;
+
+/** Whether the controls of its fields are here: one that came later would push down what is below it. */
+function useDrawable(answer: PageAnswer | undefined, place: Place): boolean {
+  const [isDrawn, setDrawn] = useState(false);
+  const fields = answer && fieldsOf(answer, place);
+  useEffect(() => {
+    if (!fields || isDrawn) return;
+    const all = Promise.all([...missingFor(fields.values())].map(({ load }) => fetched(load)));
+    const timer = setTimeout(() => setDrawn(true), CONTROLS_MS);
+    void all.then(() => setDrawn(true));
+    return () => clearTimeout(timer);
+  }, [fields, isDrawn]);
+  return fields !== undefined && (isDrawn || missingFor(fields.values()).size === 0);
 }
 
 /** The list stays beside the object that was chosen in it, where there is room for both. */

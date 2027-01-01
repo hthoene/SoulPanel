@@ -1,6 +1,7 @@
-import { type ComponentType, createElement, lazy, Suspense, use } from 'react';
+import { type ComponentType, createElement, Suspense, use } from 'react';
 import { Skeleton } from '@slop2gether/react/skeleton';
 import { dress, fetched } from '../fetched.ts';
+import { separate, type Separate, useSeparate } from '../separate.ts';
 import type { Field, Names, Place, Stamped, Value } from '../protocol.ts';
 import type { Fields } from '../wire/news.ts';
 
@@ -41,27 +42,42 @@ export type FieldKind<F extends Field = Field> = {
   readonly secret?: boolean;
   /** Needs the whole width, below the text. */
   readonly wide?: boolean | ((field: F) => boolean);
+  /** The fields a value of this kind is made of. */
+  readonly inner?: (field: F) => readonly Field[];
   /** What a new one begins with, where a value is made of others. Without it there is none yet. */
   readonly start?: (field: F) => Value;
   /** Missing where the block that owns the field draws it. */
   readonly Control?: ComponentType<ControlProps<F>>;
 };
 
+/** The files of the controls that have one. */
+const files = new WeakMap<object, Separate<unknown>>();
+
+export const fileOf = (kind: FieldKind | undefined): Separate<unknown> | undefined =>
+  kind?.Control && files.get(kind.Control);
+
 /**
- * A control in a file of its own, because most pages do without it. It is fetched when a page has
- * such a field, and drawn at once from then on.
+ * A control in a file of its own, because most pages do without it. A page that has such a field is
+ * drawn when it is here, since nobody knows before how much room it takes.
  */
 export function late<F extends Field>(
   fetch: () => Promise<{ default: ComponentType<ControlProps<F>> }>,
 ): ComponentType<ControlProps<F>> {
-  const Late = lazy(() =>
-    fetched(async () => {
-      const [file] = await Promise.all([fetch(), dress('more')]);
-      return file;
-    }),
-  );
-  return (props) =>
-    createElement(Suspense, { fallback: createElement(Skeleton) }, createElement(Late, props));
+  const file = separate(async () => {
+    const [{ default: Control }] = await Promise.all([fetch(), dress('more')]);
+    return Control;
+  });
+  const Late = (props: ControlProps<F>) => {
+    const Control = useSeparate(file);
+    const empty = createElement(Skeleton);
+    return createElement(
+      Suspense,
+      { fallback: empty },
+      Control ? createElement(Control, props) : empty,
+    );
+  };
+  files.set(Late, file);
+  return Late;
 }
 
 type Controls = typeof import('./controls.ts');

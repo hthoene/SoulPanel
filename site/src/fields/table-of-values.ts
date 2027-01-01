@@ -42,5 +42,6 @@ export const tableOfValues = fieldKind<MapField>({
   },
   start: () => ({}),
   wide: true,
+  inner: ({ of }) => [of],
   Control: late(() => import('./table-of-values-view.tsx')),
 });
