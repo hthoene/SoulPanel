@@ -913,7 +913,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "soulkit-api",
  "soulkit-server",
@@ -921,14 +921,14 @@ dependencies = [
 
 [[package]]
 name = "shop-visitor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "soulkit-api",
 ]
 
 [[package]]
 name = "shop-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -977,8 +977,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b0cf89670e3fec689faa6f1a35c2de1d340dd4d2#b0cf89670e3fec689faa6f1a35c2de1d340dd4d2"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fac885458f67dc8bb371b5e916d4a91b4d8291e#4fac885458f67dc8bb371b5e916d4a91b4d8291e"
 dependencies = [
  "serde_json",
  "toml",
@@ -986,8 +986,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-api"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b0cf89670e3fec689faa6f1a35c2de1d340dd4d2#b0cf89670e3fec689faa6f1a35c2de1d340dd4d2"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fac885458f67dc8bb371b5e916d4a91b4d8291e#4fac885458f67dc8bb371b5e916d4a91b4d8291e"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -996,8 +996,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-server"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b0cf89670e3fec689faa6f1a35c2de1d340dd4d2#b0cf89670e3fec689faa6f1a35c2de1d340dd4d2"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fac885458f67dc8bb371b5e916d4a91b4d8291e#4fac885458f67dc8bb371b5e916d4a91b4d8291e"
 dependencies = [
  "serde_json",
  "sha2",
@@ -1009,8 +1009,8 @@ dependencies = [
 
 [[package]]
 name = "soulkit-web"
-version = "0.10.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=b0cf89670e3fec689faa6f1a35c2de1d340dd4d2#b0cf89670e3fec689faa6f1a35c2de1d340dd4d2"
+version = "0.11.0"
+source = "git+https://github.com/hthoene/SoulKit?rev=4fac885458f67dc8bb371b5e916d4a91b4d8291e#4fac885458f67dc8bb371b5e916d4a91b4d8291e"
 dependencies = [
  "rustls",
  "rustls-native-certs",
@@ -1019,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "soulpanel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ring",
  "serde_json",
@@ -1033,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "soulpanel-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ring",
  "serde_json",
@@ -1045,7 +1045,7 @@ dependencies = [
 
 [[package]]
 name = "soulpanel-link"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "soulpanel-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "futures-util",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "soulpanel-wire"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ciborium",
  "flate2",
@@ -1367,7 +1367,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "warden"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "soulkit-api",
 ]

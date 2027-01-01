@@ -49,7 +49,7 @@ async fn the_site_is_delivered_with_strict_headers() {
     let (head, _) = get(&service, "/", "").await;
     assert!(head.contains("location: /1/"));
     let (_, body) = get(&service, "/version.json", "").await;
-    assert_eq!(body, b"{\"service\":\"0.1.0\",\"site\":[1],\"off\":[]}\n");
+    assert_eq!(body, versions("[1]", "[]"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -109,7 +109,13 @@ async fn a_version_that_is_switched_off_says_so() {
             .contains("Update the plugin")
     );
     let (_, body) = get(&service, "/version.json", "").await;
-    assert_eq!(body, b"{\"service\":\"0.1.0\",\"site\":[],\"off\":[1]}\n");
+    assert_eq!(body, versions("[]", "[1]"));
+}
+
+/// What the service says of itself, with the versions of the site it has and those switched off.
+fn versions(site: &str, off: &str) -> Vec<u8> {
+    let own = env!("CARGO_PKG_VERSION");
+    format!("{{\"service\":\"{own}\",\"site\":{site},\"off\":{off}}}\n").into_bytes()
 }
 
 /// Requests that never end, and files nobody takes.
