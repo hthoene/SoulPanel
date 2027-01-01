@@ -1,4 +1,4 @@
-import { type ComponentType, createElement, lazy, Suspense, useState } from 'react';
+import { type ComponentType, createElement, Suspense, useEffect, useState } from 'react';
 import { views } from '../blocks/kind.ts';
 import { Shape } from '../blocks/shape.tsx';
 import { fetched } from '../fetched.ts';
@@ -16,9 +16,12 @@ export async function loadPage() {
   return { default: ready };
 }
 
-const Late = lazy(() => fetched(loadPage));
-
+/** Not with `lazy`: React shows what has waited there 300 ms later, unless something else comes meanwhile. */
 export function PageScreen(props: Props) {
-  const [View] = useState<ComponentType<Props>>(() => ready ?? Late);
-  return createElement(Suspense, { fallback: createElement(Shape) }, createElement(View, props));
+  const [View, setView] = useState<ComponentType<Props> | undefined>(() => ready);
+  useEffect(() => {
+    if (!View) void fetched(loadPage).then((file) => setView(() => file.default));
+  }, [View]);
+  const shape = createElement(Shape);
+  return createElement(Suspense, { fallback: shape }, View ? createElement(View, props) : shape);
 }

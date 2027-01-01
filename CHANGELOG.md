@@ -6,6 +6,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 - **Fixed: a name or word that stands in a line with "Add" and was not added yet is no longer lost** when the page is left, saved or loaded anew. It counts as an unsaved change: the bar names it, the summary before saving leads to it, and nothing is made of it until you add or clear it.
 - **Fixed:** the window can no longer be scrolled a little beyond its end while something in the menu has unsaved changes.
+- **Fixed:** the page of a plugin no longer appears up to 0.3 s late after loading it anew. That happened each time when another plugin was slow to answer, and now and then without one.
 
 ## 0.2.0 (2027-01-01)
 
